@@ -164,7 +164,8 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
      */
     private function traceContext(Conversation $conversation, AiConfig $aiConfig): TraceContext
     {
-        $channel = $conversation->channel?->type?->value;
+        // Nombre del canal ("whatsapp"), no el valor del enum: el entero no se entiende en los filtros de Langfuse.
+        $channel = $conversation->channel?->type ? strtolower($conversation->channel->type->name) : null;
 
         return new TraceContext(
             sessionId: 'conversation-'.$conversation->id,
