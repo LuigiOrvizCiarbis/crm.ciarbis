@@ -154,7 +154,25 @@ class WhatsAppTemplate extends Model
      */
     public function quickReplyButtonIndexes(): array
     {
-        $indexes = [];
+        return array_keys($this->quickReplyButtons());
+    }
+
+    /**
+     * Textos de los botones de respuesta rápida, sin repetir.
+     *
+     * @return list<string>
+     */
+    public function quickReplyButtonTexts(): array
+    {
+        $texts = array_map(fn (array $button): string => trim((string) ($button['text'] ?? '')), $this->quickReplyButtons());
+
+        return array_values(array_unique(array_filter($texts, fn (string $text): bool => $text !== '')));
+    }
+
+    /** @return array<int, array<string, mixed>> Botones de respuesta rápida por su posición dentro de `buttons`. */
+    private function quickReplyButtons(): array
+    {
+        $buttons = [];
         foreach ($this->components ?? [] as $component) {
             if (strtoupper($component['type'] ?? '') !== 'BUTTONS') {
                 continue;
@@ -162,11 +180,11 @@ class WhatsAppTemplate extends Model
 
             foreach (array_values($component['buttons'] ?? []) as $index => $button) {
                 if (strtoupper($button['type'] ?? '') === 'QUICK_REPLY') {
-                    $indexes[] = $index;
+                    $buttons[$index] = $button;
                 }
             }
         }
 
-        return $indexes;
+        return $buttons;
     }
 }

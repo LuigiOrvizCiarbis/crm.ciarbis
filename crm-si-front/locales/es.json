@@ -540,6 +540,8 @@
       "editFields": "Editar campos",
       "editTags": "Editar etiquetas",
       "editStage": "Cambiar etapa",
+      "progress": "Aplicando {{done}} de {{total}}",
+      "keepOpen": "No cierres esta página hasta que termine.",
       "dialog": {
         "title": "Editar etiquetas en lote",
         "subtitle": "{{count}} contactos seleccionados",
