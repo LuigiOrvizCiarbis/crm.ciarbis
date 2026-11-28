@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\MercadoPagoConfig;
+use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
 use App\Services\Commerce\CommerceToolset;
@@ -44,7 +45,7 @@ class CommerceToolsetTest extends TestCase
 
         $result = $toolset->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]);
 
-        $this->assertSame('Productos enviados.', $result);
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca.', $result);
         $sent = $this->graphMessages();
         $this->assertCount(1, $sent);
         $this->assertSame('product_list', $sent[0]['interactive']['type']);
@@ -54,6 +55,16 @@ class CommerceToolsetTest extends TestCase
             $sent[0]['interactive']['action']['sections'][0]['product_items'],
         );
         $this->assertSame('Te mandé las opciones.', $toolset->fallbackMessage());
+    }
+
+    public function test_show_products_tells_the_model_which_products_were_left_out(): void
+    {
+        $soldOut = Product::create(['tenant_id' => $this->tenant->id, 'name' => 'Buzo River', 'price' => 30000, 'is_active' => true, 'source' => 'woocommerce', 'external_id' => '5000', 'external_type' => 'variable']);
+        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $soldOut->id, 'external_id' => '5001', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'outofstock']);
+
+        $result = $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id, $soldOut->id, 999999]]);
+
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca. No se enviaron (sin stock o no disponibles en WhatsApp): Buzo River.', $result);
     }
 
     public function test_show_catalog_sends_the_whatsapp_catalog(): void
@@ -75,14 +86,14 @@ class CommerceToolsetTest extends TestCase
 
         $result = $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]);
 
-        $this->assertSame('Productos enviados.', $result);
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca.', $result);
         $sent = $this->graphMessages();
         $this->assertCount(2, $sent);
         $this->assertSame('product', $sent[1]['interactive']['type']);
         $this->assertSame('3984', $sent[1]['interactive']['action']['product_retailer_id']);
 
         // El rechazado no se vuelve a pedir y el catálogo sigue ofreciendo fichas.
-        $this->assertSame('Productos enviados.', $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]));
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca.', $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]));
         $this->assertCount(3, $this->graphMessages());
         $this->assertSame('3984', $this->graphMessages()[2]['interactive']['action']['product_retailer_id']);
         $this->assertContains(CommerceToolset::SHOW_PRODUCTS, array_map(fn ($tool) => $tool->name, $this->toolset()->definitions()));

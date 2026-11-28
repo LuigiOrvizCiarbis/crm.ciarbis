@@ -503,6 +503,9 @@ class AiAutoreplyTest extends TestCase
             'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
         ] + config('langfuse')));
         [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        // Plantilla de Configuración → Asistente IA: la variable tiene que llegar reemplazada a la API.
+        AiConfig::withoutGlobalScopes()->where('tenant_id', $conversation->tenant_id)
+            ->update(['system_prompt' => 'Sos el asistente de atención de {{tenant_name}}.']);
 
         Http::fake([
             'api.anthropic.com/*' => Http::response([
@@ -526,6 +529,10 @@ class AiAutoreplyTest extends TestCase
         $this->assertSame('generation', $decideAttributes['langfuse.observation.type']);
         $this->assertSame('claude-opus-4-8', $decideAttributes['langfuse.observation.model.name']);
         $this->assertSame('{"input":1,"output":1}', $decideAttributes['langfuse.observation.usage_details']);
+        // El trace muestra la consulta real del cliente, sin la nota interna que viaja a la API.
+        $this->assertSame('{"query":"Hola"}', $spans[LangfuseNames::CATALOG_SEARCH]->getAttributes()->get('langfuse.observation.input'));
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
+            && str_starts_with($request['system'][0]['text'], 'Sos el asistente de atención de '.$conversation->tenant->name.'.'));
         foreach ($spans as $span) {
             $attributes = $span->getAttributes()->toArray();
             $this->assertSame('conversation-'.$conversation->id, $attributes['langfuse.session.id']);

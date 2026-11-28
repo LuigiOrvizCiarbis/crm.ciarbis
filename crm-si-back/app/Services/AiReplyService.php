@@ -70,6 +70,12 @@ class AiReplyService
         .'vigente, aunque en mensajes anteriores hayas dicho que no la tenías.]';
 
     /**
+     * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
+     * llegaba literal al modelo ("Sos el asistente de atención de {{tenant_name}}").
+     */
+    private const TENANT_NAME_PLACEHOLDER = '{{tenant_name}}';
+
+    /**
      * Encabezado de la información del sitio web del tenant. Va después de sus
      * instrucciones y, si se contradicen, prevalecen las instrucciones.
      */
@@ -119,8 +125,8 @@ class AiReplyService
 
         $toolset = $this->toolsetFor($conversation);
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset);
-        // Pisa el input de decide: el raíz queda con el contexto del texto enviado.
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
+        // El raíz del trace (si hay uno activo) queda con el contexto del texto generado.
         $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
 
         $reply = $provider->generate(
@@ -144,6 +150,14 @@ class AiReplyService
         return $toolsets === [] ? null : new AiToolsetGroup(...$toolsets);
     }
 
+    /**
+     * Respuesta de autoreply en una sola llamada al modelo (más las rondas de
+     * herramientas). Con herramientas, la derivación es una herramienta más
+     * del mismo loop: antes había una llamada previa solo para decidir si
+     * derivar, y su texto se descartaba. La
+     * derivación conoce la agenda: "quiero cambiar mi turno" lo resuelve el
+     * bot con sus herramientas, no un humano.
+     */
     public function decide(Conversation $conversation, AiConfig $config): AiReplyDecision
     {
         $model = $config->model ?: $config->provider->defaultModel();
@@ -156,28 +170,25 @@ class AiReplyService
         if (! $provider) {
             return AiReplyDecision::reply(null);
         }
-        if (method_exists($provider, 'decide')) {
-            // La decisión de derivar conoce la agenda: "quiero cambiar mi
-            // turno" lo resuelve el bot con sus herramientas, no un humano.
-            $toolset = $this->toolsetFor($conversation);
-            // Con la derivación apagada para el tenant, la tool no se ofrece:
-            // el modelo sólo puede contestar.
-            $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset, offersHandoff: $config->human_handoff_enabled !== false);
-            $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
-            $decision = $provider->decide(
-                $messages,
-                $systemPrompt,
-                $model,
-                offerHandoff: $config->human_handoff_enabled !== false,
-            );
-            if ($decision->requestsHandoff() || $decision->reply === null || ! $toolset) {
-                return $decision;
-            }
 
-            return AiReplyDecision::reply($this->respond($conversation, $config));
+        // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
+        $offerHandoff = $config->human_handoff_enabled !== false;
+        $toolset = $this->toolsetFor($conversation);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff);
+        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+
+        if (! $toolset) {
+            return $provider->decide($messages, $systemPrompt, $model, $offerHandoff);
         }
 
-        return AiReplyDecision::reply($this->respond($conversation, $config));
+        $decision = $provider->decideWithTools($messages, $systemPrompt, $model, $toolset, $offerHandoff);
+        if ($decision->requestsHandoff() || $decision->reply !== null) {
+            return $decision;
+        }
+
+        // Una herramienta actuó (p. ej. reservó un turno) pero el modelo no
+        // redactó la respuesta: el cliente igual tiene que enterarse.
+        return AiReplyDecision::reply($toolset->fallbackMessage());
     }
 
     /**
@@ -408,9 +419,10 @@ class AiReplyService
         return $content;
     }
 
-    private function systemPrompt(AiConfig $config, int $tenantId, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
+    /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
     {
-        $base = trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT);
+        $base = self::withTenantName(trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT), $tenantName);
 
         $sections = array_filter([
             $base,
@@ -422,6 +434,15 @@ class AiReplyService
 
         // HISTORY_OVERRIDE_RULE siempre al final (ver su comentario).
         return implode("\n\n", $sections)."\n\n".self::HISTORY_OVERRIDE_RULE;
+    }
+
+    /**
+     * Reemplaza {{tenant_name}}. Público para que "Probar conexión" mida el
+     * mismo prompt que se usa en producción.
+     */
+    public static function withTenantName(string $prompt, string $tenantName): string
+    {
+        return str_replace(self::TENANT_NAME_PLACEHOLDER, $tenantName, $prompt);
     }
 
     private function websiteSection(AiConfig $config): string
@@ -486,13 +507,16 @@ class AiReplyService
         return implode("\n\n", $sections);
     }
 
-    /** Texto del último mensaje del cliente para el trace; '[imagen]' si es multimodal. */
+    /**
+     * Texto del último mensaje del cliente para el trace, sin la nota interna
+     * (la búsqueda también la descarta); '[imagen]' si es multimodal.
+     */
     private function lastCustomerText(array $messages): string
     {
         $customer = array_values(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
         $content = end($customer)['content'] ?? '';
 
-        return is_string($content) ? $content : '[imagen]';
+        return is_string($content) ? trim(str_replace(self::HISTORY_OVERRIDE_NOTE, '', $content)) : '[imagen]';
     }
 
     private function tracer(): LangfuseTracer
