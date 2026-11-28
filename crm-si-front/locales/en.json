@@ -545,14 +545,19 @@
       "dialog": {
         "title": "Bulk edit tags",
         "subtitle": "{{count}} selected contacts",
+        "subtitleOne": "1 selected contact",
         "actionLabel": "Action",
         "action_add": "Add",
         "action_remove": "Remove",
         "action_replace": "Replace",
         "tagsLabel": "Tags",
         "searchTags": "Search tags",
+        "searchOrCreateTags": "Search or create a tag",
+        "createTag": "Create “{{name}}”",
         "loadingTags": "Loading tags",
         "noTags": "No matching tags.",
+        "noTagsYet": "No tags yet.",
+        "createFirstTag": "No tags yet. Type a name to create the first one.",
         "hintAdd": "These tags will be added to the selected contacts without removing existing ones.",
         "hintRemove": "These tags will be removed from the selected contacts.",
         "hintReplace": "All existing tags will be replaced by the selected ones.",
@@ -565,6 +570,7 @@
       },
       "errors": {
         "loadTags": "Could not load tags",
+        "createTag": "Could not create the tag",
         "apply": "Could not apply the change"
       },
       "fields": {
