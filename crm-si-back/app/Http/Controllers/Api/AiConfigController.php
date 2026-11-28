@@ -161,7 +161,8 @@ class AiConfigController extends Controller
 
         $driver = AiProviderFactory::makeWithKey($provider, $apiKey);
 
-        $result = $driver->verify(trim($systemPrompt), $model);
+        // Mismo reemplazo que en producción: así el conteo de tokens y la caché coinciden.
+        $result = $driver->verify(AiReplyService::withTenantName(trim($systemPrompt), (string) $user->tenant?->name), $model);
 
         return response()->json([
             'data' => [

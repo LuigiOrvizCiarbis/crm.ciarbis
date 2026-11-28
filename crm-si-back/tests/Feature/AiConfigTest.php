@@ -385,6 +385,22 @@ class AiConfigTest extends TestCase
             ->assertJsonPath('data.ok', false);
     }
 
+    public function test_connection_test_sends_the_prompt_with_the_tenant_name(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => ['message' => 'bad key']], 401)]);
+        [$user, $tenant] = $this->makeAdmin();
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/ai-config/test', [
+            'provider' => 'claude',
+            'api_key' => 'sk-ant-fake',
+            'system_prompt' => 'Sos el asistente de atención de {{tenant_name}}.',
+        ])->assertOk();
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
+            && $request['system'] === 'Sos el asistente de atención de '.$tenant->name.'.');
+    }
+
     public function test_update_returns_null_vision_warning_for_multimodal_model(): void
     {
         [$user] = $this->makeAdmin();

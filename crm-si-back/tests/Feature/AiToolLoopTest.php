@@ -10,6 +10,7 @@ use App\Enums\SenderType;
 use App\Models\AiConfig;
 use App\Models\Message;
 use App\Models\Task;
+use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\Providers\AnthropicProvider;
@@ -243,6 +244,153 @@ class AiToolLoopTest extends TestCase
         $system = json_decode((string) $this->history[0]['request']->getBody(), true)['system'][0]['text'];
         $this->assertStringContainsString('## Agenda de turnos', $system);
         $this->assertStringEndsWith(AiReplyService::HISTORY_OVERRIDE_RULE, $system);
+    }
+
+    /**
+     * Con herramientas, la derivación va dentro del mismo loop: no hay una
+     * llamada previa solo para decidir. Si la respuesta final falla después
+     * de reservar, igual sale el aviso fijo del turno.
+     */
+    public function test_decide_uses_a_single_tool_loop_and_falls_back_to_booking_notice(): void
+    {
+        Queue::fake();
+        $this->freezeMonday();
+        [$tenant, $owner] = $this->makeTenantWithOwner();
+        $this->connectGoogle($owner);
+        $this->makeSchedulingConfig($tenant, ['mode' => 'approval']);
+        $conversation = $this->makeConversation($tenant, $owner, $owner->id);
+        Message::create([
+            'tenant_id' => $tenant->id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::CONTACT,
+            'direction' => MessageDirection::INBOUND,
+            'message_type' => MessageType::Text,
+            'content' => 'Quiero el lunes a las 11',
+        ]);
+        $aiConfig = AiConfig::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'provider' => AiProviderEnum::CLAUDE,
+            'model' => 'claude-test',
+            'enabled' => true,
+        ]);
+        $aiConfig->setEncryptedApiKey('sk-test');
+
+        $this->mockGoogle([$this->googleEvents()]);
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'agendar_turno', 'input' => ['inicio' => '2026-07-20 11:00']]], 'tool_use'),
+            new Response(500, ['Content-Type' => 'application/json'], '{"type":"error","error":{"type":"api_error","message":"boom"}}'),
+        ]);
+
+        $decision = app(AiReplyService::class)->decide($conversation, $aiConfig);
+
+        $this->assertFalse($decision->requestsHandoff());
+        $this->assertSame(
+            'Registramos tu pedido de turno para el lunes 20 de julio a las 11:00 hs. Un asesor lo va a confirmar a la brevedad.',
+            $decision->reply,
+        );
+        $this->assertCount(2, $this->history);
+        $first = json_decode((string) $this->history[0]['request']->getBody(), true);
+        $this->assertContains(AiProvider::HANDOFF_TOOL_NAME, array_column($first['tools'], 'name'));
+        $this->assertStringContainsString(AiReplyService::HANDOFF_RULE, $first['system'][0]['text']);
+    }
+
+    public function test_anthropic_handoff_in_first_round_ends_the_loop(): void
+    {
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_1', 'name' => AiProvider::HANDOFF_TOOL_NAME, 'input' => $this->handoffInput()]], 'tool_use'),
+        ]);
+        $toolset = $this->fakeToolset();
+
+        $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Quiero hablar con alguien']], 'system', 'claude-test', $toolset);
+
+        $this->assertTrue($decision->requestsHandoff());
+        $this->assertSame('Te paso con el equipo.', $decision->reply);
+        $this->assertSame([], $toolset->calls);
+        $this->assertCount(1, $this->history);
+    }
+
+    public function test_anthropic_handoff_after_a_tool_keeps_the_tool_result(): void
+    {
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'consultar', 'input' => []]], 'tool_use'),
+            $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_2', 'name' => AiProvider::HANDOFF_TOOL_NAME, 'input' => $this->handoffInput()]], 'tool_use'),
+        ]);
+        $toolset = $this->fakeToolset();
+
+        $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Quiero un turno']], 'system', 'claude-test', $toolset);
+
+        $this->assertTrue($decision->requestsHandoff());
+        $this->assertSame([['consultar', []]], $toolset->calls);
+    }
+
+    /** Las herramientas pueden tener efectos (agendar, cobrar): con derivación en la misma ronda no se ejecutan. */
+    public function test_anthropic_handoff_wins_over_other_tools_in_the_same_round(): void
+    {
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([
+                ['type' => 'text', 'text' => 'Te agendo y te paso con alguien.'],
+                ['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'agendar', 'input' => ['inicio' => '2026-07-20 11:00']],
+                ['type' => 'tool_use', 'id' => 'toolu_2', 'name' => AiProvider::HANDOFF_TOOL_NAME, 'input' => $this->handoffInput()],
+            ], 'tool_use'),
+        ]);
+        $toolset = $this->fakeToolset();
+
+        $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'El lunes 11']], 'system', 'claude-test', $toolset);
+
+        $this->assertTrue($decision->requestsHandoff());
+        $this->assertSame([], $toolset->calls);
+    }
+
+    public function test_anthropic_does_not_offer_handoff_when_disabled(): void
+    {
+        $this->mockAi(AnthropicProvider::class, [$this->anthropicMessage([['type' => 'text', 'text' => 'Hola']])]);
+
+        $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Hola']], 'system', 'claude-test', $this->fakeToolset(), offerHandoff: false);
+
+        $this->assertSame('Hola', $decision->reply);
+        $tools = json_decode((string) $this->history[0]['request']->getBody(), true)['tools'];
+        $this->assertNotContains(AiProvider::HANDOFF_TOOL_NAME, array_column($tools, 'name'));
+    }
+
+    public function test_openai_handoff_wins_over_other_tools_in_the_same_round(): void
+    {
+        $this->mockAi(OpenAiProvider::class, [
+            $this->openAiCompletion(null, [
+                ['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'agendar', 'arguments' => '{"inicio":"2026-07-20 11:00"}']],
+                ['id' => 'call_2', 'type' => 'function', 'function' => ['name' => AiProvider::HANDOFF_TOOL_NAME, 'arguments' => json_encode($this->handoffInput())]],
+            ]),
+        ]);
+        $toolset = $this->fakeToolset();
+
+        $decision = (new OpenAiProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'El lunes 11']], 'system', 'gpt-test', $toolset);
+
+        $this->assertTrue($decision->requestsHandoff());
+        $this->assertSame('Te paso con el equipo.', $decision->reply);
+        $this->assertSame([], $toolset->calls);
+        $tools = json_decode((string) $this->history[0]['request']->getBody(), true)['tools'];
+        $this->assertContains(AiProvider::HANDOFF_TOOL_NAME, array_column(array_column($tools, 'function'), 'name'));
+    }
+
+    public function test_openai_reply_after_a_tool_is_returned_as_text(): void
+    {
+        $this->mockAi(OpenAiProvider::class, [
+            $this->openAiCompletion(null, [['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'consultar', 'arguments' => '{}']]]),
+            $this->openAiCompletion('Tengo martes 9:00.'),
+        ]);
+        $toolset = $this->fakeToolset();
+
+        $decision = (new OpenAiProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Quiero un turno']], 'system', 'gpt-test', $toolset, offerHandoff: false);
+
+        $this->assertFalse($decision->requestsHandoff());
+        $this->assertSame('Tengo martes 9:00.', $decision->reply);
+        $tools = json_decode((string) $this->history[0]['request']->getBody(), true)['tools'];
+        $this->assertNotContains(AiProvider::HANDOFF_TOOL_NAME, array_column(array_column($tools, 'function'), 'name'));
+    }
+
+    /** @return array<string, string> */
+    private function handoffInput(): array
+    {
+        return ['reason' => 'customer_requested_human', 'summary' => 'Pide hablar con alguien.', 'customer_locale' => 'es', 'customer_message' => 'Te paso con el equipo.'];
     }
 
     public function test_anthropic_tool_loop_traces_each_round_and_tool(): void

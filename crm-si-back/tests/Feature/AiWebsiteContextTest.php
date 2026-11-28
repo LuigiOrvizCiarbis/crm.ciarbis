@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\AiProvider;
+use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
 use App\Services\Ai\TenantAiProviderFactory;
@@ -139,6 +140,7 @@ class AiWebsiteContextTest extends TestCase
             app(AiReplyService::class),
             new AiConfig(['system_prompt' => 'Sos el asistente de Acme.', 'website_context' => '## Horarios']),
             $tenant->id,
+            $tenant->name,
             [],
         );
 
@@ -176,6 +178,16 @@ class AiWebsiteContextTest extends TestCase
             public function generate(array $messages, string $systemPrompt, string $model, ?AiToolset $toolset = null): ?string
             {
                 return null;
+            }
+
+            public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
+            }
+
+            public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
             }
 
             public function translate(string $content, string $systemPrompt, string $model): ?string
