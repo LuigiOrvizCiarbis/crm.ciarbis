@@ -18,18 +18,23 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useToast } from "@/components/Toast"
-import { bulkUpdateContactTags, type BulkTagAction } from "@/lib/api/contacts"
+import { useBulkProgress } from "@/hooks/useBulkProgress"
+import type { BulkTagAction } from "@/lib/api/contacts"
 import { getTags, type Tag } from "@/lib/api/tags"
+import type { BulkProgress } from "@/lib/bulk-batches"
 import { cn } from "@/lib/utils"
 
 interface BulkTagsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  selectedIds: number[]
+  /** Cuántos contactos reciben el cambio. */
+  count: number
+  /** Aplica el cambio; cada pantalla decide a qué contactos y en cuántos tramos. */
+  onApply: (change: { action: BulkTagAction; tag_ids: number[] }, onProgress: BulkProgress) => Promise<{ updated: number; failed: number }>
   onSuccess: () => void
 }
 
-export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: BulkTagsDialogProps) {
+export function BulkTagsDialog({ open, onOpenChange, count, onApply, onSuccess }: BulkTagsDialogProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
 
@@ -39,10 +44,9 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
   const [selectedTagIds, setSelectedTagIds] = useState<Set<number>>(new Set())
   const [query, setQuery] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const progress = useBulkProgress()
   const [loadTagsFailed, setLoadTagsFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-
-  const count = selectedIds.length
 
   useEffect(() => {
     if (!open) return
@@ -101,11 +105,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
     if (!canApply) return
     setSubmitting(true)
     try {
-      const result = await bulkUpdateContactTags({
-        ids: selectedIds,
-        action,
-        tag_ids: Array.from(selectedTagIds),
-      })
+      const result = await onApply({ action, tag_ids: Array.from(selectedTagIds) }, progress.onProgress)
 
       if (result.failed > 0) {
         addToast({
@@ -134,6 +134,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
       })
     } finally {
       setSubmitting(false)
+      progress.reset()
     }
   }
 
@@ -248,13 +249,15 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
           </div>
         </div>
 
+        {progress.label && <p className="text-xs text-muted-foreground">{t("contactsPage.bulk.keepOpen")}</p>}
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             {t("contactsPage.bulk.dialog.cancel")}
           </Button>
           <Button onClick={handleApply} disabled={!canApply}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {t("contactsPage.bulk.dialog.apply")}
+            <span aria-live="polite" className="tabular-nums">{progress.label ?? t("contactsPage.bulk.dialog.apply")}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

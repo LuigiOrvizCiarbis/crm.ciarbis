@@ -27,7 +27,7 @@ import { ActiveFiltersBar } from "./contacts/ActiveFiltersBar"
 import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
 import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
-import { bulkUpdateContactStage, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
 import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
@@ -1234,7 +1234,8 @@ export function ContactsList({
         <BulkTagsDialog
           open
           onOpenChange={setBulkTagsOpen}
-          selectedIds={Array.from(selectedIds)}
+          count={selectedIds.size}
+          onApply={(change) => bulkUpdateContactTags({ ids: Array.from(selectedIds), ...change })}
           onSuccess={() => {
             setSelectedIds(new Set())
             refreshAfterChange()

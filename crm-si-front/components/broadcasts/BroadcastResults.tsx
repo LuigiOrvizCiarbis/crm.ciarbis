@@ -1,22 +1,31 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { ArrowLeft, Loader2, MessageCircle, RefreshCw, Search, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatStrip, type Stat } from "@/components/ui/stat-strip"
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
-import { getBroadcastRecipient, getBroadcastRecipients, getBroadcastResults } from "@/lib/api/broadcasts"
+import { getBroadcastRecipient, getBroadcastRecipientContactIds, getBroadcastRecipients, getBroadcastResults } from "@/lib/api/broadcasts"
 import type { BroadcastRecipientResult, BroadcastResults } from "@/lib/api/broadcasts"
+import { bulkUpdateContactStage, bulkUpdateContactTags } from "@/lib/api/contacts"
+import { applyInBatches, type BulkProgress } from "@/lib/bulk-batches"
+import { RecipientSelectionBar } from "@/components/broadcasts/RecipientSelectionBar"
 import { useToast } from "@/components/Toast"
+import { usePermission } from "@/hooks/usePermission"
+import { useTranslation } from "@/hooks/useTranslation"
 import { getPusher } from "@/lib/pusher"
 import { cn } from "@/lib/utils"
+
+const BulkTagsDialog = dynamic(() => import("@/components/contacts/bulk-tags-dialog").then((module) => module.BulkTagsDialog))
+const BulkStageDialog = dynamic(() => import("@/components/opportunities/BulkStageDialog").then((module) => module.BulkStageDialog))
 
 const statusClass: Record<string, string> = {
   pending: "border-border bg-muted text-muted-foreground",
@@ -56,40 +65,52 @@ function BackLink() {
 }
 
 export function BroadcastResults({ id }: { id: number }) {
+  const { t } = useTranslation()
   const { addToast } = useToast()
   const [results, setResults] = useState<BroadcastResults | null>(null)
   const [rows, setRows] = useState<BroadcastRecipientResult[]>([])
   const [page, setPage] = useState(1)
   const [lastPage, setLastPage] = useState(1)
+  const [total, setTotal] = useState(0)
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("")
+  const [interaction, setInteraction] = useState("")
   const [sort, setSort] = useState<DataTableSort | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ row: BroadcastRecipientResult; history: Array<{ type: string; value: string | null; content: string | null; occurred_at: string }> } | null>(null)
+  // Selección por contacto: cada contacto figura una sola vez por difusión.
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set())
+  const [allMatching, setAllMatching] = useState(false)
+  const [bulkAction, setBulkAction] = useState<"tags" | "stage" | null>(null)
+  const canTag = usePermission("contacts.update")
+  const canChangeStage = usePermission("opportunities.change_stage")
+  const canCreateOpportunity = usePermission("opportunities.create")
+  const canStage = canChangeStage || canCreateOpportunity
 
   const load = useCallback(async (targetPage = page) => {
     try {
       const [summary, recipients] = await Promise.all([
         getBroadcastResults(id),
-        getBroadcastRecipients(id, { page: targetPage, search, status: status || undefined, sort_by: sort?.columnId, sort_dir: sort?.direction }),
+        getBroadcastRecipients(id, { page: targetPage, search, status, interaction, sort_by: sort?.columnId, sort_dir: sort?.direction }),
       ])
       setResults(summary)
       setRows(recipients.data)
       setLastPage(recipients.meta.last_page)
+      setTotal(recipients.meta.total)
       setError(null)
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Revisá tu conexión e intentá de nuevo.")
     } finally {
       setLoading(false)
     }
-  }, [id, page, search, status, sort])
+  }, [id, page, search, status, interaction, sort])
 
   // Cambiar filtro u orden vuelve a la primera página.
   // Data fetching is the synchronization performed by this effect.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(1).then(() => setPage(1)) }, [id, search, status, sort]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(1).then(() => setPage(1)) }, [id, search, status, interaction, sort]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const pusher = getPusher()
@@ -101,6 +122,24 @@ export function BroadcastResults({ id }: { id: number }) {
 
   const refresh = async () => { setRefreshing(true); await load(page); setRefreshing(false) }
   const goToPage = (target: number) => { setPage(target); void load(target) }
+  const clearSelection = () => { setCheckedIds(new Set()); setAllMatching(false) }
+  // Otro filtro es otro conjunto: la selección anterior ya no corresponde a lo que se ve.
+  const changeFilter = (apply: () => void) => { apply(); clearSelection() }
+  const filtered = Boolean(search || status || interaction)
+  const selectedCount = allMatching ? total : checkedIds.size
+  const pageFullyChecked = rows.length > 0 && rows.every((row) => checkedIds.has(row.contact.id))
+  const applyToSelection = async (
+    apply: (ids: number[]) => Promise<{ updated: number; failed: number; failures?: Array<{ id: number; reason: string }> }>,
+    onProgress: BulkProgress,
+  ) => {
+    const ids = allMatching ? await getBroadcastRecipientContactIds(id, { search, status, interaction }) : Array.from(checkedIds)
+    return applyInBatches(ids, apply, onProgress)
+  }
+  const keepFailed = (failedIds: number[]) => {
+    setAllMatching(false)
+    setCheckedIds(new Set(failedIds))
+  }
+
   const openRecipient = async (row: BroadcastRecipientResult) => {
     try {
       const detail = await getBroadcastRecipient(id, row.id)
@@ -112,7 +151,7 @@ export function BroadcastResults({ id }: { id: number }) {
 
   if (loading && !results) {
     return (
-      <main className="mx-auto max-w-7xl px-4 py-6 md:px-8" aria-busy="true">
+      <main className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8" aria-busy="true">
         <BackLink />
         <div className="mt-6 space-y-2">
           <Skeleton className="h-4 w-36" />
@@ -126,7 +165,7 @@ export function BroadcastResults({ id }: { id: number }) {
   }
   if (error && !results) {
     return (
-      <main className="mx-auto max-w-7xl px-4 py-6 md:px-8">
+      <main className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8">
         <BackLink />
         <div role="alert" className="mx-auto flex max-w-2xl flex-col items-center gap-3 py-16 text-center">
           <p className="font-medium text-destructive">No se pudieron cargar los resultados.</p>
@@ -141,7 +180,7 @@ export function BroadcastResults({ id }: { id: number }) {
   }
   if (!results?.results_available) {
     return (
-      <main className="mx-auto max-w-7xl px-4 py-6 md:px-8">
+      <main className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8">
         <BackLink />
         <h1 className="mt-6 text-xl font-bold tracking-tight md:text-2xl">Resultados no disponibles</h1>
         <p className="mt-1 max-w-prose text-sm text-muted-foreground">Esta campaña es anterior a la activación del seguimiento detallado.</p>
@@ -162,7 +201,8 @@ export function BroadcastResults({ id }: { id: number }) {
   ]
 
   return <>
-    <main className="mx-auto max-w-7xl px-4 py-6 md:px-8">
+    {/* w-full: con mx-auto, el ancho mínimo de la tabla estiraba la página en mobile en vez de scrollear dentro de su marco. */}
+    <main className={cn("mx-auto w-full max-w-7xl px-4 py-6 md:px-8", selectedCount > 0 && "max-md:pb-40")}>
       <BackLink />
       <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -186,30 +226,64 @@ export function BroadcastResults({ id }: { id: number }) {
         className="mt-8"
         columns={recipientColumns}
         data={rows}
-        getRowId={(row) => String(row.id)}
+        getRowId={(row) => row.contact.id}
+        getRowLabel={(row) => row.contact.name}
+        selectable={canTag || canStage}
+        // "Todos los que coinciden" incluye las páginas que no se ven: la visible aparece marcada entera.
+        selectedIds={allMatching ? new Set(rows.map((row) => row.contact.id)) : checkedIds}
+        onSelectedIdsChange={(ids) => {
+          setAllMatching(false)
+          setCheckedIds(new Set(Array.from(ids, Number)))
+        }}
         sort={sort}
         onSortChange={setSort}
         onRowClick={(row) => void openRecipient(row)}
-        activeRowId={selected ? String(selected.row.id) : undefined}
-        emptyLabel={search || status ? "No hay destinatarios con estos filtros." : "Esta difusión todavía no tiene destinatarios."}
+        activeRowId={selected?.row.contact.id}
+        emptyLabel={filtered ? "No hay destinatarios con estos filtros." : "Esta difusión todavía no tiene destinatarios."}
         toolbar={
-          <div className="flex flex-wrap gap-3">
-            <div className="relative min-w-64 flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input className="pl-9" placeholder="Buscar contacto o teléfono" aria-label="Buscar contacto o teléfono" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <>
+            <div className="flex flex-wrap gap-3">
+              <div className="relative min-w-64 flex-1 max-sm:basis-full">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input className="pl-9" placeholder="Buscar contacto o teléfono" aria-label="Buscar contacto o teléfono" value={search} onChange={(event) => changeFilter(() => setSearch(event.target.value))} />
+              </div>
+              <Select value={status || "all"} onValueChange={(value) => changeFilter(() => setStatus(value === "all" ? "" : value))}>
+                <SelectTrigger className="max-sm:flex-1 sm:w-52" aria-label="Filtrar por estado"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los estados</SelectItem>
+                  <SelectItem value="pending">Pendientes</SelectItem>
+                  <SelectItem value="accepted_unconfirmed">Sin confirmación</SelectItem>
+                  <SelectItem value="delivered">Entregados</SelectItem>
+                  <SelectItem value="read">Leídos</SelectItem>
+                  <SelectItem value="failed">Fallidos</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={interaction || "all"} onValueChange={(value) => changeFilter(() => setInteraction(value === "all" ? "" : value))}>
+                <SelectTrigger className="max-sm:flex-1 sm:w-52" aria-label="Filtrar por interacción"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Con o sin interacción</SelectItem>
+                  <SelectItem value="any">Interactuaron</SelectItem>
+                  <SelectItem value="none">Sin interacción</SelectItem>
+                  {(results.reply_buttons?.length ?? 0) > 0 && <SelectSeparator />}
+                  {results.reply_buttons?.map((text) => (
+                    <SelectItem key={text} value={`button:${text}`}>Tocó «{text}»</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-            <Select value={status || "all"} onValueChange={(value) => setStatus(value === "all" ? "" : value)}>
-              <SelectTrigger className="max-sm:flex-1 sm:w-52" aria-label="Filtrar por estado"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los estados</SelectItem>
-                <SelectItem value="pending">Pendientes</SelectItem>
-                <SelectItem value="accepted_unconfirmed">Sin confirmación</SelectItem>
-                <SelectItem value="delivered">Entregados</SelectItem>
-                <SelectItem value="read">Leídos</SelectItem>
-                <SelectItem value="failed">Fallidos</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            {selectedCount > 0 && (
+              <RecipientSelectionBar
+                count={selectedCount}
+                allMatching={allMatching}
+                selectAllCount={!allMatching && pageFullyChecked && total > checkedIds.size ? total : null}
+                filtered={filtered}
+                onSelectAll={() => setAllMatching(true)}
+                onClear={clearSelection}
+                onTag={canTag ? () => setBulkAction("tags") : undefined}
+                onStage={canStage ? () => setBulkAction("stage") : undefined}
+              />
+            )}
+          </>
         }
         footer={<DataTablePagination page={page} pageCount={lastPage} onPageChange={goToPage} />}
       />
@@ -266,5 +340,24 @@ export function BroadcastResults({ id }: { id: number }) {
         )}
       </SheetContent>
     </Sheet>
+    {bulkAction === "tags" && (
+      <BulkTagsDialog
+        open
+        onOpenChange={(open) => !open && setBulkAction(null)}
+        count={selectedCount}
+        onApply={(change, onProgress) => applyToSelection((ids) => bulkUpdateContactTags({ ids, ...change }), onProgress)}
+        onSuccess={clearSelection}
+      />
+    )}
+    {bulkAction === "stage" && (
+      <BulkStageDialog
+        open
+        onOpenChange={(open) => !open && setBulkAction(null)}
+        description={selectedCount === 1 ? "1 contacto seleccionado" : `${selectedCount.toLocaleString("es-AR")} contactos seleccionados`}
+        hint={t("contactsPage.bulk.stage.hint")}
+        onApply={(stageId, value, onProgress) => applyToSelection((ids) => bulkUpdateContactStage({ ids, pipeline_stage_id: stageId, value }), onProgress)}
+        onSuccess={(failedIds) => (failedIds.length > 0 ? keepFailed(failedIds) : clearSelection())}
+      />
+    )}
   </>
 }

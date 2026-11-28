@@ -83,6 +83,15 @@ export interface BroadcastResults {
   campaign_id?: number
   campaign?: BroadcastCampaign
   summary?: BroadcastResultsSummary
+  /** Textos de los botones de respuesta rápida de la plantilla, para filtrar por botón tocado. */
+  reply_buttons?: string[]
+}
+
+/** Filtros de la tabla de destinatarios. `interaction`: "any", "none" o "button:<texto del botón>". */
+export interface BroadcastRecipientFilters {
+  search?: string
+  status?: string
+  interaction?: string
 }
 
 export interface BroadcastPayload {
@@ -227,11 +236,21 @@ export async function getBroadcastResults(id: number): Promise<BroadcastResults>
 
 export async function getBroadcastRecipients(
   id: number,
-  params: { page?: number; status?: string; search?: string; interaction?: boolean; sort_by?: string; sort_dir?: "asc" | "desc" } = {},
+  params: BroadcastRecipientFilters & { page?: number; sort_by?: string; sort_dir?: "asc" | "desc" } = {},
 ) {
+  return request<{ data: BroadcastRecipientResult[]; meta: { current_page: number; last_page: number; total: number } }>(`/api/broadcasts/${id}/recipients?${toQuery(params)}`)
+}
+
+/** Contactos de todos los destinatarios que pasan los filtros, no sólo los de la página visible. */
+export async function getBroadcastRecipientContactIds(id: number, filters: BroadcastRecipientFilters): Promise<number[]> {
+  const result = await request<{ data: number[] }>(`/api/broadcasts/${id}/recipients/contact-ids?${toQuery(filters)}`)
+  return result.data
+}
+
+function toQuery(params: object) {
   const query = new URLSearchParams()
-  Object.entries(params).forEach(([key, value]) => value !== undefined && query.set(key, String(value)))
-  return request<{ data: BroadcastRecipientResult[]; meta: { current_page: number; last_page: number; total: number } }>(`/api/broadcasts/${id}/recipients?${query}`)
+  Object.entries(params).forEach(([key, value]) => value !== undefined && value !== "" && query.set(key, String(value)))
+  return query
 }
 
 export async function getBroadcastRecipient(id: number, recipientId: number) {
