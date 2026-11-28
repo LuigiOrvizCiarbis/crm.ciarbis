@@ -30,7 +30,7 @@ class AiCatalogSearchTest extends TestCase
     {
         $method = new ReflectionMethod(AiReplyService::class, 'systemPrompt');
 
-        return $method->invoke(app(AiReplyService::class), new AiConfig(['system_prompt' => 'Asistente de prueba']), $tenantId, $messages);
+        return $method->invoke(app(AiReplyService::class), new AiConfig(['system_prompt' => 'Asistente de prueba']), $tenantId, 'Petplus', $messages);
     }
 
     public function test_finds_a_product_beyond_the_old_alphabetical_limit(): void
@@ -69,6 +69,72 @@ class AiCatalogSearchTest extends TestCase
 
         $this->assertSame(1, $result['matches']);
         $this->assertSame('Acana Gato', $result['products'][0]->name);
+    }
+
+    public function test_short_term_does_not_match_inside_longer_words(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Bolígrafo con estuche']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Mochila escolar', 'description' => 'Incluye estuche de regalo']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Remera Che Guevara']);
+
+        $result = app(CatalogProductSearch::class)->search($tenant->id, $this->messages('Hola che!'), 12);
+
+        // "che" no es palabra vacía: encuentra la remera, pero no "estuche" en nombre ni descripción.
+        $this->assertSame(1, $result['matches']);
+        $this->assertSame('Remera Che Guevara', $result['products'][0]->name);
+    }
+
+    public function test_short_exact_code_does_not_match_a_longer_code(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        ProductField::create(['tenant_id' => $tenant->id, 'key' => 'codigo', 'label' => 'Código', 'type' => ContactFieldType::Text]);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Termo', 'custom_data' => ['codigo' => 'A123']]);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Mate', 'custom_data' => ['codigo' => 'A12']]);
+
+        $result = app(CatalogProductSearch::class)->search($tenant->id, $this->messages('¿Tenés el A12?'), 12);
+
+        $this->assertSame(1, $result['matches']);
+        $this->assertSame('Mate', $result['products'][0]->name);
+    }
+
+    public function test_short_term_matches_its_plural(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Sets de mate']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Panes dulces']);
+
+        $this->assertSame('Sets de mate', app(CatalogProductSearch::class)->search($tenant->id, $this->messages('set'), 12)['products'][0]->name);
+        $this->assertSame('Panes dulces', app(CatalogProductSearch::class)->search($tenant->id, $this->messages('pan'), 12)['products'][0]->name);
+    }
+
+    public function test_short_term_matches_whole_words_only(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Pelota Gol']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Golosinas surtidas']);
+
+        $result = app(CatalogProductSearch::class)->search($tenant->id, $this->messages('gol'), 12);
+
+        $this->assertSame(1, $result['matches']);
+        $this->assertSame('Pelota Gol', $result['products'][0]->name);
+    }
+
+    public function test_size_and_unit_terms_match_attached_to_numbers(): void
+    {
+        $tenant = Tenant::create(['name' => 'Petplus']);
+        // Ordena antes por nombre: el de 3kg solo gana si "kg" matchea pegado al número.
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Alimento gato']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Alimento perro 3kg']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Camiseta Boca 2XL']);
+        // Ordena antes que "2XL" por nombre: solo gana si "xl" no matchea dentro de "xxl".
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Camiseta Boca 10 XXL']);
+
+        $unit = app(CatalogProductSearch::class)->search($tenant->id, $this->messages('¿Tenés alimento de 3 kg?'), 12);
+        $size = app(CatalogProductSearch::class)->search($tenant->id, $this->messages('camiseta xl'), 12);
+
+        $this->assertSame('Alimento perro 3kg', $unit['products'][0]->name);
+        $this->assertSame('Camiseta Boca 2XL', $size['products'][0]->name);
     }
 
     public function test_asking_for_photos_keeps_searching_the_previous_product(): void

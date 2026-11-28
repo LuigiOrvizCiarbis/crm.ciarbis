@@ -70,6 +70,12 @@ class AiReplyService
         .'vigente, aunque en mensajes anteriores hayas dicho que no la tenías.]';
 
     /**
+     * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
+     * llegaba literal al modelo ("Sos el asistente de atención de {{tenant_name}}").
+     */
+    private const TENANT_NAME_PLACEHOLDER = '{{tenant_name}}';
+
+    /**
      * Encabezado de la información del sitio web del tenant. Va después de sus
      * instrucciones y, si se contradicen, prevalecen las instrucciones.
      */
@@ -119,7 +125,7 @@ class AiReplyService
 
         $toolset = $this->toolsetFor($conversation);
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
         // Pisa el input de decide: el raíz queda con el contexto del texto enviado.
         $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
 
@@ -162,7 +168,7 @@ class AiReplyService
             $toolset = $this->toolsetFor($conversation);
             // Con la derivación apagada para el tenant, la tool no se ofrece:
             // el modelo sólo puede contestar.
-            $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset, offersHandoff: $config->human_handoff_enabled !== false);
+            $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, offersHandoff: $config->human_handoff_enabled !== false);
             $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
             $decision = $provider->decide(
                 $messages,
@@ -408,9 +414,10 @@ class AiReplyService
         return $content;
     }
 
-    private function systemPrompt(AiConfig $config, int $tenantId, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
+    /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
     {
-        $base = trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT);
+        $base = self::withTenantName(trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT), $tenantName);
 
         $sections = array_filter([
             $base,
@@ -422,6 +429,15 @@ class AiReplyService
 
         // HISTORY_OVERRIDE_RULE siempre al final (ver su comentario).
         return implode("\n\n", $sections)."\n\n".self::HISTORY_OVERRIDE_RULE;
+    }
+
+    /**
+     * Reemplaza {{tenant_name}}. Público para que "Probar conexión" mida el
+     * mismo prompt que se usa en producción.
+     */
+    public static function withTenantName(string $prompt, string $tenantName): string
+    {
+        return str_replace(self::TENANT_NAME_PLACEHOLDER, $tenantName, $prompt);
     }
 
     private function websiteSection(AiConfig $config): string
@@ -486,13 +502,16 @@ class AiReplyService
         return implode("\n\n", $sections);
     }
 
-    /** Texto del último mensaje del cliente para el trace; '[imagen]' si es multimodal. */
+    /**
+     * Texto del último mensaje del cliente para el trace, sin la nota interna
+     * (la búsqueda también la descarta); '[imagen]' si es multimodal.
+     */
     private function lastCustomerText(array $messages): string
     {
         $customer = array_values(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
         $content = end($customer)['content'] ?? '';
 
-        return is_string($content) ? $content : '[imagen]';
+        return is_string($content) ? trim(str_replace(self::HISTORY_OVERRIDE_NOTE, '', $content)) : '[imagen]';
     }
 
     private function tracer(): LangfuseTracer

@@ -139,6 +139,7 @@ class AiWebsiteContextTest extends TestCase
             app(AiReplyService::class),
             new AiConfig(['system_prompt' => 'Sos el asistente de Acme.', 'website_context' => '## Horarios']),
             $tenant->id,
+            $tenant->name,
             [],
         );
 

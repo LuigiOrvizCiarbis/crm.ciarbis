@@ -17,12 +17,18 @@ class CatalogProductSearch
 {
     public function __construct(private readonly PostgresCatalogCandidates $postgresCandidates) {}
 
+    // Incluye saludos y muletillas que nunca nombran un producto ("buenas",
+    // "gracias", "dale"). "che" no: el match de términos cortos por palabra
+    // ya evita "estuche", y "Remera Che Guevara" tiene que poder encontrarse.
     private const STOP_WORDS = [
-        'a', 'al', 'algo', 'con', 'cuanto', 'cuesta', 'de', 'del', 'el', 'en', 'es',
-        'hay', 'hola', 'la', 'las', 'lo', 'los', 'me', 'para', 'por', 'precio',
-        'producto', 'productos', 'que', 'quiero', 'se', 'su', 'sus', 'tenes',
+        'a', 'al', 'algo', 'buenas', 'con', 'cuanto', 'cuesta', 'dale', 'de', 'del', 'el', 'en', 'es',
+        'gracias', 'hay', 'hola', 'la', 'las', 'lo', 'los', 'me', 'ok', 'para', 'por', 'precio',
+        'producto', 'productos', 'que', 'quiero', 'saludo', 'saludos', 'se', 'su', 'sus', 'tenes',
         'tienen', 'un', 'una', 'y',
     ];
+
+    /** Hasta este largo un término no puede ser parte de otra palabra: "gol" no matchea "golosina". */
+    private const SHORT_TERM_MAX_CHARS = 3;
 
     /**
      * Palabras de un pedido sobre lo que ya se habló ("¿me pasás fotos?",
@@ -88,16 +94,19 @@ class CatalogProductSearch
                 ->orderBy('id')
                 ->cursor();
 
+        // Un candidato de PostgreSQL sin coincidencia literal se conserva por
+        // flexiones o errores de tipeo, pero no si todos los términos son
+        // cortos: ahí son ruido de trigramas ("che" ≈ "estuche", "gol" ≈ "golosinas").
+        $keepUnscored = $postgres && array_filter($terms, fn (string $term) => mb_strlen($term) > self::SHORT_TERM_MAX_CHARS) !== [];
+
         $best = [];
         $matches = 0;
         foreach ($products as $product) {
             $score = $this->score($product, $terms, $latestTerms, array_keys($fields));
             if ($score === 0) {
-                if (! $postgres) {
+                if (! $keepUnscored) {
                     continue;
                 }
-                // PostgreSQL puede hallar flexiones o errores ortográficos
-                // aunque la coincidencia literal de PHP no lo haga.
                 $score = 1;
             }
 
@@ -143,21 +152,21 @@ class CatalogProductSearch
         foreach ($terms as $term) {
             $weight = in_array($term, $latestTerms, true) ? 2 : 1;
             foreach ($custom as $key => $value) {
-                if ($value === '' || ! str_contains($value, $term)) {
+                if ($value === '' || ! $this->contains($value, $term)) {
                     continue;
                 }
                 $isCode = in_array($key, ['codigo', 'code', 'sku'], true);
                 $score += $weight * ($isCode ? ($value === $term ? 200 : 60) : 15);
             }
 
-            if (str_contains($name, $term)) {
+            if ($this->contains($name, $term)) {
                 $score += $weight * ($name === $term ? 100 : 30);
-            } elseif (str_contains($description, $term)) {
+            } elseif ($this->contains($description, $term)) {
                 $score += $weight * 5;
             }
         }
 
-        if ($latestTerms !== [] && str_contains($name, implode(' ', $latestTerms))) {
+        if ($latestTerms !== [] && $this->contains($name, implode(' ', $latestTerms))) {
             $score += 100;
         }
 
@@ -217,5 +226,25 @@ class CatalogProductSearch
     private function normalize(string $value): string
     {
         return mb_strtolower(Str::ascii($value));
+    }
+
+    /**
+     * Coincidencia por subcadena. Un término corto no puede continuar una
+     * corrida de su mismo tipo: letras junto a letras o dígitos junto a
+     * dígitos. Así "kg" y "3" encuentran "3kg" y "xl" encuentra "2xl", pero
+     * "che" no matchea "estuche", "3" no matchea "13kg" ni "xl" matchea "xxl".
+     * Admite el plural (terms() solo lo quita en palabras de más de 4 letras):
+     * "set", "pan" y "gel" encuentran "sets", "panes" y "geles".
+     */
+    private function contains(string $haystack, string $term): bool
+    {
+        if (mb_strlen($term) > self::SHORT_TERM_MAX_CHARS) {
+            return str_contains($haystack, $term);
+        }
+
+        $before = preg_match('/^\p{N}/u', $term) ? '(?<!\p{N})' : '(?<!\p{L})';
+        $after = preg_match('/\p{N}$/u', $term) ? '(?!\p{N})' : '(?:e?s)?(?!\p{L})';
+
+        return (bool) preg_match('/'.$before.preg_quote($term, '/').$after.'/u', $haystack);
     }
 }
