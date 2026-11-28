@@ -540,6 +540,8 @@
       "editFields": "Edit fields",
       "editTags": "Edit tags",
       "editStage": "Change stage",
+      "progress": "Applying {{done}} of {{total}}",
+      "keepOpen": "Keep this page open until it finishes.",
       "dialog": {
         "title": "Bulk edit tags",
         "subtitle": "{{count}} selected contacts",

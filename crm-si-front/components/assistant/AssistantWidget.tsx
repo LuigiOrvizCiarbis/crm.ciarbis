@@ -340,6 +340,8 @@ function AssistantPanel() {
         onClick={() => setOpen(true)}
         className={cn(
           "fixed right-4 z-40 size-12 rounded-full shadow-lg md:right-6 dark:shadow-none",
+          // En mobile, una barra de selección en lote ocupa este lugar (RecipientSelectionBar).
+          "max-md:[[data-bulk-selection]_&]:hidden",
           // Por encima de la barra inferior de mobile, contando el área segura del iPhone.
           pathname?.startsWith("/chats")
             ? "bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-28"

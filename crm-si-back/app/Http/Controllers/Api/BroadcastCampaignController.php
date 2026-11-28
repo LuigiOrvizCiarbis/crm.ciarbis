@@ -46,7 +46,7 @@ class BroadcastCampaignController extends Controller
     public function results(Request $request, int $id): JsonResponse
     {
         abort_unless($request->user()?->can('templates.view'), 403);
-        $campaign = BroadcastCampaign::query()->with(['channel:id,name,type', 'template:id,name,language'])->findOrFail($id);
+        $campaign = BroadcastCampaign::query()->with(['channel:id,name,type', 'template:id,name,language,components'])->findOrFail($id);
         if (! $campaign->resultsEnabled()) {
             return response()->json(['data' => ['results_available' => false, 'campaign_id' => $campaign->id]]);
         }
@@ -73,28 +73,60 @@ class BroadcastCampaignController extends Controller
             'results_available' => true,
             'campaign' => new BroadcastCampaignResource($campaign),
             'summary' => $summary,
+            // Opciones del filtro "Tocó un botón": el texto es lo que llega en cada respuesta rápida.
+            'reply_buttons' => $campaign->template?->quickReplyButtonTexts() ?? [],
         ]]);
     }
 
     public function recipients(Request $request, int $id)
     {
+        $query = $this->filteredRecipients($request, $id)->with(['contact:id,name,phone', 'message:id,delivered_at,read_at', 'interactions']);
+        $this->applyRecipientSort($query, $request);
+
+        return BroadcastRecipientResultResource::collection($query->paginate(min((int) $request->query('per_page', 25), 100)));
+    }
+
+    /**
+     * Contactos de todos los destinatarios que pasan los filtros, para las
+     * acciones en lote sobre "todos los que coinciden": la tabla sólo tiene
+     * la página visible. Cada contacto figura una vez por campaña.
+     */
+    public function recipientContactIds(Request $request, int $id): JsonResponse
+    {
+        $ids = $this->filteredRecipients($request, $id)->orderBy('broadcast_recipients.id')->pluck('contact_id');
+
+        return response()->json(['data' => $ids]);
+    }
+
+    /** Destinatarios de la campaña con los filtros de la tabla de resultados: búsqueda, estado e interacción. */
+    private function filteredRecipients(Request $request, int $id)
+    {
         abort_unless($request->user()?->can('templates.view'), 403);
         $campaign = BroadcastCampaign::query()->findOrFail($id);
         abort_unless($campaign->resultsEnabled(), 404);
-        $query = $campaign->recipients()->with(['contact:id,name,phone', 'message:id,delivered_at,read_at', 'interactions']);
+        $query = $campaign->recipients();
         if ($search = trim((string) $request->query('search', ''))) {
             $query->whereHas('contact', fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%"));
         }
         if ($request->filled('status')) {
-            $status = (string) $request->query('status');
-            $query = $this->applyResultStatusFilter($query, $status);
+            $query = $this->applyResultStatusFilter($query, (string) $request->query('status'));
         }
-        if ($request->query('interaction') === 'true') {
-            $query->whereHas('interactions');
-        }
-        $this->applyRecipientSort($query, $request);
+        $this->applyInteractionFilter($query, (string) $request->query('interaction', ''));
 
-        return BroadcastRecipientResultResource::collection($query->paginate(min((int) $request->query('per_page', 25), 100)));
+        return $query;
+    }
+
+    /** `any` y `none` siguen la misma regla que la métrica "Interactuaron"; `button:<texto>` busca la respuesta rápida por su texto. */
+    private function applyInteractionFilter($query, string $interaction): void
+    {
+        match (true) {
+            $interaction === 'any' => $query->whereHas('interactions'),
+            $interaction === 'none' => $query->whereDoesntHave('interactions'),
+            str_starts_with($interaction, 'button:') => $query->whereHas('interactions', fn ($q) => $q
+                ->where('type', 'quick_reply')
+                ->where('content', substr($interaction, strlen('button:')))),
+            default => null,
+        };
     }
 
     public function recipient(Request $request, int $id, int $recipientId): JsonResponse

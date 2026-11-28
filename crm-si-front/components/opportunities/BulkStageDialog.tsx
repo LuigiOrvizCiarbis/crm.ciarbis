@@ -20,10 +20,12 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/Toast"
+import { useBulkProgress } from "@/hooks/useBulkProgress"
 import { usePermission } from "@/hooks/usePermission"
 import { usePipelineCatalog } from "@/hooks/usePipelineCatalog"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { BulkStageResponse } from "@/lib/api/pipeline"
+import type { BulkProgress } from "@/lib/bulk-batches"
 
 interface BulkStageDialogProps {
   open: boolean
@@ -33,7 +35,8 @@ interface BulkStageDialogProps {
   hint: string
   /** Sólo el embudo predeterminado: la etapa de un chat vive ahí. */
   defaultPipelineOnly?: boolean
-  onApply: (stageId: number, value?: number) => Promise<BulkStageResponse>
+  /** El avance sólo importa a las pantallas que aplican en varios tramos. */
+  onApply: (stageId: number, value: number | undefined, onProgress: BulkProgress) => Promise<BulkStageResponse>
   onSuccess: (failedIds: number[]) => void
 }
 
@@ -49,6 +52,7 @@ export function BulkStageDialog({ open, onOpenChange, description, hint, default
   const [stageId, setStageId] = useState<number | null>(null)
   const [amount, setAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const progress = useBulkProgress()
 
   const pipelines = defaultPipelineOnly ? catalog?.filter((item) => item.pipeline.is_default) : catalog
   const entry = pipelines?.find((item) => item.pipeline.id === pipelineId)
@@ -64,7 +68,7 @@ export function BulkStageDialog({ open, onOpenChange, description, hint, default
     if (!stage || !amountValid || submitting) return
     setSubmitting(true)
     try {
-      const result = await onApply(stage.id, askValue && amountEntered ? parsedAmount : undefined)
+      const result = await onApply(stage.id, askValue && amountEntered ? parsedAmount : undefined, progress.onProgress)
       if (result.failed > 0) {
         addToast({
           type: "info",
@@ -84,6 +88,7 @@ export function BulkStageDialog({ open, onOpenChange, description, hint, default
       })
     } finally {
       setSubmitting(false)
+      progress.reset()
     }
   }
 
@@ -196,11 +201,13 @@ export function BulkStageDialog({ open, onOpenChange, description, hint, default
         <p className="text-sm text-muted-foreground">{hint}</p>
         {renderBody()}
 
+        {progress.label && <p className="text-xs text-muted-foreground">{t("contactsPage.bulk.keepOpen")}</p>}
+
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>{t("contactsPage.bulk.dialog.cancel")}</Button>
           <Button onClick={() => void handleApply()} disabled={submitting || !stage || !amountValid}>
             {submitting ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-            {t("pipeline.bulkStage.apply")}
+            <span aria-live="polite" className="tabular-nums">{progress.label ?? t("pipeline.bulkStage.apply")}</span>
           </Button>
         </DialogFooter>
       </DialogContent>
