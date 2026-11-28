@@ -17,6 +17,9 @@ interface AiProvider
      */
     public const MAX_TOOL_ROUNDS = 3;
 
+    /** Nombre de la herramienta de derivación a una persona. */
+    public const HANDOFF_TOOL_NAME = 'request_human_handoff';
+
     /**
      * Cuándo derivar a una persona. Lo usan todos los drivers: el texto del
      * modelo no deriva nada, sólo la herramienta. Si el modelo le promete al
@@ -74,6 +77,27 @@ interface AiProvider
      * @return string|null Texto de la respuesta, o null si no se pudo generar.
      */
     public function generate(array $messages, string $systemPrompt, string $model, ?AiToolset $toolset = null): ?string;
+
+    /**
+     * Respuesta de autoreply sin herramientas: el modelo contesta o, con
+     * $offerHandoff, puede derivar a una persona. Nunca lanza: ante error
+     * devuelve una decisión sin texto.
+     *
+     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
+     */
+    public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision;
+
+    /**
+     * Respuesta de autoreply con herramientas en una sola pasada: el mismo
+     * loop de generate() con la derivación como una herramienta más. Si el
+     * modelo pide derivar, el loop se corta sin ejecutar las otras
+     * herramientas de esa ronda (pueden tener efectos: agendar, cobrar).
+     * Nunca lanza: ante error, o si el loop se corta con llamadas
+     * pendientes, devuelve una decisión sin texto.
+     *
+     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
+     */
+    public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision;
 
     /**
      * Traduce un texto con un request corto y determinista. Usa un modelo

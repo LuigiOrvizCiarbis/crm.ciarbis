@@ -44,7 +44,7 @@ class OpenAiProvider implements AiProvider
             ];
 
             if ($toolset) {
-                return $this->generateWithTools($model, $messages, $toolset);
+                return $this->generateWithTools($model, $messages, $toolset, offerHandoff: false)->reply;
             }
 
             $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $messages, []);
@@ -75,14 +75,32 @@ class OpenAiProvider implements AiProvider
         }
     }
 
+    public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+    {
+        try {
+            $messages = [
+                ['role' => 'system', 'content' => $systemPrompt],
+                ...array_map([$this, 'formatMessage'], $messages),
+            ];
+
+            return $this->generateWithTools($model, $messages, $toolset, $offerHandoff);
+        } catch (\Throwable $e) {
+            Log::error('OpenAiProvider: error generando respuesta con herramientas', ['error' => $e->getMessage()]);
+
+            return AiReplyDecision::reply(null);
+        }
+    }
+
     /**
      * Loop modelo → tool_calls → role:tool → modelo, acotado por
-     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Lanza ante errores de la API: el
-     * try/catch de generate() los convierte en null.
+     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Con $offerHandoff la derivación es
+     * una herramienta más: si el modelo la pide, se corta sin ejecutar el
+     * resto de esa ronda. Lanza ante errores de la API: los llamadores los
+     * convierten en una respuesta vacía.
      *
      * @param  array<int, array<string, mixed>>  $messages  Ya en formato OpenAI, con el system primero.
      */
-    private function generateWithTools(string $model, array $messages, AiToolset $toolset): ?string
+    private function generateWithTools(string $model, array $messages, AiToolset $toolset, bool $offerHandoff): AiReplyDecision
     {
         $deadline = app(ToolLoopDeadline::class);
         $driverTimeout = (float) config('services.ai.generate_timeout', 60);
@@ -94,12 +112,19 @@ class OpenAiProvider implements AiProvider
                 'parameters' => $tool->parameters,
             ],
         ], $toolset->definitions());
+        if ($offerHandoff) {
+            $tools[] = ['type' => 'function', 'function' => [
+                'name' => self::HANDOFF_TOOL_NAME,
+                'description' => self::HANDOFF_TOOL_DESCRIPTION,
+                'parameters' => self::HANDOFF_TOOL_PARAMETERS,
+            ]];
+        }
 
         for ($round = 0; ; $round++) {
             if (! $deadline->canRequest()) {
                 Log::warning('OpenAiProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $messages, array_map(fn (array $tool) => $tool['function']['name'], $tools));
@@ -114,16 +139,24 @@ class OpenAiProvider implements AiProvider
             $message = $response->choices[0]->message;
             $toolCalls = $message->toolCalls;
 
+            foreach ($toolCalls as $call) {
+                if ($call->function->name === self::HANDOFF_TOOL_NAME) {
+                    $data = json_decode((string) $call->function->arguments, true);
+
+                    return AiReplyDecision::handoff(is_array($data) ? $data : [], $message->content);
+                }
+            }
+
             if ($toolCalls === []) {
                 if ($message->content !== null && trim($message->content) !== '') {
-                    return trim($message->content);
+                    return AiReplyDecision::reply(trim($message->content));
                 }
 
                 Log::warning('OpenAiProvider: respuesta sin contenido de texto', [
                     'finish_reason' => $response->choices[0]->finishReason ?? null,
                 ]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             // Hay llamadas pendientes: si no se pueden ejecutar, no se devuelve
@@ -131,7 +164,7 @@ class OpenAiProvider implements AiProvider
             if ($round >= self::MAX_TOOL_ROUNDS || ! $deadline->canRunTools()) {
                 Log::warning('OpenAiProvider: loop de herramientas cortado', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             $messages[] = [
@@ -151,7 +184,7 @@ class OpenAiProvider implements AiProvider
                 if (! $deadline->canRunTools()) {
                     Log::warning('OpenAiProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                    return null;
+                    return AiReplyDecision::reply(null);
                 }
 
                 $input = json_decode($call->function->arguments, true);
@@ -228,13 +261,13 @@ class OpenAiProvider implements AiProvider
         try {
             $client = OpenAI::factory()->withApiKey($this->apiKey)->withHttpClient(new GuzzleClient(['timeout' => (int) config('services.ai.generate_timeout', 60)]))->make();
             $messages = [['role' => 'system', 'content' => $systemPrompt], ...array_map([$this, 'formatMessage'], $messages)];
-            $generation = $this->startGeneration(LangfuseNames::DECIDE, $model, $messages, $offerHandoff ? ['request_human_handoff'] : []);
+            $generation = $this->startGeneration(LangfuseNames::DECIDE, $model, $messages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
             $response = $this->traced($generation, fn () => $client->chat()->create([
                 'model' => $model, 'max_tokens' => 1024,
                 'messages' => $messages,
                 ...($offerHandoff ? ['tools' => [[
                     'type' => 'function', 'function' => [
-                        'name' => 'request_human_handoff',
+                        'name' => self::HANDOFF_TOOL_NAME,
                         'description' => self::HANDOFF_TOOL_DESCRIPTION,
                         'parameters' => self::HANDOFF_TOOL_PARAMETERS,
                     ],
@@ -244,7 +277,7 @@ class OpenAiProvider implements AiProvider
             $choice = $response->choices[0] ?? null;
             $toolCalls = $choice?->message?->toolCalls ?? [];
             foreach ($toolCalls as $call) {
-                if (($call->function->name ?? null) === 'request_human_handoff') {
+                if (($call->function->name ?? null) === self::HANDOFF_TOOL_NAME) {
                     $data = json_decode((string) $call->function->arguments, true);
                     if (is_array($data)) {
                         return AiReplyDecision::handoff($data, $choice?->message?->content);

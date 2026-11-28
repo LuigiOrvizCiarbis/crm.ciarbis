@@ -126,7 +126,7 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation);
 
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
-        // Pisa el input de decide: el raíz queda con el contexto del texto enviado.
+        // El raíz del trace (si hay uno activo) queda con el contexto del texto generado.
         $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
 
         $reply = $provider->generate(
@@ -150,6 +150,14 @@ class AiReplyService
         return $toolsets === [] ? null : new AiToolsetGroup(...$toolsets);
     }
 
+    /**
+     * Respuesta de autoreply en una sola llamada al modelo (más las rondas de
+     * herramientas). Con herramientas, la derivación es una herramienta más
+     * del mismo loop: antes había una llamada previa solo para decidir si
+     * derivar, y su texto se descartaba. La
+     * derivación conoce la agenda: "quiero cambiar mi turno" lo resuelve el
+     * bot con sus herramientas, no un humano.
+     */
     public function decide(Conversation $conversation, AiConfig $config): AiReplyDecision
     {
         $model = $config->model ?: $config->provider->defaultModel();
@@ -162,28 +170,25 @@ class AiReplyService
         if (! $provider) {
             return AiReplyDecision::reply(null);
         }
-        if (method_exists($provider, 'decide')) {
-            // La decisión de derivar conoce la agenda: "quiero cambiar mi
-            // turno" lo resuelve el bot con sus herramientas, no un humano.
-            $toolset = $this->toolsetFor($conversation);
-            // Con la derivación apagada para el tenant, la tool no se ofrece:
-            // el modelo sólo puede contestar.
-            $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, offersHandoff: $config->human_handoff_enabled !== false);
-            $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
-            $decision = $provider->decide(
-                $messages,
-                $systemPrompt,
-                $model,
-                offerHandoff: $config->human_handoff_enabled !== false,
-            );
-            if ($decision->requestsHandoff() || $decision->reply === null || ! $toolset) {
-                return $decision;
-            }
 
-            return AiReplyDecision::reply($this->respond($conversation, $config));
+        // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
+        $offerHandoff = $config->human_handoff_enabled !== false;
+        $toolset = $this->toolsetFor($conversation);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff);
+        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+
+        if (! $toolset) {
+            return $provider->decide($messages, $systemPrompt, $model, $offerHandoff);
         }
 
-        return AiReplyDecision::reply($this->respond($conversation, $config));
+        $decision = $provider->decideWithTools($messages, $systemPrompt, $model, $toolset, $offerHandoff);
+        if ($decision->requestsHandoff() || $decision->reply !== null) {
+            return $decision;
+        }
+
+        // Una herramienta actuó (p. ej. reservó un turno) pero el modelo no
+        // redactó la respuesta: el cliente igual tiene que enterarse.
+        return AiReplyDecision::reply($toolset->fallbackMessage());
     }
 
     /**
