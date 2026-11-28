@@ -186,9 +186,22 @@ final class AgentTracing
             : $tracer->startTrace($agent->traceName(), ObservationType::Agent, $agent->traceContext());
 
         return $observation->input($prompt->prompt)->metadata([
-            'provider' => method_exists($prompt->provider, 'name') ? $prompt->provider->name() : class_basename($prompt->provider),
+            'provider' => $this->providerName($prompt->provider),
             'model' => $prompt->model,
         ]);
+    }
+
+    /**
+     * Driver del proveedor ("anthropic"). Los creados con Ai::build() se
+     * llaman "ondemand_{hash}", que no sirve para filtrar.
+     */
+    private function providerName(object $provider): string
+    {
+        return match (true) {
+            method_exists($provider, 'driver') => $provider->driver(),
+            method_exists($provider, 'name') => $provider->name(),
+            default => class_basename($provider),
+        };
     }
 
     /**

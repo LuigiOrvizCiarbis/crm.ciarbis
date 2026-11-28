@@ -20,16 +20,18 @@ final class PayloadSanitizer
 
     private const EMAIL_PATTERN = '/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/';
 
-    // Fechas (2026-11-29, 29-11-2026, 29.11.2026): se dejan pasar antes de
-    // buscar teléfonos; si no, "2026-11-29 09:00" junta 10 dígitos con la hora.
-    private const DATE = '(?<!\d)(?:\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])'
-        .'|(?:0?[1-9]|[12]\d|3[01])[\-.](?:0?[1-9]|1[0-2])[\-.]\d{4})(?!\d)';
+    // Fechas (2026-11-29, 29-11-2026, 29.11.2026, 20251001): se separan del
+    // texto antes de buscar teléfonos, así una corrida de dígitos no puede
+    // cruzarlas. Si no, "2026-11-29 09:00" junta 10 dígitos con la hora y
+    // "claude-haiku-4-5-20251001" pierde la versión del modelo. Un solo grupo
+    // de captura: preg_split devuelve las fechas en las posiciones impares.
+    private const DATE_PATTERN = '/((?<!\d)(?:\d{4}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])'
+        .'|(?:0?[1-9]|[12]\d|3[01])[\-.](?:0?[1-9]|1[0-2])[\-.]\d{4}'
+        .'|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?!\d))/';
 
     // Corridas de 8 a 19 dígitos con separadores opcionales: candidatas a
     // teléfono o tarjeta. El callback decide con la cantidad real de dígitos.
-    private const DIGIT_RUN = '\+?\d(?:[\s\-.()]*\d){7,18}';
-
-    private const DATE_OR_DIGIT_RUN_PATTERN = '/(?<date>'.self::DATE.')|'.self::DIGIT_RUN.'/';
+    private const DIGIT_RUN_PATTERN = '/\+?\d(?:[\s\-.()]*\d){7,18}/';
 
     public function __construct(private readonly int $maxStringChars) {}
 
@@ -95,12 +97,25 @@ final class PayloadSanitizer
     {
         $value = preg_replace(self::EMAIL_PATTERN, '[EMAIL]', $value) ?? $value;
 
-        return preg_replace_callback(self::DATE_OR_DIGIT_RUN_PATTERN, function (array $match): string {
-            $run = $match[0];
-            if (($match['date'] ?? '') !== '') {
-                return $run;
-            }
+        $parts = preg_split(self::DATE_PATTERN, $value, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            // Ante un error del regex se enmascara de más, nunca de menos.
+            return $this->maskDigitRuns($value);
+        }
 
+        foreach ($parts as $index => $part) {
+            if ($index % 2 === 0) {
+                $parts[$index] = $this->maskDigitRuns($part);
+            }
+        }
+
+        return implode('', $parts);
+    }
+
+    private function maskDigitRuns(string $value): string
+    {
+        return preg_replace_callback(self::DIGIT_RUN_PATTERN, function (array $match): string {
+            $run = $match[0];
             $digits = preg_replace('/\D/', '', $run);
             $count = strlen($digits);
 

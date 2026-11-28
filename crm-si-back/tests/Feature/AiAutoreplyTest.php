@@ -531,6 +531,7 @@ class AiAutoreplyTest extends TestCase
             $this->assertSame('conversation-'.$conversation->id, $attributes['langfuse.session.id']);
             $this->assertSame((string) $conversation->tenant_id, $attributes['langfuse.trace.metadata.tenant_id']);
             $this->assertContains('tenant:'.$conversation->tenant->name, $attributes['langfuse.trace.tags']);
+            $this->assertContains('whatsapp', $attributes['langfuse.trace.tags']);
         }
 
         $message = $conversation->messages()->where('direction', MessageDirection::OUTBOUND)->latest('id')->firstOrFail();
