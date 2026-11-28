@@ -44,6 +44,12 @@ class PayloadSanitizerTest extends TestCase
         $this->assertSame('el 29.11.2026 llamar al [TELEFONO]', $this->sanitizer->sanitize('el 29.11.2026 llamar al 11 4567-8901'));
     }
 
+    public function test_keeps_compact_dates_like_model_versions(): void
+    {
+        $this->assertSame('claude-haiku-4-5-20251001', $this->sanitizer->sanitize('claude-haiku-4-5-20251001'));
+        $this->assertSame('mi fijo [TELEFONO]', $this->sanitizer->sanitize('mi fijo 45678901'));
+    }
+
     public function test_omits_base64_image_data(): void
     {
         $result = $this->sanitizer->sanitize(['type' => 'image', 'mime' => 'image/png', 'data' => str_repeat('A', 2000)]);
