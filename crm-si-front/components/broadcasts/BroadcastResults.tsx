@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import dynamic from "next/dynamic"
 import Link from "next/link"
 import { ArrowLeft, Loader2, MessageCircle, RefreshCw, Search, XCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -18,14 +17,13 @@ import type { BroadcastRecipientResult, BroadcastResults } from "@/lib/api/broad
 import { bulkUpdateContactStage, bulkUpdateContactTags } from "@/lib/api/contacts"
 import { applyInBatches, type BulkProgress } from "@/lib/bulk-batches"
 import { RecipientSelectionBar } from "@/components/broadcasts/RecipientSelectionBar"
+import { BulkTagsDialog } from "@/components/contacts/bulk-tags-dialog"
+import { BulkStageDialog } from "@/components/opportunities/BulkStageDialog"
 import { useToast } from "@/components/Toast"
 import { usePermission } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
 import { getPusher } from "@/lib/pusher"
 import { cn } from "@/lib/utils"
-
-const BulkTagsDialog = dynamic(() => import("@/components/contacts/bulk-tags-dialog").then((module) => module.BulkTagsDialog))
-const BulkStageDialog = dynamic(() => import("@/components/opportunities/BulkStageDialog").then((module) => module.BulkStageDialog))
 
 const statusClass: Record<string, string> = {
   pending: "border-border bg-muted text-muted-foreground",
