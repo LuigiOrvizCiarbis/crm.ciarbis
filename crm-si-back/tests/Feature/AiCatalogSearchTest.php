@@ -278,4 +278,36 @@ class AiCatalogSearchTest extends TestCase
 
         $this->assertStringNotContainsString('Mate Boca', $prompt);
     }
+
+    /**
+     * Caso real: "Bebé" trae más productos que el tope y, con el tope lleno
+     * por ese mensaje, el conjunto de Boca que el bot había ofrecido dos
+     * mensajes antes salía del prompt y el bot lo desmentía.
+     */
+    public function test_a_broad_earlier_message_does_not_push_out_products_already_offered(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        $boca = Product::create(['tenant_id' => $tenant->id, 'name' => 'CONJUNTO BEBÉ FUTBOL BOCA', 'price' => 25000]);
+        for ($i = 1; $i <= 13; $i++) {
+            Product::create(['tenant_id' => $tenant->id, 'name' => sprintf('Body Bebé %02d', $i), 'price' => 9000]);
+        }
+        $conversation = [
+            ['role' => 'user', 'content' => 'Boca'],
+            ['role' => 'assistant', 'content' => 'Tenemos el CONJUNTO BEBÉ FUTBOL BOCA a $25.000.'],
+            ['role' => 'user', 'content' => 'Conjunto para un año y medio'],
+            ['role' => 'assistant', 'content' => 'El conjunto de Boca viene en talle 4.'],
+            ['role' => 'user', 'content' => 'Bebé'],
+            ['role' => 'assistant', 'content' => 'Tenemos bodies desde $9.000.'],
+        ];
+
+        // Precondición: "Bebé" solo ya llena el tope sin el conjunto.
+        $broadResults = explode('## Productos de mensajes anteriores', $this->prompt($tenant->id, array_slice($conversation, 0, 5)))[0];
+        $this->assertStringNotContainsString('CONJUNTO BEBÉ FUTBOL BOCA', $broadResults);
+
+        $prompt = $this->prompt($tenant->id, [...$conversation, ['role' => 'user', 'content' => 'No gracias']]);
+
+        $earlier = explode('## Productos de mensajes anteriores', $prompt)[1] ?? '';
+        $this->assertStringContainsString("CONJUNTO BEBÉ FUTBOL BOCA — ID {$boca->id}", $earlier);
+        $this->assertStringContainsString('Body Bebé 01', $earlier);
+    }
 }
