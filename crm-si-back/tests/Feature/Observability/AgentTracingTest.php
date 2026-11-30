@@ -103,11 +103,14 @@ class AgentTracingTest extends TestCase
         });
         $this->tracer->flush();
 
-        $generation = $this->span(LangfuseNames::RESPOND);
+        $generation = $this->span(LangfuseNames::GENERATE_ASSISTANT_REPLY);
         $attributes = $generation->getAttributes()->toArray();
         $this->assertSame('generation', $attributes['langfuse.observation.type']);
         $this->assertSame('ERROR', $attributes['langfuse.observation.level']);
-        $this->assertStringContainsString('Sos un agente de prueba.', $attributes['langfuse.observation.input']);
+        $this->assertSame(
+            [['role' => 'system', 'content' => 'Sos un agente de prueba.'], ['role' => 'user', 'content' => 'hola']],
+            json_decode($attributes['langfuse.observation.input'], true)['messages'],
+        );
         $this->assertSame($this->span('test-agent')->getContext()->getSpanId(), $generation->getParentSpanId());
     }
 
@@ -175,7 +178,7 @@ class TracedTestAgent implements Agent, TracedAgent
 
     public function generationName(): string
     {
-        return LangfuseNames::RESPOND;
+        return LangfuseNames::GENERATE_ASSISTANT_REPLY;
     }
 
     public function traceContext(): TraceContext
