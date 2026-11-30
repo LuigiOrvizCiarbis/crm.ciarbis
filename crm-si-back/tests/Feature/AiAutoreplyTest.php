@@ -522,15 +522,23 @@ class AiAutoreplyTest extends TestCase
         $spans = collect($exporter->getSpans())->keyBy(fn ($span) => $span->getName());
         $root = $spans[LangfuseNames::AUTO_REPLY];
         $rootAttributes = $root->getAttributes()->toArray();
-        $decideAttributes = $spans[LangfuseNames::DECIDE]->getAttributes()->toArray();
+        $generationAttributes = $spans[LangfuseNames::GENERATE_REPLY]->getAttributes()->toArray();
 
+        // El trace se lee de un vistazo: entra el mensaje del cliente, sale lo que recibió; el resultado va a metadata.
         $this->assertSame('agent', $rootAttributes['langfuse.observation.type']);
-        $this->assertStringContainsString('"outcome":"reply_sent"', $rootAttributes['langfuse.observation.output']);
-        $this->assertSame('generation', $decideAttributes['langfuse.observation.type']);
-        $this->assertSame('claude-opus-4-8', $decideAttributes['langfuse.observation.model.name']);
-        $this->assertSame('{"input":1,"output":1}', $decideAttributes['langfuse.observation.usage_details']);
+        $this->assertSame('"Hola"', $rootAttributes['langfuse.observation.input']);
+        $this->assertSame('"Hola, sí tenemos stock."', $rootAttributes['langfuse.observation.output']);
+        $this->assertSame('reply_sent', $rootAttributes['langfuse.observation.metadata.outcome']);
+        $this->assertSame('generation', $generationAttributes['langfuse.observation.type']);
+        $this->assertSame('claude-opus-4-8', $generationAttributes['langfuse.observation.model.name']);
+        $this->assertSame('{"input":1,"output":1}', $generationAttributes['langfuse.observation.usage_details']);
+        // La generación se ve como conversación: system con el prompt, el turno del cliente y la respuesta del asistente.
+        $generationInput = json_decode($generationAttributes['langfuse.observation.input'], true);
+        $this->assertSame(['system', 'user'], array_column($generationInput['messages'], 'role'));
+        $this->assertStringStartsWith('Sos el asistente de atención de '.$conversation->tenant->name.'.', $generationInput['messages'][0]['content']);
+        $this->assertSame(['role' => 'assistant', 'content' => 'Hola, sí tenemos stock.'], json_decode($generationAttributes['langfuse.observation.output'], true));
         // El trace muestra la consulta real del cliente, sin la nota interna que viaja a la API.
-        $this->assertSame('{"query":"Hola"}', $spans[LangfuseNames::CATALOG_SEARCH]->getAttributes()->get('langfuse.observation.input'));
+        $this->assertSame('{"query":"Hola"}', $spans[LangfuseNames::SEARCH_CATALOG]->getAttributes()->get('langfuse.observation.input'));
         Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
             && str_starts_with($request['system'][0]['text'], 'Sos el asistente de atención de '.$conversation->tenant->name.'.'));
         foreach ($spans as $span) {

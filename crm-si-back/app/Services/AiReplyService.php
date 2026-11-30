@@ -126,8 +126,8 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation);
 
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
-        // El raíz del trace (si hay uno activo) queda con el contexto del texto generado.
-        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+        // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         $reply = $provider->generate(
             $messages,
@@ -175,7 +175,7 @@ class AiReplyService
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation);
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff);
-        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
             return $provider->decide($messages, $systemPrompt, $model, $offerHandoff);
@@ -461,7 +461,7 @@ class AiReplyService
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
         $maxChars = (int) config('services.ai.catalog_max_chars', 12000);
-        $span = $this->tracer()->current()->child(LangfuseNames::CATALOG_SEARCH, ObservationType::Retriever)
+        $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever)
             ->input(['query' => $this->lastCustomerText($messages)]);
         $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts);
         $span->output([

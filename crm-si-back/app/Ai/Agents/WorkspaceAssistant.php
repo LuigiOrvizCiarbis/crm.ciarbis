@@ -145,7 +145,7 @@ class WorkspaceAssistant implements Agent, Conversational, HasMiddleware, HasToo
 
     public function generationName(): string
     {
-        return LangfuseNames::ASSISTANT_STEP;
+        return LangfuseNames::GENERATE_ASSISTANT_REPLY;
     }
 
     public function traceContext(): TraceContext
