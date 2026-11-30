@@ -9,6 +9,7 @@ use App\Enums\SenderType;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\HumanHandoff;
 use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
@@ -286,6 +287,39 @@ class AiReplyImageTest extends TestCase
         $this->assertIsArray($last['content']);
         $textBlock = collect($last['content'])->firstWhere('type', 'text');
         $this->assertStringContainsString(AiReplyService::HISTORY_OVERRIDE_NOTE, $textBlock['text']);
+    }
+
+    /**
+     * Sin la nota, el historial solo mostraba "te paso con el equipo" y el
+     * modelo deducía que la derivación no había pasado y se desdecía.
+     */
+    public function test_handoff_is_noted_on_the_first_reply_after_it(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->travelTo(now()->subMinutes(10));
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Cuánto tarda el envío?');
+        $this->travel(1)->seconds();
+        HumanHandoff::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'channel_id' => $conversation->channel_id,
+            'status' => 'resolved',
+            'reason' => 'customer_requested_human',
+            'summary' => 'Pregunta el plazo de envío',
+        ]);
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Te paso con el equipo.');
+        $this->travel(1)->minutes();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Tarda 3 días hábiles.');
+        $this->travel(1)->minutes();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Tenés algo de Boca?');
+        $this->travelBack();
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame('¿Cuánto tarda el envío?', $history[0]['content']);
+        $this->assertStringStartsWith("Te paso con el equipo.\n\n[Nota interna, el cliente no la ve:", $history[1]['content']);
+        $this->assertStringContainsString('(Pregunta el plazo de envío); una persona del equipo tomó la conversación y respondió.', $history[1]['content']);
+        $this->assertSame('Tarda 3 días hábiles.', $history[2]['content']);
     }
 
     public function test_override_note_added_as_text_block_when_image_has_no_caption(): void
