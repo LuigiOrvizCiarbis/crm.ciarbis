@@ -231,8 +231,9 @@ class AiCatalogSearchTest extends TestCase
         $prompt = $this->prompt($tenant->id, $this->messages('¿Tienen el conjunto bebé boca?'));
 
         $this->assertStringContainsString("ID {$product->id}", $prompt);
-        $this->assertStringContainsString("Talles con stock: 0 (variante {$zero->id}), 2 (variante {$two->id}), 4 / Azul (variante {$four->id})", $prompt);
-        $this->assertStringContainsString('Sin stock: 6', $prompt);
+        // Cada valor con el nombre del atributo y el ID rotulado: "3 (variante 5)" se leía como talle 5 con 3 unidades.
+        $this->assertStringContainsString("Variantes con stock: Talle 0 (ID de variante {$zero->id}), Talle 2 (ID de variante {$two->id}), Talle 4 / Color Azul (ID de variante {$four->id})", $prompt);
+        $this->assertStringContainsString('Variantes sin stock: Talle 6', $prompt);
     }
 
     public function test_image_without_caption_does_not_reuse_an_old_product_query(): void

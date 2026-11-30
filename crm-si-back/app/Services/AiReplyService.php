@@ -10,7 +10,6 @@ use App\Models\HumanHandoff;
 use App\Models\Message;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\WhatsAppCheckout;
 use App\Services\Ai\AiProviderFactory;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
@@ -716,15 +715,34 @@ class AiReplyService
                 fn (ProductVariant $variant) => in_array($variant->stock_status, ['instock', 'onbackorder'], true),
             );
             if ($inStock->isNotEmpty()) {
-                $parts[] = 'Talles con stock: '.$inStock
-                    ->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant)." (variante {$variant->id})")
+                $parts[] = 'Variantes con stock: '.$inStock
+                    ->map(fn (ProductVariant $variant) => self::variantDescription($variant)." (ID de variante {$variant->id})")
                     ->implode(', ');
             }
             if ($outOfStock->isNotEmpty()) {
-                $parts[] = 'Sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant))->implode(', ');
+                $parts[] = 'Variantes sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => self::variantDescription($variant))->implode(', ');
             }
         }
 
         return '- '.implode(' — ', $parts);
+    }
+
+    /**
+     * Variante con el nombre de cada atributo de la tienda ("Talle 3",
+     * "Talle 4 / Color Azul", "Peso 3kg"). Solo con el valor, un talle
+     * numérico junto a su ID quedaba ambiguo: con "3 (variante 5)" el modelo
+     * ofrecía el talle 5 con 3 unidades.
+     */
+    private static function variantDescription(ProductVariant $variant): string
+    {
+        $attributes = [];
+        foreach ((array) $variant->attribute_values as $name => $value) {
+            // Un talle "0" es un valor válido: solo se descartan los vacíos.
+            if (trim((string) $value) !== '') {
+                $attributes[] = is_string($name) ? "{$name} {$value}" : (string) $value;
+            }
+        }
+
+        return $attributes !== [] ? implode(' / ', $attributes) : 'Única';
     }
 }
