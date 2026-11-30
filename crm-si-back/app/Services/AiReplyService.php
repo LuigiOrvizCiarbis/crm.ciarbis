@@ -56,7 +56,9 @@ class AiReplyService
         .'única fuente de verdad y SIEMPRE prevalece sobre lo dicho antes en la conversación. Si en mensajes '
         .'anteriores respondiste que no tenías o no sabías algún dato (horarios, direcciones, sucursales, '
         .'servicios, productos) que SÍ figura acá arriba, eso fue un error: ignorá esas respuestas y contestá '
-        .'ahora con los datos de este prompt.';
+        .'ahora con los datos de este prompt. Los productos de este prompt son solo los resultados de búsqueda de '
+        .'los últimos mensajes: que un producto del que ya hablaste no aparezca acá no significa que no exista ni '
+        .'que te hayas equivocado. Nunca desmientas lo que dijiste de un producto por eso.';
 
     /**
      * Refuerzo de la regla anterior, anexado al último mensaje del cliente.
@@ -207,7 +209,8 @@ class AiReplyService
      * el prompt como única verdad) desmentía precios que había dado bien.
      */
     private const EARLIER_CATALOG_HEADER = "## Productos de mensajes anteriores\n"
-        ."También son del catálogo actual: lo que ya dijiste de estos productos sigue valiendo, no lo desmientas.\n";
+        .'También son del catálogo actual: lo que ya dijiste de estos productos sigue valiendo, no lo desmientas. '
+        ."La lista tiene un tope: un producto mencionado antes que no figure acá también sigue valiendo.\n";
 
     private const MORE_MATCHES = "\n- Hay más productos coincidentes; ofrecé precisar nombre, código o categoría.";
 
@@ -554,20 +557,43 @@ class AiReplyService
     {
         $messages = array_values($messages);
         $customerIndexes = array_keys(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
-        $products = [];
+        $turns = [];
         $fields = [];
 
         foreach (array_slice(array_reverse($customerIndexes), 1, self::EARLIER_CATALOG_TURNS) as $index) {
             $result = $this->catalogSearch->search($tenantId, array_slice($messages, 0, $index + 1), $limit);
             $fields = $fields ?: $result['fields'];
-            foreach ($result['products'] as $product) {
-                if (! in_array($product->id, $excludeIds, true)) {
+            $turns[] = $result['products'];
+        }
+
+        return ['products' => $this->interleaveTurns($turns, $limit, $excludeIds), 'fields' => $fields];
+    }
+
+    /**
+     * Reparte el tope entre los mensajes: primero el mejor resultado de cada
+     * uno (del más reciente al más viejo), después el segundo, y así. Llenarlo
+     * con el mensaje más reciente dejaba afuera lo hablado antes: "Bebé" traía
+     * 12 bodies y sacaba el conjunto que el bot acababa de ofrecer, y el bot
+     * terminaba desmintiéndose.
+     *
+     * @param  list<list<Product>>  $turns
+     * @param  list<int>  $excludeIds
+     * @return list<Product>
+     */
+    private function interleaveTurns(array $turns, int $limit, array $excludeIds): array
+    {
+        $products = [];
+        $depth = max([0, ...array_map('count', $turns)]);
+        for ($rank = 0; $rank < $depth && count($products) < $limit; $rank++) {
+            foreach ($turns as $turn) {
+                $product = $turn[$rank] ?? null;
+                if ($product !== null && ! in_array($product->id, $excludeIds, true)) {
                     $products[$product->id] ??= $product;
                 }
             }
         }
 
-        return ['products' => array_slice(array_values($products), 0, $limit), 'fields' => $fields];
+        return array_slice(array_values($products), 0, $limit);
     }
 
     /**
