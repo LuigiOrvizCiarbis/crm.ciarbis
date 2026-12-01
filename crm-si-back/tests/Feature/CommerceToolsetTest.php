@@ -62,7 +62,7 @@ class CommerceToolsetTest extends TestCase
         ], Message::latest('id')->first()->interactive['items']);
         // El texto fijo acompaña las fichas: no sale otro mensaje después.
         $this->assertSame('Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.', $sent[0]['interactive']['body']['text']);
-        $this->assertTrue($toolset->replyDelivered());
+        $this->assertSame('Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.', $toolset->deliveredReply());
         $this->assertNull($toolset->fallbackMessage());
     }
 
@@ -78,7 +78,7 @@ class CommerceToolsetTest extends TestCase
         $this->assertSame('Productos enviados: Conjunto bebé futbol boca. No se enviaron (sin stock o no disponibles en WhatsApp): Buzo River. '
             .'Tu mensaje ya le llegó con las fichas: avisale sólo en una línea lo que no se pudo enviar.', $result);
         // El modelo sigue para avisar lo que faltó.
-        $this->assertFalse($toolset->replyDelivered());
+        $this->assertNull($toolset->deliveredReply());
     }
 
     public function test_show_catalog_sends_the_models_message_with_the_catalog(): void
@@ -92,7 +92,7 @@ class CommerceToolsetTest extends TestCase
         $this->assertSame('catalog_message', $sent[0]['interactive']['type']);
         $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', $sent[0]['interactive']['body']['text']);
         $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', Message::latest('id')->first()->content);
-        $this->assertTrue($toolset->replyDelivered());
+        $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', $toolset->deliveredReply());
         $this->assertNull($toolset->fallbackMessage());
     }
 
@@ -104,7 +104,7 @@ class CommerceToolsetTest extends TestCase
 
         $this->assertStringContainsString('supera los 1024 caracteres', $result);
         $this->assertSame([], $this->graphMessages());
-        $this->assertFalse($toolset->replyDelivered());
+        $this->assertNull($toolset->deliveredReply());
     }
 
     public function test_a_product_not_yet_enabled_in_whatsapp_is_left_out_without_blocking_the_catalog(): void

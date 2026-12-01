@@ -453,7 +453,7 @@ class AiToolLoopTest extends TestCase
 
         $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Catálogo']], 'system', 'claude-test', $toolset);
 
-        $this->assertTrue($decision->delivered);
+        $this->assertSame('Te mandé el catálogo.', $decision->deliveredReply);
         $this->assertNull($decision->reply);
         $this->assertCount(1, $this->history);
     }
@@ -468,7 +468,7 @@ class AiToolLoopTest extends TestCase
 
         $decision = (new OpenAiProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Catálogo']], 'system', 'gpt-test', $toolset);
 
-        $this->assertTrue($decision->delivered);
+        $this->assertSame('Te mandé el catálogo.', $decision->deliveredReply);
         $this->assertNull($decision->reply);
         $this->assertCount(1, $this->history);
     }
@@ -691,9 +691,9 @@ class AiToolLoopTest extends TestCase
                 return null;
             }
 
-            public function replyDelivered(): bool
+            public function deliveredReply(): ?string
             {
-                return $this->delivers && $this->calls !== [];
+                return $this->delivers && $this->calls !== [] ? 'Te mandé el catálogo.' : null;
             }
         };
     }

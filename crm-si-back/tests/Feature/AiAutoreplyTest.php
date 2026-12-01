@@ -556,6 +556,26 @@ class AiAutoreplyTest extends TestCase
         $this->assertArrayNotHasKey('ai_trace_id', $message->toArray());
     }
 
+    /** La respuesta que salió con las fichas queda como salida del trace, no solo el resultado. */
+    public function test_reply_delivered_by_a_tool_is_the_trace_output(): void
+    {
+        $exporter = new InMemoryExporter;
+        $this->app->instance(LangfuseTracer::class, LangfuseTracer::withExporter($exporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()
+            ->andReturn(AiReplyDecision::delivered('Te mandé el conjunto de Boca. ¿Qué edad tiene el bebé?')));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldNotReceive('sendSystemTextMessageFromCRM'));
+
+        $this->runJob($conversation);
+        app(LangfuseTracer::class)->flush();
+
+        $root = collect($exporter->getSpans())->first(fn ($span) => $span->getName() === LangfuseNames::AUTO_REPLY)->getAttributes();
+        $this->assertSame('"Te mandé el conjunto de Boca. ¿Qué edad tiene el bebé?"', $root->get('langfuse.observation.output'));
+        $this->assertSame('reply_sent_by_tool', $root->get('langfuse.observation.metadata.outcome'));
+    }
+
     /**
      * Tenant + config + canal WhatsApp listos para recibir webhooks.
      *
