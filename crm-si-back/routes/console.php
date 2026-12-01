@@ -47,6 +47,9 @@ Schedule::call(function (): void {
 Schedule::command('automations:dispatch-due')->everyMinute()->withoutOverlapping(5);
 Schedule::command('broadcasts:dispatch-due')->everyMinute()->withoutOverlapping(5);
 Schedule::command('messages:dispatch-scheduled')->everyMinute()->withoutOverlapping(5);
+// Reglas del bot desde Langfuse y versiones de los prompts de tenant hacia
+// Langfuse. En segundo plano: si Langfuse tarda, no demora a los comandos de abajo.
+Schedule::command('langfuse:sync-prompts')->everyMinute()->withoutOverlapping(5)->runInBackground();
 // Compra por WhatsApp: recordatorios de carrito y de pago, vencimiento de la reserva de stock.
 Schedule::command('whatsapp-checkouts:follow-up')->everyFiveMinutes()->withoutOverlapping(10);
 // Polling IMAP de los canales de email. Los canales de chat usan webhooks; el
