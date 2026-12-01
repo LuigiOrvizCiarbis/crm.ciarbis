@@ -28,6 +28,7 @@ import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
 import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
 import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { useBlockContact } from "./contacts/BlockContactDialog"
 import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
@@ -89,6 +90,7 @@ interface Contact {
   }>
   tags?: Tag[]
   opportunities?: ContactOpportunity[]
+  blocked_at?: string | null
 }
 
 const DEFAULT_FORM: { name: string; phone: string; email: string; source: string; custom_data: Record<string, unknown> } = {
@@ -703,6 +705,14 @@ export function ContactsList({
     setProfileContact((prev) => (prev?.id === contactId ? { ...prev, ...avatar } : prev))
   }
 
+  const { toggleBlock, canBlock, pending: blockPending, dialog: blockDialog } = useBlockContact({
+    onChanged: (updated) => {
+      const blockedAt = updated.blocked_at ?? null
+      setContacts((prev) => prev.map((contact) => (contact.id === updated.id ? { ...contact, blocked_at: blockedAt } : contact)))
+      setProfileContact((prev) => (prev?.id === updated.id ? { ...prev, blocked_at: blockedAt } : prev))
+    },
+  })
+
   const filteredContacts = contacts
   const isInitialLoading = loading && contacts.length === 0 && !error
   // Distingue "no hay resultados para estos filtros" de "todavía no hay contactos".
@@ -738,7 +748,14 @@ export function ContactsList({
                 onEditStart={() => setEditingCell({ contactId: contact.id, field: "name" })}
                 onCancel={() => setEditingCell(null)}
                 onSave={(val) => handleCellSave(contact, "name", val)}
-                renderDisplay={(val) => <p className="font-semibold text-sm truncate">{val}</p>}
+                renderDisplay={(val) => (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <p className="font-semibold text-sm truncate">{val}</p>
+                    {contact.blocked_at && (
+                      <Badge variant="destructive" className="shrink-0 px-1.5 py-0 text-[10px]">Bloqueado</Badge>
+                    )}
+                  </div>
+                )}
                 className="px-1"
               />
               {contact.conversations && contact.conversations.length > 0 ? (
@@ -893,6 +910,15 @@ export function ContactsList({
                   Extraer datos de un PDF
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setTaskContact(contact)}>Crear tarea</DropdownMenuItem>
+                {canBlock && (
+                  <DropdownMenuItem
+                    className={contact.blocked_at ? undefined : "text-destructive focus:text-destructive"}
+                    disabled={blockPending}
+                    onSelect={() => toggleBlock(contact)}
+                  >
+                    {contact.blocked_at ? "Desbloquear" : "Bloquear"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
                   onClick={() => setDeleteContact(contact)}
@@ -1544,6 +1570,9 @@ export function ContactsList({
                 />
                 <div>
                   <h3 className="text-lg font-semibold">{profileContact.name}</h3>
+                  {profileContact.blocked_at && (
+                    <Badge variant="destructive" className="mr-1.5">Bloqueado</Badge>
+                  )}
                   <Badge className={channelChipClass(profileContact.source)} variant="outline">
                     {sourceLabels[profileContact.source] || profileContact.source}
                   </Badge>
@@ -1630,6 +1659,18 @@ export function ContactsList({
                   setProfileOpen(false)
                   setTimeout(() => openEditDialog(profileContact), 300)
                 }}>Editar</Button>
+                {canBlock && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={cn("flex-1", !profileContact.blocked_at && "text-destructive hover:text-destructive")}
+                    disabled={blockPending}
+                    onClick={() => toggleBlock(profileContact)}
+                  >
+                    {blockPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    {profileContact.blocked_at ? "Desbloquear" : "Bloquear"}
+                  </Button>
+                )}
                 <Button variant="destructive" size="sm" className="flex-1" onClick={() => {
                   setProfileOpen(false)
                   setTimeout(() => setDeleteContact(profileContact), 300)
@@ -1696,6 +1737,8 @@ export function ContactsList({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {blockDialog}
 
       {/* AlertDialog Eliminar */}
       <AlertDialog open={!!deleteContact} onOpenChange={(open) => { if (!open && !deleting) setDeleteContact(null) }}>

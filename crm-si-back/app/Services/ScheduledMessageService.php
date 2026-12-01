@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ChannelType;
 use App\Enums\ScheduledMessageStatus;
 use App\Events\ScheduledMessageUpdated;
+use App\Exceptions\ContactBlockedException;
 use App\Models\Conversation;
 use App\Models\ScheduledMessage;
 use App\Models\User;
@@ -99,6 +100,10 @@ class ScheduledMessageService
 
     private function ensureSchedulable(Conversation $conversation, string $type, bool $voice, ?UploadedFile $file): void
     {
+        if (! $conversation->isGroup() && $conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
+        }
+
         $channelType = $conversation->channel?->type;
 
         if (! in_array($channelType, OutboundMessageSender::SCHEDULABLE_CHANNELS, true)) {

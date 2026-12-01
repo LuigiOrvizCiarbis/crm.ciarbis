@@ -29,6 +29,9 @@ trait SendsWhatsAppAutomationMessages
         if (! $contact) {
             throw new ActionSkippedException('contact_not_found');
         }
+        if ($contact->isBlocked()) {
+            throw new ActionSkippedException('contact_blocked');
+        }
 
         return $contact;
     }

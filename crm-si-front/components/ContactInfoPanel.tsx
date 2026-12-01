@@ -4,12 +4,13 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ContactAvatar } from "@/components/contact-avatar"
 import { Badge } from "@/components/ui/badge"
-import { X, Phone, MessageSquare, Loader2 } from "lucide-react"
+import { X, Phone, MessageSquare, Loader2, Ban } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { getContact, type Contact, type ContactAvatar as ContactAvatarPayload } from "@/lib/api/contacts"
 import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { PlatformIcon } from "@/components/chat/PlatformIcon"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useBlockContact } from "@/components/contacts/BlockContactDialog"
 
 interface ContactInfoPanelProps {
   contactId: number
@@ -17,6 +18,13 @@ interface ContactInfoPanelProps {
   onClose: () => void
   /** Para que la bandeja y el encabezado muestren la foto nueva sin recargar. */
   onAvatarChange?: (contactId: number, avatarUrl: string | null) => void
+  /**
+   * Estado de bloqueo de la conversación activa: el chat es la única fuente, así
+   * el panel y el encabezado (visibles juntos en lg) nunca se contradicen.
+   */
+  blockedAt: string | null
+  /** Para que el chat refleje el bloqueo (badge, composer) sin recargar. */
+  onBlockedChange: (contactId: number, blockedAt: string | null) => void
   className?: string
 }
 
@@ -35,7 +43,7 @@ function formatValue(value: unknown): string {
   return String(value)
 }
 
-export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, className }: ContactInfoPanelProps) {
+export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, blockedAt, onBlockedChange, className }: ContactInfoPanelProps) {
   const { t } = useTranslation()
   const [contact, setContact] = useState<Contact | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -73,6 +81,11 @@ export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, c
     setContact((prev) => (prev ? { ...prev, ...avatar } : prev))
     onAvatarChange?.(contactId, avatar.avatar_url)
   }
+
+  // Se actualiza por el id que devolvió el backend: si mientras tanto se cambió de chat, va al contacto correcto.
+  const { toggleBlock, canBlock, pending: isBlockPending, dialog: blockDialog } = useBlockContact({
+    onChanged: (updated) => onBlockedChange(updated.id, updated.blocked_at ?? null),
+  })
 
   if (!isOpen) return null
 
@@ -125,6 +138,12 @@ export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, c
               <div className="text-center">
                 <h3 className="text-xl font-semibold">{contact.name}</h3>
                 {contact.phone && <p className="text-sm text-muted-foreground">{contact.phone}</p>}
+                {blockedAt && (
+                  <Badge variant="destructive" className="mt-2 gap-1">
+                    <Ban className="h-3 w-3" aria-hidden="true" />
+                    {t("contactPanel.blockedBadge")}
+                  </Badge>
+                )}
               </div>
               <ContactAvatarActions
                 contactId={contact.id}
@@ -223,9 +242,21 @@ export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, c
                   </a>
                 </Button>
               )}
+              {canBlock && (
+                <Button
+                  variant={blockedAt ? "outline" : "destructive"}
+                  className="h-11 flex-1 gap-2 lg:h-9"
+                  onClick={() => toggleBlock({ id: contact.id, name: contact.name, blocked_at: blockedAt })}
+                  disabled={isBlockPending}
+                >
+                  {isBlockPending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Ban className="w-4 h-4" aria-hidden="true" />}
+                  {blockedAt ? t("contactPanel.unblock") : t("contactPanel.block")}
+                </Button>
+              )}
             </div>
           </>
         )}
+        {blockDialog}
       </div>
     </div>
   )
