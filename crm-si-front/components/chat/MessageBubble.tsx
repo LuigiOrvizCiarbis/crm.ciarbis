@@ -37,6 +37,7 @@ import {
 import { MessageText } from "./MessageText"
 import { LinkPreviewCard } from "./LinkPreviewCard"
 import { AudioPlayer } from "./AudioPlayer"
+import { CatalogMessageCard, isCatalogInteractive } from "./CatalogMessageCard"
 import { FlowMessageCard } from "./FlowMessageCard"
 
 export interface TranslationState {
@@ -137,8 +138,9 @@ export const MessageBubble = memo(function MessageBubble({
   const isDocument = msg.message_type === "document"
   const isContacts = msg.message_type === "contacts" && Array.isArray(msg.contacts)
   const isFlow = msg.message_type === "flow" || msg.message_type === "flow_response"
+  const catalogInteractive = isCatalogInteractive(msg.interactive) ? msg.interactive : null
 
-  const parsed = !isImage && !isSticker && !isAudio && !isVideo && !isDocument && !isContacts && !isFlow && !isDeleted
+  const parsed = !isImage && !isSticker && !isAudio && !isVideo && !isDocument && !isContacts && !isFlow && !catalogInteractive && !isDeleted
     ? parseTemplateContent(msg.content || "")
     : { isTemplate: false, title: "", body: "" }
 
@@ -483,6 +485,16 @@ export const MessageBubble = memo(function MessageBubble({
     </div>
   ) : isFlow ? (
     <FlowMessageCard message={msg} isUser={isUser} />
+  ) : catalogInteractive ? (
+    <CatalogMessageCard interactive={catalogInteractive} isUser={isUser}>
+      <MessageText
+        content={msg.content || ""}
+        query={normalizedQuery}
+        activeMatchKey={activeMatchKey}
+        matchKeyPrefix={matchKeyPrefix}
+        onAccent={onAccent}
+      />
+    </CatalogMessageCard>
   ) : parsed.isTemplate ? (
     <div className="space-y-1">
       <span className="text-xs font-medium opacity-75">{parsed.title}</span>

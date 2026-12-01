@@ -1455,7 +1455,11 @@
       "send": "Enviar catálogo",
       "sent": "Catálogo enviado",
       "sendError": "No se pudo enviar el catálogo",
-      "windowClosed": "La ventana de 24 h está cerrada: no se puede enviar el catálogo"
+      "windowClosed": "La ventana de 24 h está cerrada: no se puede enviar el catálogo",
+      "view": "Ver catálogo",
+      "productsSent": "Fichas enviadas · {{count}}",
+      "showMore": "Ver {{count}} más",
+      "showLess": "Ver menos"
     },
     "checkout": {
       "order": "Pedido #{{number}}",

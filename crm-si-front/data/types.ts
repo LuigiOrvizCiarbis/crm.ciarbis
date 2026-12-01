@@ -400,6 +400,27 @@ export type MessageInteractive =
       whatsapp_flow_id: number
       button: { text: string; url: string } | null
     }
+  | {
+      /** Catálogo completo de WhatsApp (`catalog_message`). */
+      kind: "catalog"
+      retailer_ids: string[]
+    }
+  | {
+      /** Fichas de productos (`product` / `product_list`) que llegaron al cliente. */
+      kind: "products"
+      retailer_ids: string[]
+      /** Falta en los mensajes enviados antes de guardar las fichas. */
+      items?: MessageCatalogItem[]
+    }
+
+export interface MessageCatalogItem {
+  retailer_id: string
+  name: string
+  /** Atributos de la variante, p. ej. "Talle: 4". */
+  variant: string | null
+  price: string | null
+  image_url: string | null
+}
 
 export interface FlowResponseGroup {
   key: string
