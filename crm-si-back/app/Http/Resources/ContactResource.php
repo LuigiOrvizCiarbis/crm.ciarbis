@@ -28,6 +28,7 @@ class ContactResource extends JsonResource
             'avatar_url' => $this->avatar_url,
             'avatar_source' => $this->avatar_source,
             'custom_data' => $this->custom_data ?? [],
+            'blocked_at' => $this->blocked_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
             'tags' => $this->whenLoaded('tags'),

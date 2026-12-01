@@ -59,6 +59,7 @@ class Contact extends Model
     protected $hidden = [
         'avatar_path',
         'avatar_checked_at',
+        'whatsapp_blocks',
     ];
 
     /**
@@ -80,7 +81,20 @@ class Contact extends Model
             'marketing_consent_status' => MarketingConsentStatus::class,
             'marketing_consent_at' => 'datetime',
             'avatar_checked_at' => 'datetime',
+            'blocked_at' => 'datetime',
+            'whatsapp_blocks' => 'array',
         ];
+    }
+
+    public function isBlocked(): bool
+    {
+        return $this->blocked_at !== null;
+    }
+
+    /** Contacto bloqueado de un canal sin contacto resuelto todavía (comentarios de Instagram, mail). */
+    public static function blockedExists(int $tenantId, \Closure $match): bool
+    {
+        return static::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereNotNull('blocked_at')->where($match)->exists();
     }
 
     public function tenant(): BelongsTo

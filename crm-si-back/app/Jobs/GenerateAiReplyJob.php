@@ -104,8 +104,8 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             ->latest('id')
             ->value('id');
 
-        // Re-chequear: un humano pudo intervenir (handoff) durante el delay.
-        if (! $conversation->ai_autoreply_enabled) {
+        // Re-chequear: un humano pudo intervenir (handoff) o bloquear al contacto durante el delay.
+        if (! $conversation->ai_autoreply_enabled || $conversation->contact?->isBlocked()) {
             return;
         }
 
