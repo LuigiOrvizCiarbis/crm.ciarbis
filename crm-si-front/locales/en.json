@@ -1455,7 +1455,11 @@
       "send": "Send catalog",
       "sent": "Catalog sent",
       "sendError": "Couldn't send the catalog",
-      "windowClosed": "The 24-hour window is closed: the catalog can't be sent"
+      "windowClosed": "The 24-hour window is closed: the catalog can't be sent",
+      "view": "View catalog",
+      "productsSent": "Product cards sent · {{count}}",
+      "showMore": "Show {{count}} more",
+      "showLess": "Show less"
     },
     "checkout": {
       "order": "Order #{{number}}",

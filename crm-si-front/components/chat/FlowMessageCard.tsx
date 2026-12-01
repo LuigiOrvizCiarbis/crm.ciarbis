@@ -21,7 +21,7 @@ export function FlowMessageCard({ message, isUser }: FlowMessageCardProps) {
   const interactive = message.interactive
 
   // El cierre de texto (flow_completion) es un mensaje común: se muestra como texto.
-  if (!interactive || interactive.kind === "flow_completion") {
+  if (!interactive || (interactive.kind !== "flow" && interactive.kind !== "flow_response")) {
     return (
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
         <RichText text={message.content ?? ""} dialect="whatsapp" inline />

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Enums\AiBookingStatus;
 use App\Enums\AiProvider as AiProviderEnum;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
@@ -200,10 +199,10 @@ class AiToolLoopTest extends TestCase
     }
 
     /**
-     * El modelo reservó el turno pero falló la respuesta final: el cliente
-     * igual recibe un aviso fijo del turno, en vez de nada.
+     * El borrador lo revisa una persona antes de enviarlo: sólo se ofrece
+     * consultar horarios, y un intento de agendar no reserva nada.
      */
-    public function test_reply_falls_back_to_booking_notice_when_final_generation_fails(): void
+    public function test_draft_only_offers_read_only_tools(): void
     {
         Queue::fake();
         $this->freezeMonday();
@@ -227,23 +226,22 @@ class AiToolLoopTest extends TestCase
         ]);
         $aiConfig->setEncryptedApiKey('sk-test');
 
-        $this->mockGoogle([$this->googleEvents()]);
         $this->mockAi(AnthropicProvider::class, [
             $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'agendar_turno', 'input' => ['inicio' => '2026-07-20 11:00']]], 'tool_use'),
-            new Response(500, ['Content-Type' => 'application/json'], '{"type":"error","error":{"type":"api_error","message":"boom"}}'),
+            $this->anthropicMessage([['type' => 'text', 'text' => 'Te puedo agendar el lunes a las 11, ¿te confirmo?']]),
         ]);
 
         $reply = app(AiReplyService::class)->respond($conversation, $aiConfig);
 
-        $this->assertSame(AiBookingStatus::PENDING, Task::withoutGlobalScopes()->sole()->ai_booking_status);
-        $this->assertSame(
-            'Registramos tu pedido de turno para el lunes 20 de julio a las 11:00 hs. Un asesor lo va a confirmar a la brevedad.',
-            $reply,
-        );
+        $this->assertSame('Te puedo agendar el lunes a las 11, ¿te confirmo?', $reply);
+        $this->assertSame(0, Task::withoutGlobalScopes()->count());
 
-        $system = json_decode((string) $this->history[0]['request']->getBody(), true)['system'][0]['text'];
-        $this->assertStringContainsString('## Agenda de turnos', $system);
-        $this->assertStringEndsWith(AiReplyService::HISTORY_OVERRIDE_RULE, $system);
+        $first = json_decode((string) $this->history[0]['request']->getBody(), true);
+        $this->assertSame(['consultar_disponibilidad'], array_column($first['tools'], 'name'));
+        $this->assertStringContainsString('BORRADOR', $first['system'][0]['text']);
+        $this->assertStringEndsWith(AiReplyService::HISTORY_OVERRIDE_RULE, $first['system'][0]['text']);
+        $second = json_decode((string) $this->history[1]['request']->getBody(), true);
+        $this->assertSame('Herramienta no disponible en un borrador.', $second['messages'][2]['content'][0]['content']);
     }
 
     /**
@@ -385,6 +383,37 @@ class AiToolLoopTest extends TestCase
         $this->assertSame('Tengo martes 9:00.', $decision->reply);
         $tools = json_decode((string) $this->history[0]['request']->getBody(), true)['tools'];
         $this->assertNotContains(AiProvider::HANDOFF_TOOL_NAME, array_column(array_column($tools, 'function'), 'name'));
+    }
+
+    /** El catálogo ya salió con el texto del modelo: no hay otra vuelta ni texto aparte. */
+    public function test_anthropic_ends_the_loop_when_a_tool_delivers_the_reply(): void
+    {
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'consultar', 'input' => []]], 'tool_use'),
+        ]);
+        $toolset = $this->fakeToolset();
+        $toolset->delivers = true;
+
+        $decision = (new AnthropicProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Catálogo']], 'system', 'claude-test', $toolset);
+
+        $this->assertTrue($decision->delivered);
+        $this->assertNull($decision->reply);
+        $this->assertCount(1, $this->history);
+    }
+
+    public function test_openai_ends_the_loop_when_a_tool_delivers_the_reply(): void
+    {
+        $this->mockAi(OpenAiProvider::class, [
+            $this->openAiCompletion(null, [['id' => 'call_1', 'type' => 'function', 'function' => ['name' => 'consultar', 'arguments' => '{}']]]),
+        ]);
+        $toolset = $this->fakeToolset();
+        $toolset->delivers = true;
+
+        $decision = (new OpenAiProvider('sk-test'))->decideWithTools([['role' => 'user', 'content' => 'Catálogo']], 'system', 'gpt-test', $toolset);
+
+        $this->assertTrue($decision->delivered);
+        $this->assertNull($decision->reply);
+        $this->assertCount(1, $this->history);
     }
 
     /** @return array<string, string> */
@@ -572,6 +601,9 @@ class AiToolLoopTest extends TestCase
             /** @var list<array{0: string, 1: array<string, mixed>}> */
             public array $calls = [];
 
+            /** Simula una herramienta que manda la respuesta (p. ej. el catálogo). */
+            public bool $delivers = false;
+
             public function __construct(private ?\Closure $onCall) {}
 
             public function definitions(): array
@@ -600,6 +632,11 @@ class AiToolLoopTest extends TestCase
             public function fallbackMessage(): ?string
             {
                 return null;
+            }
+
+            public function replyDelivered(): bool
+            {
+                return $this->delivers && $this->calls !== [];
             }
         };
     }
