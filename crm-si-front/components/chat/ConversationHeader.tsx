@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search } from "lucide-react"
+import { ArrowLeft, ArrowUpRight, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +13,9 @@ import {
 import { AdReferral, Conversation } from "@/data/types"
 import { useEffect, useRef, useState } from "react"
 import { AdReferralBadge } from "./AdReferralBadge"
+import { PlatformIcon } from "./PlatformIcon"
+import { PlatformChatAnchor } from "./PlatformChatAnchor"
+import { platformChatLink } from "@/lib/utils/channelHelpers"
 import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
 import { ContactTimeline } from "./timeline/ContactTimeline"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
@@ -69,6 +72,8 @@ export function ConversationHeader({
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
   const { t } = useTranslation()
   const leadScore = conversation.leadScore ?? 0
+  const platformLink = platformChatLink(conversation)
+  const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
 
   useEffect(() => {
     if (isEditingName) {
@@ -267,6 +272,14 @@ export function ConversationHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              {platformLink && (
+                <DropdownMenuItem className="min-h-11" asChild>
+                  <PlatformChatAnchor link={platformLink}>
+                    <PlatformIcon type={platformLink.channel} className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {platformLinkTitle}
+                  </PlatformChatAnchor>
+                </DropdownMenuItem>
+              )}
               {canCreateInvoice && <DropdownMenuItem onSelect={() => setInvoiceDialogOpen(true)}>
                 <ReceiptText className="mr-2 h-4 w-4" />
                 {t("chats.createInvoice")}
@@ -296,6 +309,15 @@ export function ConversationHeader({
         </div>
 
         <div className="hidden items-center gap-1 @2xl:flex @3xl:gap-2">
+          {platformLink && (
+            <Button variant="ghost" size="sm" className="gap-1.5" asChild>
+              <PlatformChatAnchor link={platformLink} title={platformLinkTitle} aria-label={platformLinkTitle}>
+                <PlatformIcon type={platformLink.channel} className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden @3xl:inline">{t(`chats.platformLink.${platformLink.channel}.label`)}</span>
+                <ArrowUpRight className="hidden h-3.5 w-3.5 text-muted-foreground @3xl:inline" aria-hidden="true" />
+              </PlatformChatAnchor>
+            </Button>
+          )}
           {onToggleAiAutoreply && (
             <label
               className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60"

@@ -858,6 +858,12 @@
     "scheduledSaveText": "Save text",
     "title": "Chats",
     "searchInChat": "Search in conversation",
+    "platformLink": {
+      "whatsapp": { "label": "WhatsApp Business", "title": "Write from WhatsApp Business" },
+      "instagram": { "label": "Instagram", "title": "Open the Instagram inbox in Meta Business Suite" },
+      "facebook": { "label": "Messenger", "title": "Open the Messenger inbox in Meta Business Suite" },
+      "mail": { "label": "Email", "title": "Write from your email" }
+    },
     "threadLabel": "Conversation messages",
     "newMessageAnnouncement": "New message: {{text}}",
     "newMessageFromAnnouncement": "New message from {{name}}: {{text}}",
