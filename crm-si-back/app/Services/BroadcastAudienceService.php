@@ -168,6 +168,7 @@ class BroadcastAudienceService
         $query = Contact::query()
             ->select(['id', 'name', 'phone', 'custom_data', 'marketing_consent_status'])
             ->visibleForBroadcast($user)
+            ->whereNull('blocked_at')
             ->whereNotNull('phone')
             ->where('phone', '!=', '')
             ->where(fn (Builder $q): Builder => $q

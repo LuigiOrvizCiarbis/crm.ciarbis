@@ -14,6 +14,7 @@ use App\Events\MessageReactionUpdated;
 use App\Events\MessageSent;
 use App\Events\MessageStatusUpdated;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Exceptions\MetaApiException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\BroadcastRecipient;
@@ -170,6 +171,12 @@ class WhatsAppMessageService
 
             /** @var Contact $contact */
             $contact = $this->findOrCreateContact($contactData, $messageData['from'] ?? '', $channel);
+
+            // Contacto bloqueado: su chat 1:1 se descarta. En grupos se guarda,
+            // como en WhatsApp: el grupo es de todos sus participantes.
+            if ($groupWaId === null && $contact->isBlocked()) {
+                return null;
+            }
 
             if ($groupWaId !== null) {
                 $conversation = $this->resolveGroupConversation((string) $groupWaId, $channel);
@@ -838,6 +845,10 @@ class WhatsAppMessageService
 
         $contact = $this->findOrCreateContact($contactData, $messageData['from'] ?? '', $channel);
 
+        if ($contact->isBlocked() && Conversation::withoutGlobalScopes()->whereKey($target->conversation_id)->value('kind') !== 'group') {
+            return;
+        }
+
         // La forma exacta del "remove" no está documentada por Meta; se trata
         // emoji ausente, null o vacío como remoción, de forma defensiva.
         $emoji = trim((string) ($messageData['reaction']['emoji'] ?? ''));
@@ -1204,7 +1215,7 @@ class WhatsAppMessageService
         ];
     }
 
-    private function normalizePhoneForWhatsApp(string $phone): string
+    public function normalizePhoneForWhatsApp(string $phone): string
     {
         if (strpos($phone, '549') === 0) {
             return '54'.substr($phone, 3);
@@ -1252,7 +1263,12 @@ class WhatsAppMessageService
             ];
         }
 
-        $phone = $conversation->contact?->phone;
+        $contact = $conversation->contact;
+        if ($contact?->isBlocked()) {
+            throw new ContactBlockedException;
+        }
+
+        $phone = $contact?->phone;
         if (! $phone) {
             throw new \InvalidArgumentException('La conversación no tiene un teléfono de contacto válido.');
         }
@@ -1902,6 +1918,10 @@ class WhatsAppMessageService
         $existing = $externalId ? Message::where('external_id', $externalId)->first() : null;
 
         $contact = $this->findOrCreateContact(null, $customerPhone, $channel);
+        if ($contact->isBlocked()) {
+            return 'skipped';
+        }
+
         $conversation = $this->findOrCreateConversation($contact, $channel);
 
         if ($isPlaceholder) {
