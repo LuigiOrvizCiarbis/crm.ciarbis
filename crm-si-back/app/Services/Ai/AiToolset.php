@@ -30,9 +30,9 @@ interface AiToolset
     public function fallbackMessage(): ?string;
 
     /**
-     * true si una herramienta ya le mandó al cliente la respuesta de esta
-     * generación (p. ej. el catálogo con el texto del modelo): el loop termina
-     * sin otra vuelta y no sale un texto aparte.
+     * El texto que una herramienta ya le mandó al cliente como respuesta de
+     * esta generación (p. ej. el catálogo con el texto del modelo), o null.
+     * Con texto, el loop termina sin otra vuelta y no sale un mensaje aparte.
      */
-    public function replyDelivered(): bool;
+    public function deliveredReply(): ?string;
 }

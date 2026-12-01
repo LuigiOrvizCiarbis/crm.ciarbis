@@ -47,8 +47,8 @@ final class ReadOnlyAiToolset implements AiToolset
         return null;
     }
 
-    public function replyDelivered(): bool
+    public function deliveredReply(): ?string
     {
-        return false;
+        return null;
     }
 }

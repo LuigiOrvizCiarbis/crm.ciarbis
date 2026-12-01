@@ -53,8 +53,8 @@ class CommerceToolset implements AiToolset
 
     private ?string $lastSuccess = null;
 
-    /** El catálogo o las fichas salieron con la respuesta del modelo: no va otro texto. */
-    private bool $replyDelivered = false;
+    /** Texto que salió con el catálogo o las fichas: con él no va otro mensaje. */
+    private ?string $deliveredReply = null;
 
     public function __construct(
         private readonly Conversation $conversation,
@@ -171,12 +171,12 @@ class CommerceToolset implements AiToolset
 
     public function fallbackMessage(): ?string
     {
-        return $this->lastSuccess !== null && ! $this->replyDelivered ? self::FALLBACKS[$this->lastSuccess] : null;
+        return $this->lastSuccess !== null && $this->deliveredReply === null ? self::FALLBACKS[$this->lastSuccess] : null;
     }
 
-    public function replyDelivered(): bool
+    public function deliveredReply(): ?string
     {
-        return $this->replyDelivered;
+        return $this->deliveredReply;
     }
 
     /** @return array<string, mixed> */
@@ -214,7 +214,7 @@ class CommerceToolset implements AiToolset
         }
 
         $this->lastSuccess = self::SHOW_CATALOG;
-        $this->replyDelivered = true;
+        $this->deliveredReply = $body;
 
         return 'Catálogo enviado.';
     }
@@ -281,7 +281,7 @@ class CommerceToolset implements AiToolset
 
         $this->lastSuccess = self::SHOW_PRODUCTS;
 
-        return $this->sentProductsSummary($requested, $cards, (array) ($message->interactive['retailer_ids'] ?? []), $products->count() < count($productIds));
+        return $this->sentProductsSummary($requested, $cards, (array) ($message->interactive['retailer_ids'] ?? []), $products->count() < count($productIds), $body);
     }
 
     /** @return array{name: string, variant: ?string, price: ?string, image_url: ?string} */
@@ -306,8 +306,9 @@ class CommerceToolset implements AiToolset
      * @param  list<string>  $requested  nombres de los productos pedidos que existen en el catálogo
      * @param  array<int|string, array{name: string}>  $cards  retailer id → ficha de lo que se intentó enviar
      * @param  list<string>  $sentIds  retailer ids que salieron
+     * @param  string  $body  texto que acompañó a las fichas
      */
-    private function sentProductsSummary(array $requested, array $cards, array $sentIds, bool $someNotFound): string
+    private function sentProductsSummary(array $requested, array $cards, array $sentIds, bool $someNotFound, string $body): string
     {
         $sent = array_values(array_unique(array_map(fn ($id) => $cards[(string) $id]['name'] ?? null, $sentIds)));
         $sent = array_values(array_filter($sent, 'filled'));
@@ -315,7 +316,7 @@ class CommerceToolset implements AiToolset
 
         $summary = 'Productos enviados: '.implode(', ', $sent).'.';
         if ($skipped === [] && ! $someNotFound) {
-            $this->replyDelivered = true;
+            $this->deliveredReply = $body;
 
             return $summary;
         }
