@@ -9,6 +9,7 @@ use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
 use App\Services\Ai\ToolLoopDeadline;
+use App\Services\Observability\Langfuse\ChatTranscript;
 use App\Services\Observability\Langfuse\LangfuseNames;
 use App\Services\Observability\Langfuse\LangfuseObservation;
 use App\Services\Observability\Langfuse\LangfuseTracer;
@@ -47,7 +48,7 @@ class OpenAiProvider implements AiProvider
                 return $this->generateWithTools($model, $messages, $toolset, offerHandoff: false)->reply;
             }
 
-            $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $messages, []);
+            $generation = $this->startGeneration($model, $messages, []);
             $response = $this->traced($generation, fn () => $this->client((float) config('services.ai.generate_timeout', 60))->chat()->create([
                 'model' => $model,
                 'max_tokens' => 1024,
@@ -127,7 +128,7 @@ class OpenAiProvider implements AiProvider
                 return AiReplyDecision::reply(null);
             }
 
-            $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $messages, array_map(fn (array $tool) => $tool['function']['name'], $tools));
+            $generation = $this->startGeneration($model, $messages, array_map(fn (array $tool) => $tool['function']['name'], $tools));
             $response = $this->traced($generation, fn () => $this->client($deadline->requestTimeout($driverTimeout))->chat()->create([
                 'model' => $model,
                 'max_tokens' => 1024,
@@ -212,11 +213,16 @@ class OpenAiProvider implements AiProvider
             ->make();
     }
 
-    /** Abre la generación de Langfuse; $messages trae el system primero (noop sin trace activo). */
-    private function startGeneration(string $name, string $model, array $messages, array $toolNames): LangfuseObservation
+    /**
+     * Abre la generación de una respuesta al cliente (noop sin trace activo),
+     * con el input como conversación. $messages trae el system primero.
+     *
+     * @param  list<string>  $toolNames
+     */
+    private function startGeneration(string $model, array $messages, array $toolNames): LangfuseObservation
     {
-        return $this->tracer()->current()->generation($name, $model, ['max_tokens' => 1024])
-            ->input(['system' => $messages[0]['content'], 'messages' => array_slice($messages, 1), 'tools' => $toolNames]);
+        return $this->tracer()->current()->generation(LangfuseNames::GENERATE_REPLY, $model, ['max_tokens' => 1024])
+            ->input(array_filter(['messages' => ChatTranscript::fromOpenAi($messages), 'tools' => $toolNames]));
     }
 
     /** Ejecuta la llamada al modelo y, si lanza, cierra la generación como fallida y relanza. */
@@ -231,17 +237,11 @@ class OpenAiProvider implements AiProvider
         }
     }
 
-    /** Cierra la generación con el contenido, las tool calls y el uso de la respuesta. */
+    /** Cierra la generación con la respuesta como mensaje assistant y el uso. */
     private function endGeneration(LangfuseObservation $generation, object $response, ?int $round = null): void
     {
         $choice = $response->choices[0] ?? null;
-        $generation->output([
-            'content' => $choice?->message?->content,
-            'tool_calls' => array_map(fn ($call) => [
-                'name' => $call->function->name,
-                'arguments' => $call->function->arguments,
-            ], $choice?->message?->toolCalls ?? []),
-        ])
+        $generation->output(ChatTranscript::fromOpenAiResponse($choice?->message))
             ->usage(UsageDetails::fromOpenAi($response->usage ?? null))
             ->metadata(array_filter(['stop_reason' => $choice?->finishReason, 'round' => $round], fn ($value) => $value !== null))
             ->end();
@@ -267,7 +267,7 @@ class OpenAiProvider implements AiProvider
         try {
             $client = OpenAI::factory()->withApiKey($this->apiKey)->withHttpClient(new GuzzleClient(['timeout' => (int) config('services.ai.generate_timeout', 60)]))->make();
             $messages = [['role' => 'system', 'content' => $systemPrompt], ...array_map([$this, 'formatMessage'], $messages)];
-            $generation = $this->startGeneration(LangfuseNames::DECIDE, $model, $messages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
+            $generation = $this->startGeneration($model, $messages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
             $response = $this->traced($generation, fn () => $client->chat()->create([
                 'model' => $model, 'max_tokens' => 1024,
                 'messages' => $messages,

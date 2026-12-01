@@ -7,24 +7,27 @@ namespace App\Services\Observability\Langfuse;
  * filtros y dashboards de Langfuse se configuran por nombre: cambiar uno
  * de estos valores rompe esa configuración. Un agente de laravel/ai que
  * reemplace a un provider tiene que emitir los mismos nombres.
+ *
+ * Los traces llevan el nombre del flujo; las observaciones, la acción que
+ * hacen con el verbo primero. Sin valores dinámicos ni nombres de modelo:
+ * eso va en metadata y en el atributo model.
  */
 final class LangfuseNames
 {
     public const AUTO_REPLY = 'ai-auto-reply';
 
-    public const DECIDE = 'decide';
+    /** Cada llamada al modelo que redacta la respuesta al cliente (o decide derivar). */
+    public const GENERATE_REPLY = 'generate-reply';
 
-    public const RESPOND = 'respond';
-
-    public const CATALOG_SEARCH = 'catalog-search';
+    public const SEARCH_CATALOG = 'search-catalog';
 
     public const DOCUMENT_EXTRACTION = 'document-extraction';
 
-    public const EXTRACT = 'extract';
+    public const EXTRACT_DOCUMENT_FIELDS = 'extract-document-fields';
 
     public const WORKSPACE_ASSISTANT = 'workspace-assistant';
 
-    public const ASSISTANT_STEP = 'assistant-step';
+    public const GENERATE_ASSISTANT_REPLY = 'generate-assistant-reply';
 
     public const USER_FEEDBACK = 'user_feedback';
 }

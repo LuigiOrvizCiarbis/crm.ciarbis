@@ -223,7 +223,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             Log::warning('GenerateAiReplyJob: sin respuesta de IA', [
                 'conversation_id' => $conversation->id,
             ]);
-            $root->output(['outcome' => 'no_reply']);
+            $this->finishTrace($root, 'no_reply');
 
             return;
         }
@@ -231,7 +231,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
         // Última verificación antes de enviar, por si el operador respondió
         // mientras la IA generaba.
         if (! $conversation->refresh()->ai_autoreply_enabled) {
-            $root->output(['outcome' => 'autoreply_disabled']);
+            $this->finishTrace($root, 'autoreply_disabled');
 
             return;
         }
@@ -255,13 +255,32 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
                 'conversation_id' => $conversation->id,
                 'channel_type' => $conversation->channel?->type?->value,
             ]);
-            $root->output(['outcome' => 'no_transport']);
+            $this->finishTrace($root, 'no_transport');
 
             return;
         }
 
         $service->sendSystemTextMessageFromCRM($conversation, $reply, $root->reference());
-        $root->output(['outcome' => 'reply_sent', 'reply' => $reply]);
+        $this->finishTrace($root, 'reply_sent', $reply);
+    }
+
+    /**
+     * Output del trace = lo que le llegó al cliente (lo que muestran la tabla
+     * de traces y leen los evaluadores). El resultado y el motivo de la
+     * derivación van a metadata, para filtrar.
+     *
+     * @param  array<string, mixed>|null  $handoff
+     */
+    private function finishTrace(LangfuseObservation $root, string $outcome, ?string $sent = null, ?array $handoff = null): void
+    {
+        if ($sent !== null) {
+            $root->output($sent);
+        }
+        $root->metadata([
+            'outcome' => $outcome,
+            'handoff_reason' => $handoff['reason'] ?? null,
+            'handoff_summary' => $handoff['summary'] ?? null,
+        ]);
     }
 
     private function handleHandoff(
@@ -283,7 +302,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             (string) ($decision->handoff['customer_locale'] ?? 'es'),
         );
         if (! $handoff || $conversation->refresh()->ai_autoreply_enabled !== false) {
-            $root->output(['outcome' => 'handoff', 'handoff' => $decision->handoff, 'reply' => null]);
+            $this->finishTrace($root, 'handoff', handoff: $decision->handoff);
 
             return;
         }
@@ -302,7 +321,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             ? 'I’m passing your message to a team member, who will reply here shortly.'
             : 'Le paso tu consulta a una persona del equipo. En breve te responden por acá.');
         $service?->sendSystemTextMessageFromCRM($conversation, $ack, $root->reference());
-        $root->output(['outcome' => 'handoff', 'handoff' => $decision->handoff, 'reply' => $service ? $ack : null]);
+        $this->finishTrace($root, 'handoff', $service ? $ack : null, $decision->handoff);
     }
 
     /**

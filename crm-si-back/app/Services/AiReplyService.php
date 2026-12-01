@@ -6,10 +6,10 @@ use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Models\AiConfig;
 use App\Models\Conversation;
+use App\Models\HumanHandoff;
 use App\Models\Message;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\WhatsAppCheckout;
 use App\Services\Ai\AiProviderFactory;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
@@ -21,6 +21,7 @@ use App\Services\Observability\Langfuse\LangfuseNames;
 use App\Services\Observability\Langfuse\LangfuseTracer;
 use App\Services\Observability\Langfuse\ObservationType;
 use App\Services\Scheduling\AppointmentToolsetFactory;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -57,7 +58,9 @@ class AiReplyService
         .'única fuente de verdad y SIEMPRE prevalece sobre lo dicho antes en la conversación. Si en mensajes '
         .'anteriores respondiste que no tenías o no sabías algún dato (horarios, direcciones, sucursales, '
         .'servicios, productos) que SÍ figura acá arriba, eso fue un error: ignorá esas respuestas y contestá '
-        .'ahora con los datos de este prompt.';
+        .'ahora con los datos de este prompt. Los productos de este prompt son solo los resultados de búsqueda de '
+        .'los últimos mensajes: que un producto del que ya hablaste no aparezca acá no significa que no exista ni '
+        .'que te hayas equivocado. Nunca desmientas lo que dijiste de un producto por eso.';
 
     /**
      * Refuerzo de la regla anterior, anexado al último mensaje del cliente.
@@ -126,8 +129,8 @@ class AiReplyService
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
-        // El raíz del trace (si hay uno activo) queda con el contexto del texto generado.
-        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+        // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         return $provider->generate(
             $messages,
@@ -173,7 +176,7 @@ class AiReplyService
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation);
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff);
-        $this->tracer()->current()->input(['system' => $systemPrompt, 'messages' => $messages]);
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
             return $provider->decide($messages, $systemPrompt, $model, $offerHandoff);
@@ -208,7 +211,8 @@ class AiReplyService
      * el prompt como única verdad) desmentía precios que había dado bien.
      */
     private const EARLIER_CATALOG_HEADER = "## Productos de mensajes anteriores\n"
-        ."También son del catálogo actual: lo que ya dijiste de estos productos sigue valiendo, no lo desmientas.\n";
+        .'También son del catálogo actual: lo que ya dijiste de estos productos sigue valiendo, no lo desmientas. '
+        ."La lista tiene un tope: un producto mencionado antes que no figure acá también sigue valiendo.\n";
 
     private const MORE_MATCHES = "\n- Hay más productos coincidentes; ofrecé precisar nombre, código o categoría.";
 
@@ -260,13 +264,20 @@ class AiReplyService
             ->pluck('id')
             ->all();
 
+        $handoffs = $this->handoffsSince($conversation, $recent->first()?->created_at);
         $messages = [];
         foreach ($recent as $message) {
             $entry = $this->historyEntry($message, in_array($message->id, $visualImageIds, true));
-
-            if ($entry !== null) {
-                $messages[] = $entry;
+            if ($entry === null) {
+                continue;
             }
+
+            // La nota va en el primer mensaje nuestro después de la derivación
+            // (el aviso del bot o la respuesta de la persona del equipo).
+            while ($entry['role'] === 'assistant' && $handoffs !== [] && $handoffs[0]->created_at <= $message->created_at) {
+                $entry['content'] = $this->appendNote($entry['content'], $this->handoffNote(array_shift($handoffs)));
+            }
+            $messages[] = $entry;
         }
 
         // El primer mensaje debe ser del usuario: recortar turnos assistant iniciales.
@@ -284,10 +295,49 @@ class AiReplyService
 
         if ($hasAssistantTurns) {
             $lastIndex = count($messages) - 1;
-            $messages[$lastIndex]['content'] = $this->appendOverrideNote($messages[$lastIndex]['content']);
+            $messages[$lastIndex]['content'] = $this->appendNote($messages[$lastIndex]['content'], self::HISTORY_OVERRIDE_NOTE);
         }
 
         return $messages;
+    }
+
+    /**
+     * Derivaciones creadas dentro de la ventana del historial, de la más vieja
+     * a la más nueva.
+     *
+     * @return list<HumanHandoff>
+     */
+    private function handoffsSince(Conversation $conversation, ?CarbonInterface $since): array
+    {
+        if ($since === null) {
+            return [];
+        }
+
+        return $conversation->humanHandoffs()
+            ->where('created_at', '>=', $since)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->all();
+    }
+
+    /**
+     * En el historial la derivación es solo un texto del bot ("te paso con el
+     * equipo"): sin esta nota el modelo deducía que no había pasado, se
+     * desdecía ("no te derivé") y volvía a ofrecerla como pendiente.
+     */
+    private function handoffNote(HumanHandoff $handoff): string
+    {
+        $outcome = match ($handoff->status) {
+            'resolved' => 'una persona del equipo tomó la conversación y respondió',
+            'cancelled' => 'después la derivación se cerró y volviste a atender vos',
+            default => 'el equipo todavía no respondió',
+        };
+        $summary = trim((string) $handoff->summary);
+
+        return '[Nota interna, el cliente no la ve: acá la conversación se derivó a una persona del equipo'
+            .($summary !== '' ? " ({$summary})" : '').'; '.$outcome.'. La derivación sí se hizo: '
+            .'no digas que no ocurrió ni la ofrezcas como algo pendiente.]';
     }
 
     /**
@@ -392,30 +442,30 @@ class AiReplyService
     }
 
     /**
-     * Anexa la nota anti-contaminación al último turno del cliente. Si el
-     * contenido es multimodal, la nota va en un bloque de texto (nuevo o el
-     * existente); si es string plano, se concatena.
+     * Anexa una nota interna a un turno. Si el contenido es multimodal, la
+     * nota va en un bloque de texto (nuevo o el existente); si es string
+     * plano, se concatena.
      *
      * @param  string|array<int, array<string, mixed>>  $content
      * @return string|array<int, array<string, mixed>>
      */
-    private function appendOverrideNote(string|array $content): string|array
+    private function appendNote(string|array $content, string $note): string|array
     {
         if (is_string($content)) {
-            return $content."\n\n".self::HISTORY_OVERRIDE_NOTE;
+            return $content."\n\n".$note;
         }
 
         // Buscar el último bloque de texto para anexar ahí.
         for ($i = count($content) - 1; $i >= 0; $i--) {
             if (($content[$i]['type'] ?? null) === 'text') {
-                $content[$i]['text'] .= "\n\n".self::HISTORY_OVERRIDE_NOTE;
+                $content[$i]['text'] .= "\n\n".$note;
 
                 return $content;
             }
         }
 
         // No había bloque de texto (imagen sin caption): agregar uno.
-        $content[] = ['type' => 'text', 'text' => self::HISTORY_OVERRIDE_NOTE];
+        $content[] = ['type' => 'text', 'text' => $note];
 
         return $content;
     }
@@ -462,7 +512,7 @@ class AiReplyService
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
         $maxChars = (int) config('services.ai.catalog_max_chars', 12000);
-        $span = $this->tracer()->current()->child(LangfuseNames::CATALOG_SEARCH, ObservationType::Retriever)
+        $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever)
             ->input(['query' => $this->lastCustomerText($messages)]);
         $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts);
         $span->output([
@@ -555,20 +605,43 @@ class AiReplyService
     {
         $messages = array_values($messages);
         $customerIndexes = array_keys(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
-        $products = [];
+        $turns = [];
         $fields = [];
 
         foreach (array_slice(array_reverse($customerIndexes), 1, self::EARLIER_CATALOG_TURNS) as $index) {
             $result = $this->catalogSearch->search($tenantId, array_slice($messages, 0, $index + 1), $limit);
             $fields = $fields ?: $result['fields'];
-            foreach ($result['products'] as $product) {
-                if (! in_array($product->id, $excludeIds, true)) {
+            $turns[] = $result['products'];
+        }
+
+        return ['products' => $this->interleaveTurns($turns, $limit, $excludeIds), 'fields' => $fields];
+    }
+
+    /**
+     * Reparte el tope entre los mensajes: primero el mejor resultado de cada
+     * uno (del más reciente al más viejo), después el segundo, y así. Llenarlo
+     * con el mensaje más reciente dejaba afuera lo hablado antes: "Bebé" traía
+     * 12 bodies y sacaba el conjunto que el bot acababa de ofrecer, y el bot
+     * terminaba desmintiéndose.
+     *
+     * @param  list<list<Product>>  $turns
+     * @param  list<int>  $excludeIds
+     * @return list<Product>
+     */
+    private function interleaveTurns(array $turns, int $limit, array $excludeIds): array
+    {
+        $products = [];
+        $depth = max([0, ...array_map('count', $turns)]);
+        for ($rank = 0; $rank < $depth && count($products) < $limit; $rank++) {
+            foreach ($turns as $turn) {
+                $product = $turn[$rank] ?? null;
+                if ($product !== null && ! in_array($product->id, $excludeIds, true)) {
                     $products[$product->id] ??= $product;
                 }
             }
         }
 
-        return ['products' => array_slice(array_values($products), 0, $limit), 'fields' => $fields];
+        return array_slice(array_values($products), 0, $limit);
     }
 
     /**
@@ -643,15 +716,34 @@ class AiReplyService
                 fn (ProductVariant $variant) => in_array($variant->stock_status, ['instock', 'onbackorder'], true),
             );
             if ($inStock->isNotEmpty()) {
-                $parts[] = 'Talles con stock: '.$inStock
-                    ->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant)." (variante {$variant->id})")
+                $parts[] = 'Variantes con stock: '.$inStock
+                    ->map(fn (ProductVariant $variant) => self::variantDescription($variant)." (ID de variante {$variant->id})")
                     ->implode(', ');
             }
             if ($outOfStock->isNotEmpty()) {
-                $parts[] = 'Sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant))->implode(', ');
+                $parts[] = 'Variantes sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => self::variantDescription($variant))->implode(', ');
             }
         }
 
         return '- '.implode(' — ', $parts);
+    }
+
+    /**
+     * Variante con el nombre de cada atributo de la tienda ("Talle 3",
+     * "Talle 4 / Color Azul", "Peso 3kg"). Solo con el valor, un talle
+     * numérico junto a su ID quedaba ambiguo: con "3 (variante 5)" el modelo
+     * ofrecía el talle 5 con 3 unidades.
+     */
+    private static function variantDescription(ProductVariant $variant): string
+    {
+        $attributes = [];
+        foreach ((array) $variant->attribute_values as $name => $value) {
+            // Un talle "0" es un valor válido: solo se descartan los vacíos.
+            if (trim((string) $value) !== '') {
+                $attributes[] = is_string($name) ? "{$name} {$value}" : (string) $value;
+            }
+        }
+
+        return $attributes !== [] ? implode(' / ', $attributes) : 'Única';
     }
 }

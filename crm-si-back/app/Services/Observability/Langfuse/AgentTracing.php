@@ -14,10 +14,6 @@ use Laravel\Ai\Events\StepFailed;
 use Laravel\Ai\Events\StreamingAgent;
 use Laravel\Ai\Events\ToolFailed;
 use Laravel\Ai\Events\ToolInvoked;
-use Laravel\Ai\Messages\AssistantMessage;
-use Laravel\Ai\Messages\Message;
-use Laravel\Ai\Messages\ToolResultMessage;
-use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Tools\ToolNameResolver;
 
@@ -103,21 +99,15 @@ final class AgentTracing
 
         $this->steps[$this->stepKey($event->invocationId, $event->stepNumber)] = $agent
             ->generation($event->agent->generationName(), $event->model)
-            ->input([
-                'instructions' => (string) $event->agent->instructions(),
-                'messages' => $this->serializeMessages($event->messages),
-            ])
+            ->input(['messages' => ChatTranscript::fromLaravelAi((string) $event->agent->instructions(), $event->messages)])
             ->metadata(['step' => $event->stepNumber]);
     }
 
     public function onStepCompleted(StepCompleted $event): void
     {
         $this->pull($this->steps, $this->stepKey($event->invocationId, $event->stepNumber))
-            ?->output([
-                'text' => $event->response->text,
-                'tool_calls' => array_map(fn ($call) => $call->toArray(), $event->response->toolCalls),
-                'finish_reason' => $event->response->finishReason->value,
-            ])
+            ?->output(ChatTranscript::fromLaravelAiResponse($event->response->text, $event->response->toolCalls))
+            ->metadata(['finish_reason' => $event->response->finishReason->value])
             ->usage(UsageDetails::fromLaravelAi($event->response->usage))
             ->end();
     }
@@ -202,31 +192,6 @@ final class AgentTracing
             method_exists($provider, 'name') => $provider->name(),
             default => class_basename($provider),
         };
-    }
-
-    /**
-     * @param  array<int, Message>  $messages
-     * @return list<array<string, mixed>>
-     */
-    private function serializeMessages(array $messages): array
-    {
-        return array_values(array_map(fn (Message $message) => $this->serializeMessage($message), $messages));
-    }
-
-    /** @return array<string, mixed> */
-    private function serializeMessage(Message $message): array
-    {
-        $data = ['role' => $message->role->value, 'content' => $message->content];
-
-        if ($message instanceof AssistantMessage) {
-            $data['tool_calls'] = $message->toolCalls->map(fn ($call) => $call->toArray())->all();
-        } elseif ($message instanceof ToolResultMessage) {
-            $data['tool_results'] = $message->toolResults->map(fn ($result) => $result->toArray())->all();
-        } elseif ($message instanceof UserMessage) {
-            $data['attachments'] = $message->attachments->count();
-        }
-
-        return $data;
     }
 
     private function stepKey(string $invocationId, int $stepNumber): string

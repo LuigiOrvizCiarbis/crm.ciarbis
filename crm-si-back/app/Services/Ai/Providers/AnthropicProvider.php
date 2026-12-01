@@ -13,6 +13,7 @@ use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
 use App\Services\Ai\ToolLoopDeadline;
+use App\Services\Observability\Langfuse\ChatTranscript;
 use App\Services\Observability\Langfuse\LangfuseNames;
 use App\Services\Observability\Langfuse\LangfuseObservation;
 use App\Services\Observability\Langfuse\LangfuseTracer;
@@ -71,13 +72,14 @@ class AnthropicProvider implements AiProvider
                 ],
             );
 
-            $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $this->replyParameters($model), $systemPrompt, $messages, []);
+            $generation = $this->startGeneration($model, $systemPrompt, $messages, []);
             $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
                 maxTokens: self::REPLY_MAX_TOKENS,
                 system: $system,
                 messages: $messages,
                 outputConfig: $this->replyOutputConfig($model),
+                thinking: self::replyThinking($model),
             ));
             $this->endGeneration($generation, $response);
 
@@ -165,7 +167,7 @@ class AnthropicProvider implements AiProvider
                 ],
             );
 
-            $generation = $this->startGeneration(LangfuseNames::RESPOND, $model, $this->replyParameters($model), $system[0]['text'], $messages, array_column($tools, 'name'));
+            $generation = $this->startGeneration($model, $system[0]['text'], $messages, array_column($tools, 'name'));
             $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
                 maxTokens: self::REPLY_MAX_TOKENS,
@@ -173,6 +175,7 @@ class AnthropicProvider implements AiProvider
                 messages: $messages,
                 tools: $tools,
                 outputConfig: $this->replyOutputConfig($model),
+                thinking: self::replyThinking($model),
             ));
             $this->endGeneration($generation, $response, $round);
 
@@ -273,14 +276,16 @@ class AnthropicProvider implements AiProvider
     {
         try {
             $outputConfig = $this->replyOutputConfig($model);
+            $thinking = self::replyThinking($model);
             $formattedMessages = array_map([$this, 'formatMessage'], $messages);
-            $generation = $this->startGeneration(LangfuseNames::DECIDE, $model, $this->replyParameters($model), $systemPrompt, $formattedMessages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
+            $generation = $this->startGeneration($model, $systemPrompt, $formattedMessages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
             $response = $this->traced($generation, fn () => Http::withHeaders(['x-api-key' => $this->apiKey, 'anthropic-version' => '2023-06-01'])
                 ->timeout((int) config('services.ai.generate_timeout', 60))
                 ->post('https://api.anthropic.com/v1/messages', [
                     'model' => $model,
                     'max_tokens' => self::REPLY_MAX_TOKENS,
                     ...($outputConfig ? ['output_config' => $outputConfig] : []),
+                    ...($thinking ? ['thinking' => $thinking] : []),
                     // Mismo bloque cacheado que generate(): el system prompt
                     // (catálogo incluido) es casi todo el input de cada vuelta.
                     'system' => [[
@@ -302,7 +307,7 @@ class AnthropicProvider implements AiProvider
                 return AiReplyDecision::reply(null);
             }
 
-            $generation->output($this->contentForTrace($response->json('content', [])))
+            $generation->output(ChatTranscript::fromAnthropicResponse($response->json('content', [])))
                 ->usage(UsageDetails::fromAnthropicArray($response->json('usage')))
                 ->metadata(['stop_reason' => $response->json('stop_reason')])
                 ->end();
@@ -434,6 +439,19 @@ class AnthropicProvider implements AiProvider
             && (int) $matches[1] >= 5;
     }
 
+    /**
+     * En los modelos que piensan por defecto el thinking viene vacío
+     * (display "omitted"): pedirlo resumido no cambia el costo y deja ver en
+     * Langfuse por qué el modelo decidió algo. "adaptive" es lo que ya hacen
+     * sin configuración; en Claude 4.x no se pide porque encendería thinking.
+     *
+     * @return array{type: string, display: string}|null
+     */
+    private static function replyThinking(string $model): ?array
+    {
+        return self::thinksByDefault($model) ? ['type' => 'adaptive', 'display' => 'summarized'] : null;
+    }
+
     /** Parámetros del modelo de las respuestas al cliente, para Langfuse. */
     private function replyParameters(string $model): array
     {
@@ -443,11 +461,17 @@ class AnthropicProvider implements AiProvider
         ], fn ($value) => $value !== null);
     }
 
-    /** Abre la generación de Langfuse de una llamada al modelo (noop sin trace activo). */
-    private function startGeneration(string $name, string $model, array $parameters, mixed $system, array $messages, array $toolNames): LangfuseObservation
+    /**
+     * Abre la generación de una respuesta al cliente (noop sin trace activo),
+     * con el input como conversación.
+     *
+     * @param  array<int, array<string, mixed>>  $messages  Ya en formato Anthropic.
+     * @param  list<string>  $toolNames
+     */
+    private function startGeneration(string $model, string $system, array $messages, array $toolNames): LangfuseObservation
     {
-        return $this->tracer()->current()->generation($name, $model, $parameters)
-            ->input(['system' => $system, 'messages' => $messages, 'tools' => $toolNames]);
+        return $this->tracer()->current()->generation(LangfuseNames::GENERATE_REPLY, $model, $this->replyParameters($model))
+            ->input(array_filter(['messages' => ChatTranscript::fromAnthropic($system, $messages), 'tools' => $toolNames]));
     }
 
     /** Ejecuta la llamada al modelo y, si lanza, cierra la generación como fallida y relanza. */
@@ -465,30 +489,10 @@ class AnthropicProvider implements AiProvider
     /** Cierra la generación con la respuesta del SDK. */
     private function endGeneration(LangfuseObservation $generation, object $response, ?int $round = null): void
     {
-        $generation->output($this->contentForTrace($response->content ?? []))
+        $generation->output(ChatTranscript::fromAnthropicResponse($response->content ?? []))
             ->usage(UsageDetails::fromAnthropic($response->usage ?? null))
             ->metadata(array_filter(['stop_reason' => $response->stopReason ?? null, 'round' => $round], fn ($value) => $value !== null))
             ->end();
-    }
-
-    /**
-     * Bloques de content para el trace. Acepta objetos del SDK o arrays del
-     * JSON crudo; el thinking va sin signature.
-     */
-    private function contentForTrace(iterable $blocks): array
-    {
-        $field = fn ($block, string $key) => is_array($block) ? ($block[$key] ?? null) : ($block->{$key} ?? null);
-        $content = [];
-        foreach ($blocks as $block) {
-            $content[] = match ($field($block, 'type')) {
-                'text' => ['type' => 'text', 'text' => $field($block, 'text')],
-                'tool_use' => ['type' => 'tool_use', 'name' => $field($block, 'name'), 'input' => $field($block, 'input')],
-                'thinking' => ['type' => 'thinking', 'thinking' => $field($block, 'thinking')],
-                default => ['type' => $field($block, 'type')],
-            };
-        }
-
-        return $content;
     }
 
     /** Ejecuta una herramienta dentro de su span de Langfuse. AiToolset::call nunca lanza. */
@@ -596,8 +600,11 @@ class AnthropicProvider implements AiProvider
             );
 
             $maxTokens = (int) config('services.ai.extraction.max_tokens', 8000);
-            $generation = $this->tracer()->current()->generation(LangfuseNames::EXTRACT, $model, ['max_tokens' => $maxTokens])
-                ->input(['system' => $systemPrompt, 'document' => $text, 'images' => count($images), 'tools' => [self::EXTRACTION_TOOL]]);
+            $generation = $this->tracer()->current()->generation(LangfuseNames::EXTRACT_DOCUMENT_FIELDS, $model, ['max_tokens' => $maxTokens])
+                ->input(['messages' => [
+                    ['role' => 'system', 'content' => $systemPrompt],
+                    ['role' => 'user', 'content' => $text !== '' ? $text : count($images).' páginas escaneadas (imágenes, no exportadas)'],
+                ], 'tools' => [self::EXTRACTION_TOOL]]);
 
             // Se fuerza la tool en vez de dejarla opcional: no queremos una
             // respuesta en prosa, queremos el objeto validado contra el schema.

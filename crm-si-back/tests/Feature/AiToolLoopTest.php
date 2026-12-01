@@ -458,9 +458,37 @@ class AiToolLoopTest extends TestCase
         $reply = $this->withinTrace(fn () => (new AnthropicProvider('sk-test'))->generate([['role' => 'user', 'content' => 'Hola']], 'system', 'claude-test', $this->fakeToolset()));
 
         $this->assertNull($reply);
-        $generation = collect($exporter->getSpans())->first(fn (SpanDataInterface $span) => $span->getName() === LangfuseNames::RESPOND);
+        $generation = collect($exporter->getSpans())->first(fn (SpanDataInterface $span) => $span->getName() === LangfuseNames::GENERATE_REPLY);
         $this->assertNotNull($generation);
         $this->assertSame('ERROR', $generation->getAttributes()->get('langfuse.observation.level'));
+    }
+
+    /**
+     * Claude 5+ devuelve el thinking vacío salvo que se pida resumido: sin
+     * eso no se ve en Langfuse por qué el modelo decidió algo. En Claude 4.x
+     * no se pide, porque encendería thinking.
+     */
+    public function test_claude_5_asks_for_summarized_thinking_and_traces_it(): void
+    {
+        $exporter = $this->useInMemoryTracer();
+        $this->mockAi(AnthropicProvider::class, [
+            $this->anthropicMessage([
+                ['type' => 'thinking', 'thinking' => 'Pide un turno: consulto la agenda.', 'signature' => 'sig_1'],
+                ['type' => 'text', 'text' => 'Tengo lunes 11:00.'],
+            ]),
+            $this->anthropicMessage([['type' => 'text', 'text' => 'Hola']]),
+        ]);
+
+        $this->withinTrace(fn () => (new AnthropicProvider('sk-test'))->generate([['role' => 'user', 'content' => 'Quiero un turno']], 'system', 'claude-sonnet-5-5', $this->fakeToolset()));
+        (new AnthropicProvider('sk-test'))->generate([['role' => 'user', 'content' => 'Hola']], 'system', 'claude-test', $this->fakeToolset());
+
+        $this->assertSame(['type' => 'adaptive', 'display' => 'summarized'], json_decode((string) $this->history[0]['request']->getBody(), true)['thinking']);
+        $this->assertArrayNotHasKey('thinking', json_decode((string) $this->history[1]['request']->getBody(), true));
+        $generation = collect($exporter->getSpans())->first(fn (SpanDataInterface $span) => $span->getName() === LangfuseNames::GENERATE_REPLY);
+        $this->assertSame(
+            ['role' => 'assistant', 'content' => 'Tengo lunes 11:00.', 'thinking' => [['type' => 'thinking', 'content' => 'Pide un turno: consulto la agenda.']]],
+            json_decode($generation->getAttributes()->get('langfuse.observation.output'), true),
+        );
     }
 
     private function useInMemoryTracer(): InMemoryExporter
@@ -485,21 +513,33 @@ class AiToolLoopTest extends TestCase
         return $result;
     }
 
-    /** Dos rondas `respond` y la herramienta, todas colgadas del raíz. */
+    /**
+     * Dos rondas `generate-reply` y la herramienta, todas colgadas del raíz.
+     * La segunda ronda se ve como conversación: el pedido de herramienta del
+     * asistente y su resultado, unidos por el id de la llamada.
+     */
     private function assertToolLoopSpans(InMemoryExporter $exporter): void
     {
         $spans = collect($exporter->getSpans());
         $rootId = $spans->first(fn (SpanDataInterface $span) => $span->getName() === 'test-root')->getContext()->getSpanId();
-        $generations = $spans->filter(fn (SpanDataInterface $span) => $span->getName() === LangfuseNames::RESPOND);
+        $generations = $spans->filter(fn (SpanDataInterface $span) => $span->getName() === LangfuseNames::GENERATE_REPLY)
+            ->sortBy(fn (SpanDataInterface $span) => $span->getAttributes()->get('langfuse.observation.metadata.round'))->values();
         $tool = $spans->first(fn (SpanDataInterface $span) => $span->getName() === 'consultar');
 
-        $this->assertSame(['0', '1'], $generations->map(fn (SpanDataInterface $span) => $span->getAttributes()->get('langfuse.observation.metadata.round'))->sort()->values()->all());
+        $this->assertSame(['0', '1'], $generations->map(fn (SpanDataInterface $span) => $span->getAttributes()->get('langfuse.observation.metadata.round'))->all());
         $this->assertNotNull($tool);
         $this->assertSame('tool', $tool->getAttributes()->get('langfuse.observation.type'));
         $this->assertSame('{"desde":"2026-07-21"}', $tool->getAttributes()->get('langfuse.observation.input'));
         $this->assertSame('"resultado de consultar"', $tool->getAttributes()->get('langfuse.observation.output'));
         $spans->reject(fn (SpanDataInterface $span) => $span->getName() === 'test-root')
             ->each(fn (SpanDataInterface $span) => $this->assertSame($rootId, $span->getParentSpanId()));
+
+        $firstCall = json_decode($generations[0]->getAttributes()->get('langfuse.observation.output'), true)['tool_calls'][0];
+        $this->assertSame(['name' => 'consultar', 'arguments' => '{"desde":"2026-07-21"}'], $firstCall['function']);
+        $secondInput = json_decode($generations[1]->getAttributes()->get('langfuse.observation.input'), true)['messages'];
+        $this->assertSame(['system', 'user', 'assistant', 'tool'], array_column($secondInput, 'role'));
+        $this->assertSame(['role' => 'tool', 'tool_call_id' => $firstCall['id'], 'content' => 'resultado de consultar'], $secondInput[3]);
+        $this->assertSame('assistant', json_decode($generations[1]->getAttributes()->get('langfuse.observation.output'), true)['role']);
     }
 
     /**
