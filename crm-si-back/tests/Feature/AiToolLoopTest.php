@@ -13,6 +13,7 @@ use App\Models\Task;
 use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
+use App\Services\Ai\BotPrompt;
 use App\Services\Ai\Providers\AnthropicProvider;
 use App\Services\Ai\Providers\OpenAiProvider;
 use App\Services\Ai\ToolLoopDeadline;
@@ -28,6 +29,8 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
@@ -292,6 +295,60 @@ class AiToolLoopTest extends TestCase
         $first = json_decode((string) $this->history[0]['request']->getBody(), true);
         $this->assertContains(AiProvider::HANDOFF_TOOL_NAME, array_column($first['tools'], 'name'));
         $this->assertStringContainsString(AiReplyService::HANDOFF_RULE, $first['system'][0]['text']);
+    }
+
+    /**
+     * Las reglas comunes que se editaron en Langfuse llegan al modelo, y cada
+     * generación queda vinculada a la versión del prompt del tenant.
+     */
+    public function test_rules_from_langfuse_reach_the_model_and_generations_link_the_tenant_prompt(): void
+    {
+        config(['langfuse.enabled' => true, 'langfuse.public_key' => 'pk-lf-test', 'langfuse.secret_key' => 'sk-lf-test', 'langfuse.environment' => 'testing']);
+        Http::fake(fn (Request $request) => match (true) {
+            str_contains($request->url(), 'api.anthropic.com') => Http::response(json_decode((string) $this->anthropicMessage([['type' => 'text', 'text' => 'Hola, ¿en qué te ayudo?']])->getBody(), true)),
+            $request->method() === 'POST' => Http::response(['name' => $request['name'], 'prompt' => $request['prompt'], 'version' => 1], 201),
+            str_contains($request->url(), rawurlencode(BotPrompt::HandoffRule->value)) => Http::response(['name' => BotPrompt::HandoffRule->value, 'prompt' => 'REGLA DE DERIVACIÓN EDITADA', 'version' => 5]),
+            default => Http::response(['message' => 'Prompt not found'], 404),
+        });
+        $this->artisan('langfuse:sync-prompts')->assertSuccessful();
+
+        $exporter = $this->useInMemoryTracer();
+        [$tenant, $owner] = $this->makeTenantWithOwner();
+        $conversation = $this->makeConversation($tenant, $owner, $owner->id);
+        Message::create([
+            'tenant_id' => $tenant->id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::CONTACT,
+            'direction' => MessageDirection::INBOUND,
+            'message_type' => MessageType::Text,
+            'content' => 'Hola',
+        ]);
+        $aiConfig = AiConfig::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'provider' => AiProviderEnum::CLAUDE,
+            'model' => 'claude-test',
+            'enabled' => true,
+            'system_prompt' => 'Sos el asistente de {{tenant_name}}.',
+        ]);
+        $aiConfig->forceFill(['langfuse_prompt_version' => 7])->save();
+        $aiConfig->setEncryptedApiKey('sk-test');
+
+        // Sin herramientas de agenda ni de venta, decide() es una sola llamada a la API.
+        $this->withinTrace(fn () => app(AiReplyService::class)->decide($conversation, $aiConfig));
+
+        $system = Http::recorded(fn (Request $request) => str_contains($request->url(), 'api.anthropic.com'))->sole()[0]['system'][0]['text'];
+        $this->assertStringContainsString('REGLA DE DERIVACIÓN EDITADA', $system);
+        $this->assertStringNotContainsString(AiReplyService::HANDOFF_RULE, $system);
+        $this->assertStringEndsWith(AiReplyService::HISTORY_OVERRIDE_RULE, $system);
+
+        $spans = collect($exporter->getSpans())->keyBy(fn (SpanDataInterface $span) => $span->getName());
+        $generation = $spans[LangfuseNames::GENERATE_REPLY]->getAttributes();
+        $this->assertSame("whatsapp-bot/testing/tenant-{$tenant->id}", $generation->get('langfuse.observation.prompt.name'));
+        $this->assertSame(7, $generation->get('langfuse.observation.prompt.version'));
+        $this->assertSame(
+            ['whatsapp-bot/handoff-rule' => 5, 'whatsapp-bot/history-override-rule' => 1],
+            json_decode($spans['test-root']->getAttributes()->get('langfuse.observation.metadata.rule_prompt_versions'), true),
+        );
     }
 
     public function test_anthropic_handoff_in_first_round_ends_the_loop(): void

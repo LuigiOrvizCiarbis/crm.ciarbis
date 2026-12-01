@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Services\Ai;
+
+use App\Services\AiReplyService;
+
+/**
+ * Reglas del bot de WhatsApp comunes a todos los tenants que se editan en
+ * Langfuse (Prompts). El valor es el nombre del prompt allá: cambiarlo crea
+ * un prompt nuevo y pierde el historial de versiones.
+ */
+enum BotPrompt: string
+{
+    case DefaultSystemPrompt = 'whatsapp-bot/default-system-prompt';
+    case HistoryOverrideRule = 'whatsapp-bot/history-override-rule';
+    case HandoffRule = 'whatsapp-bot/handoff-rule';
+
+    /**
+     * Texto del código: se usa mientras Langfuse no tenga una versión
+     * sincronizada y es el texto inicial con el que se crea el prompt allá.
+     */
+    public function fallback(): string
+    {
+        return match ($this) {
+            self::DefaultSystemPrompt => AiReplyService::DEFAULT_SYSTEM_PROMPT,
+            self::HistoryOverrideRule => AiReplyService::HISTORY_OVERRIDE_RULE,
+            self::HandoffRule => AiReplyService::HANDOFF_RULE,
+        };
+    }
+}

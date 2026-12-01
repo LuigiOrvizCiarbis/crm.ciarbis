@@ -22,6 +22,9 @@ final class LangfuseObservation
 
     private bool $ended = false;
 
+    /** Prompt de Langfuse que heredan las generaciones hijas (ver linkPrompt). @var array{name: string, version: int}|null */
+    private ?array $prompt = null;
+
     /**
      * @param  array<string, string|int|bool|list<string>>  $traceAttributes  Contexto del trace, copiado en cada span hijo.
      */
@@ -43,7 +46,10 @@ final class LangfuseObservation
             ->setParent($this->span->storeInContext(Context::getRoot()))
             ->startSpan();
 
-        return self::start($span, $this->tracer, $this->traceAttributes, $this->sanitizer, $type);
+        $child = self::start($span, $this->tracer, $this->traceAttributes, $this->sanitizer, $type);
+        $child->prompt = $this->prompt;
+
+        return $child;
     }
 
     /** @param  array<string, mixed>  $modelParameters */
@@ -51,11 +57,27 @@ final class LangfuseObservation
     {
         $generation = $this->child($name, ObservationType::Generation);
         $generation->set('langfuse.observation.model.name', $model);
+        if ($generation->prompt !== null && $generation->isRecording()) {
+            $generation->set('langfuse.observation.prompt.name', $generation->prompt['name']);
+            $generation->set('langfuse.observation.prompt.version', $generation->prompt['version']);
+        }
         if ($modelParameters !== []) {
             $generation->set('langfuse.observation.model.parameters', $this->json($modelParameters));
         }
 
         return $generation;
+    }
+
+    /**
+     * Vincula con esa versión del prompt cada generación que se cree debajo
+     * de esta observación: Langfuse muestra el prompt en la generación y
+     * compara costo, latencia y scores por versión.
+     */
+    public function linkPrompt(string $name, int $version): self
+    {
+        $this->prompt = ['name' => $name, 'version' => $version];
+
+        return $this;
     }
 
     public function input(mixed $value): self

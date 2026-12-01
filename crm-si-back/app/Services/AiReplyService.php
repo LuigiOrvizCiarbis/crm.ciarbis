@@ -14,11 +14,14 @@ use App\Services\Ai\AiProviderFactory;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiToolsetGroup;
+use App\Services\Ai\BotPrompt;
 use App\Services\Ai\CatalogProductSearch;
 use App\Services\Commerce\CommerceToolsetFactory;
 use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfusePrompts;
 use App\Services\Observability\Langfuse\LangfuseTracer;
 use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\PromptVersion;
 use App\Services\Scheduling\AppointmentToolsetFactory;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -38,8 +41,13 @@ class AiReplyService
         private readonly CatalogProductSearch $catalogSearch,
         private readonly AppointmentToolsetFactory $appointmentToolsets,
         private readonly CommerceToolsetFactory $commerceToolsets,
+        private readonly LangfusePrompts $prompts,
     ) {}
 
+    /**
+     * DEFAULT_SYSTEM_PROMPT, HISTORY_OVERRIDE_RULE y HANDOFF_RULE son el
+     * respaldo y el texto inicial: el vigente se edita en Langfuse (BotPrompt).
+     */
     public const DEFAULT_SYSTEM_PROMPT = 'Sos un asistente de atención al cliente que responde mensajes de WhatsApp '
         .'en nombre de la empresa. Respondé en el mismo idioma del cliente, de forma breve, cordial y útil. '
         .'Si no sabés algo o el cliente pide hablar con una persona, derivá la conversación al equipo. '
@@ -472,18 +480,56 @@ class AiReplyService
     /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
     private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
     {
-        $base = self::withTenantName(trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT), $tenantName);
+        $base = $this->basePrompt($config, $tenantId);
+        $handoffRule = $offersHandoff ? $this->prompts->resolve(BotPrompt::HandoffRule) : null;
+        $historyRule = $this->prompts->resolve(BotPrompt::HistoryOverrideRule);
+        $this->tracePromptVersions($base, array_filter([$handoffRule, $historyRule]));
 
         $sections = array_filter([
-            $base,
+            self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
             $this->catalogSection($tenantId, $messages),
             $toolset?->promptSection() ?? '',
-            $offersHandoff ? self::HANDOFF_RULE : '',
+            $handoffRule?->text ?? '',
         ], fn (string $section) => $section !== '');
 
         // HISTORY_OVERRIDE_RULE siempre al final (ver su comentario).
-        return implode("\n\n", $sections)."\n\n".self::HISTORY_OVERRIDE_RULE;
+        return implode("\n\n", $sections)."\n\n".$historyRule->text;
+    }
+
+    /** El prompt del tenant (se edita en el CRM) o, si no cargó uno, el prompt por defecto. */
+    private function basePrompt(AiConfig $config, int $tenantId): PromptVersion
+    {
+        if (filled($config->system_prompt)) {
+            return new PromptVersion(LangfusePrompts::tenantPromptName($tenantId), $config->system_prompt, $config->langfuse_prompt_version);
+        }
+
+        return $this->prompts->resolve(BotPrompt::DefaultSystemPrompt);
+    }
+
+    /**
+     * Las generaciones se vinculan al prompt base, el que cambia por tenant.
+     * Una generación admite un solo prompt: las versiones de las reglas
+     * comunes quedan en la metadata del trace.
+     *
+     * @param  array<int, PromptVersion>  $rules
+     */
+    private function tracePromptVersions(PromptVersion $base, array $rules): void
+    {
+        $root = $this->tracer()->current();
+        if ($base->version !== null) {
+            $root->linkPrompt($base->name, $base->version);
+        }
+
+        $versions = [];
+        foreach ($rules as $rule) {
+            if ($rule->version !== null) {
+                $versions[$rule->name] = $rule->version;
+            }
+        }
+        if ($versions !== []) {
+            $root->metadata(['rule_prompt_versions' => $versions]);
+        }
     }
 
     /**
