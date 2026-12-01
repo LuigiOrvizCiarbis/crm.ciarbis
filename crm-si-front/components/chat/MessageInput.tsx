@@ -26,6 +26,7 @@ import { usePermission } from "@/hooks/usePermission"
 import type { SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ScheduleMessagePicker } from "./ScheduleMessagePicker"
 import { MessagingWindowBanner } from "./MessagingWindowBanner"
+import { ContactBlockedBanner } from "./ContactBlockedBanner"
 import { useComposerStore } from "@/store/useComposerStore"
 import type { MessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { ChannelType } from "@/data/enums"
@@ -72,6 +73,8 @@ interface MessageInputProps {
   windowStatus?: MessagingWindowStatus
   humanAgentExpiresAt?: string | null
   channelType?: ChannelType
+  /** El backend rechaza cualquier envío: se apaga todo el composer (plantillas, flujos, catálogo, programar). */
+  isContactBlocked?: boolean
 }
 
 interface SlashState {
@@ -82,7 +85,7 @@ interface SlashState {
 
 export function MessageInput({
   onSend,
-  disabled = false,
+  disabled: disabledProp = false,
   placeholder,
   channelId,
   conversationId,
@@ -112,6 +115,7 @@ export function MessageInput({
   windowStatus,
   humanAgentExpiresAt,
   channelType,
+  isContactBlocked = false,
 }: MessageInputProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -119,7 +123,10 @@ export function MessageInput({
   // El borrador vive en el store del composer: escribir no re-renderiza la página.
   const value = useComposerStore((state) => state.draft)
   const onChange = useComposerStore((state) => state.setDraft)
-  const resolvedPlaceholder = placeholder ?? t("chats.messagePlaceholder")
+  const resolvedPlaceholder = isContactBlocked
+    ? t("chats.contactBlockedPlaceholder")
+    : placeholder ?? t("chats.messagePlaceholder")
+  const disabled = disabledProp || isContactBlocked
   const fileInputRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [selectedMedia, setSelectedMedia] = useState<File | null>(null)
@@ -145,9 +152,9 @@ export function MessageInput({
 
   const isEditing = !!editingMessage
   const composerDisabled = disabled || windowStatus === "closed"
-  const canOpenTemplates = !!(supportsTemplates && channelId && conversationId && onSendTemplate)
-  const canSendFlows = !!(supportsFlows && channelId && onSendFlow) && hasFlowSendPermission
-  const canSendCatalog = !!(conversationId && onSendCatalog) && channelType === ChannelType.WHATSAPP && hasFlowSendPermission
+  const canOpenTemplates = !isContactBlocked && !!(supportsTemplates && channelId && conversationId && onSendTemplate)
+  const canSendFlows = !isContactBlocked && !!(supportsFlows && channelId && onSendFlow) && hasFlowSendPermission
+  const canSendCatalog = !isContactBlocked && !!(conversationId && onSendCatalog) && channelType === ChannelType.WHATSAPP && hasFlowSendPermission
   const [isSendingCatalog, setIsSendingCatalog] = useState(false)
   const handleSendCatalog = async () => {
     if (!onSendCatalog || isSendingCatalog) return
@@ -583,7 +590,9 @@ export function MessageInput({
 
   return (
     <div className="border-t border-border bg-card sticky bottom-0 md:relative">
-      {channelType != null && (windowStatus === "closed" || windowStatus === "human_agent") && (
+      {isContactBlocked ? (
+        <ContactBlockedBanner />
+      ) : channelType != null && (windowStatus === "closed" || windowStatus === "human_agent") && (
         <MessagingWindowBanner
           status={windowStatus}
           channelType={channelType}

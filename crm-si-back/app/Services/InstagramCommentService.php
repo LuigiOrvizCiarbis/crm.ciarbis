@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\ContactBlockedException;
 use App\Jobs\EvaluateAutomationEventJob;
 use App\Models\Channel;
 use App\Models\Contact;
@@ -48,7 +49,10 @@ class InstagramCommentService
 
         try {
             $comment = InstagramComment::firstOrCreate(['external_id' => $data['external_id']], $data);
-            if ($comment->wasRecentlyCreated && filled($comment->text)) {
+            // El comentario de un autor bloqueado se guarda igual: es público en
+            // Instagram y desde el CRM hay que poder ocultarlo o borrarlo. Lo
+            // que no corre son las automatizaciones (respuestas automáticas).
+            if ($comment->wasRecentlyCreated && filled($comment->text) && ! $this->authorIsBlocked($channel->tenant_id, $comment->author_external_id)) {
                 EvaluateAutomationEventJob::dispatch($channel->tenant_id, [
                     'id' => (string) Str::uuid(),
                     'type' => 'instagram.comment_keyword',
@@ -89,10 +93,18 @@ class InstagramCommentService
         return $this->sendPrivateReply($comment, $text);
     }
 
+    private function authorIsBlocked(int $tenantId, string $authorId): bool
+    {
+        return Contact::blockedExists($tenantId, fn ($query) => $query->where('source', 'instagram')->where('external_id', $authorId));
+    }
+
     private function sendPrivateReply(InstagramComment $comment, string $text, ?User $user = null): InstagramComment
     {
         if (! $comment->privateReplyAvailable()) {
             throw new \InvalidArgumentException('La respuesta privada ya fue utilizada o la ventana de 7 días expiró.');
+        }
+        if ($this->authorIsBlocked($comment->tenant_id, $comment->author_external_id)) {
+            throw new ContactBlockedException;
         }
         $config = $comment->channel?->instagramConfig;
         $response = $this->request($comment, 'post', "{$config->ig_user_id}/messages", [

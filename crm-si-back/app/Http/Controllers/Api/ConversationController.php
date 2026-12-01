@@ -51,7 +51,7 @@ class ConversationController extends Controller
 
         $q = Conversation::query()
             ->with([
-                'contact:id,name,phone,avatar_path',
+                'contact:id,name,phone,avatar_path,blocked_at',
                 'channel:id,name,type',
                 'tags',
                 // Sólo las etapas: la bandeja filtra por etapa en cualquier pipeline.
@@ -248,7 +248,7 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,avatar_path',
+            'contact:id,name,phone,avatar_path,blocked_at',
             'channel:id,name,type',
             'tags',
             'whatsappGroup:id,conversation_id,subject,status,group_id,total_participant_count,invite_link',
@@ -829,6 +829,8 @@ class ConversationController extends Controller
             // tiene sentido acá (8 personas, no miles) y Meta ni siquiera
             // reporta métricas de plantilla para mensajes de grupo.
             ->where('kind', 'direct')
+            // Un contacto bloqueado cuenta como fallido en la respuesta.
+            ->whereDoesntHave('contact', fn ($query) => $query->whereNotNull('blocked_at'))
             ->with('channel.whatsappConfig')
             ->get();
 

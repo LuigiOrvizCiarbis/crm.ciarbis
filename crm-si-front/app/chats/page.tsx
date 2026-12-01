@@ -485,6 +485,17 @@ export default function ChatsPage() {
     setCurrentConversation((prev) => (prev ? withAvatar(prev) : prev))
   }, [])
 
+  // Sin evento realtime para contactos: el bloqueo se refleja con lo que devolvió el backend.
+  const handleContactBlockedChange = useCallback((contactId: number, blockedAt: string | null) => {
+    const withBlocked = (c: Conversation): Conversation => (
+      c.contact && (c.contact_id ?? Number(c.contact.id)) === contactId
+        ? { ...c, contact: { ...c.contact, blocked_at: blockedAt } }
+        : c
+    )
+    setConversations((prev) => prev.map(withBlocked))
+    setCurrentConversation((prev) => (prev ? withBlocked(prev) : prev))
+  }, [])
+
   const handleRenameGroup = useCallback(async (subject: string) => {
     if (!selectedConversationId) return
 
@@ -2774,6 +2785,7 @@ export default function ChatsPage() {
                 onRenameGroup={handleRenameGroup}
                 onToggleAiAutoreply={handleToggleAiAutoreply}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
+                onContactBlockedChange={handleContactBlockedChange}
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,
                 // la lista no se entera hasta recargar.
                 adReferral={loadedConversation?.adReferral ?? null}
@@ -2875,6 +2887,7 @@ export default function ChatsPage() {
                   key={`composer-${selectedConversationId}`}
                   onSend={handleSendMail}
                   disabled={isLoading || !loadedConversation}
+                  isContactBlocked={Boolean(activeConversation?.contact?.blocked_at)}
                   subject={[...(loadedConversation?.messages ?? [])]
                     .reverse()
                     .find((item) => item.mail_details?.subject)
@@ -2897,6 +2910,7 @@ export default function ChatsPage() {
                   key={`composer-${selectedConversationId}`}
                   onSend={editingMessage ? handleSaveEdit : handleSendMessage}
                   disabled={isLoading || !loadedConversation}
+                  isContactBlocked={Boolean(activeConversation?.contact?.blocked_at)}
                   channelId={activeConversation?.channel?.id ?? activeConversation?.channelId}
                   conversationId={selectedConversationId}
                   onSendTemplate={handleSendTemplate}
@@ -2989,6 +3003,8 @@ export default function ChatsPage() {
               isOpen={isContactInfoOpen}
               onClose={() => setIsContactInfoOpen(false)}
               onAvatarChange={handleContactAvatarChange}
+              blockedAt={activeConversation.contact?.blocked_at ?? null}
+              onBlockedChange={handleContactBlockedChange}
               className={panelClassName}
             />
           )

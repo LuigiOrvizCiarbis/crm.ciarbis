@@ -54,6 +54,11 @@ class SendInvoiceWhatsAppJob implements ShouldQueue
 
             return;
         }
+        if ($contact->isBlocked()) {
+            $this->failInvoice($invoice, 'El contacto está bloqueado.');
+
+            return;
+        }
 
         $pdfPath = $invoiceService->ensurePdfExists($invoice);
         $path = Storage::disk('local')->path($pdfPath);

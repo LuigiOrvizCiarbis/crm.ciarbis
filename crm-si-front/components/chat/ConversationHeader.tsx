@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search } from "lucide-react"
+import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search, Ban } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +20,7 @@ import { CalendarAvailabilityBlockDialog } from "@/components/calendar/CalendarA
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useBlockContact } from "@/components/contacts/BlockContactDialog"
 
 interface ConversationHeaderProps {
   conversation: Conversation
@@ -33,6 +34,8 @@ interface ConversationHeaderProps {
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
+  /** Se llama con el `blocked_at` que devolvió el backend tras bloquear/desbloquear. */
+  onContactBlockedChange?: (contactId: number, blockedAt: string | null) => void
 }
 
 export function ConversationHeader({
@@ -45,6 +48,7 @@ export function ConversationHeader({
   onToggleAiAutoreply,
   onSearchMessages,
   adReferral,
+  onContactBlockedChange,
 }: ConversationHeaderProps) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
@@ -69,6 +73,16 @@ export function ConversationHeader({
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
   const { t } = useTranslation()
   const leadScore = conversation.leadScore ?? 0
+  const isBlocked = !isGroup && Boolean(conversation.contact?.blocked_at)
+  const { toggleBlock, canBlock, pending: isBlockPending, dialog: blockDialog } = useBlockContact({
+    onChanged: (contact) => onContactBlockedChange?.(contact.id, contact.blocked_at ?? null),
+  })
+  const showBlockControl = hasContactId && canBlock
+  const handleToggleBlock = () => {
+    if (!showBlockControl) return
+    toggleBlock({ id: contactId, name: conversation.contact?.name, blocked_at: conversation.contact?.blocked_at })
+  }
+  const blockLabel = isBlocked ? t("chats.unblockContact") : t("chats.blockContact")
 
   useEffect(() => {
     if (isEditingName) {
@@ -205,6 +219,12 @@ export function ConversationHeader({
                   title={`${t("chats.leadScore")}: ${leadScore}/100 - ${t("chats.leadScoreHint")}`}
                 />
               )}
+              {isBlocked && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                  <Ban className="h-3 w-3" aria-hidden="true" />
+                  {t("chats.blockedBadge")}
+                </span>
+              )}
             </div>
             {/* El anuncio va junto al teléfono: en la fila del nombre competía con las acciones y lo truncaba.
                 Si no entra al lado del número queda solo el ícono, y si tampoco entra se oculta
@@ -291,6 +311,16 @@ export function ConversationHeader({
                 <Info className="mr-2 h-4 w-4" />
                 {t("chats.contactInfo")}
               </DropdownMenuItem>
+              {showBlockControl && (
+                <DropdownMenuItem
+                  className={isBlocked ? undefined : "text-destructive focus:text-destructive"}
+                  onSelect={handleToggleBlock}
+                  disabled={isBlockPending}
+                >
+                  <Ban className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {blockLabel}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -376,6 +406,19 @@ export function ConversationHeader({
               <History className="w-4 h-4" aria-hidden="true" />
             </Button>
           )}
+          {showBlockControl && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={isBlocked ? "text-destructive" : undefined}
+              onClick={handleToggleBlock}
+              disabled={isBlockPending}
+              title={blockLabel}
+              aria-label={blockLabel}
+            >
+              <Ban className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -430,6 +473,7 @@ export function ConversationHeader({
         onOpenChange={setInvoiceDialogOpen}
         contact={{ id: contactId, name: conversation.contact.name, phone: conversation.contact.phone }}
       />}
+      {hasContactId && blockDialog}
     </div>
   )
 }
