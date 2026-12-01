@@ -22,6 +22,11 @@ class WhatsAppProductMessageSender
 
     public const CATALOG_BODY = 'Mirá nuestro catálogo y armá tu carrito acá mismo.';
 
+    public const PRODUCTS_BODY = 'Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.';
+
+    /** Límite de Meta para el texto del catálogo y de las fichas. */
+    public const BODY_MAX_LENGTH = 1024;
+
     /** Código de Meta para un parámetro inválido; con "catalog" en el detalle, el producto no está en el catálogo. */
     public const META_INVALID_PARAMETER = 131009;
 
@@ -77,16 +82,17 @@ class WhatsAppProductMessageSender
     /**
      * Manda las fichas que Meta tenga habilitadas. Si rechaza un producto
      * puntual, se recuerda, se saca de la lista y se reintenta con el resto.
+     * El mensaje guarda las fichas que salieron para mostrarlas en el chat.
      *
-     * @param  list<string>  $retailerIds
+     * @param  array<int|string, array{name: string, variant: ?string, price: ?string, image_url: ?string}>  $cards  retailer id → ficha
      *
      * @throws CatalogItemsUnavailableException si ninguno de los productos está habilitado
      * @throws CatalogUnavailableException si Meta no encuentra el catálogo
      */
-    public function sendProducts(Conversation $conversation, string $body, array $retailerIds, ?User $sender): Message
+    public function sendProducts(Conversation $conversation, string $body, array $cards, ?User $sender): Message
     {
         $catalogId = $this->catalogId($conversation);
-        $ids = array_slice(array_values(array_unique(array_filter(array_map('strval', $retailerIds), 'filled'))), 0, self::MAX_PRODUCTS);
+        $ids = array_slice(array_values(array_filter(array_map('strval', array_keys($cards)), 'filled')), 0, self::MAX_PRODUCTS);
 
         if ($ids === []) {
             throw new InvalidArgumentException('No hay productos para enviar.');
@@ -101,7 +107,11 @@ class WhatsAppProductMessageSender
             }
 
             try {
-                $message = $this->deliver($conversation, $this->productsMessage($catalogId, $body, $ids), $body, ['kind' => 'products', 'retailer_ids' => $ids], $sender);
+                $message = $this->deliver($conversation, $this->productsMessage($catalogId, $body, $ids), $body, [
+                    'kind' => 'products',
+                    'retailer_ids' => $ids,
+                    'items' => array_map(fn (string $id) => ['retailer_id' => $id, ...$cards[$id]], $ids),
+                ], $sender);
             } catch (WhatsAppMessageRejectedException $e) {
                 $missing = $this->missingRetailerId($e);
                 if ($missing === null || ! in_array($missing, $ids, true) || $retries >= self::MAX_MISSING_RETRIES) {

@@ -16,6 +16,7 @@ use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiToolsetGroup;
 use App\Services\Ai\BotPrompt;
 use App\Services\Ai\CatalogProductSearch;
+use App\Services\Ai\ReadOnlyAiToolset;
 use App\Services\Commerce\CommerceToolsetFactory;
 use App\Services\Observability\Langfuse\LangfuseNames;
 use App\Services\Observability\Langfuse\LangfusePrompts;
@@ -104,14 +105,12 @@ class AiReplyService
         .'Nunca le digas al cliente que una persona lo va a atender o le va a pasar un dato sin usarla.';
 
     /**
-     * Genera el texto de respuesta para la conversación usando el proveedor
-     * configurado por el tenant, o null si no se pudo. Nunca lanza: los drivers
-     * loguean y devuelven null para no romper el flujo.
+     * Genera el borrador de respuesta que revisa una persona, o null si no se
+     * pudo. Nunca lanza: los drivers loguean y devuelven null para no romper el flujo.
      *
-     * Con la agenda de turnos activa y un calendario conectado, el modelo
-     * recibe las herramientas de agenda. Si reservó un turno pero no llegó a
-     * redactar la respuesta, se devuelve un aviso fijo: el cliente no puede
-     * quedarse sin enterarse de un turno que ya existe.
+     * Sólo ofrece herramientas de consulta (p. ej. horarios libres): las que
+     * mandan algo al cliente o cambian datos actuarían antes de que la persona
+     * revise el borrador.
      */
     public function respond(Conversation $conversation, AiConfig $config): ?string
     {
@@ -135,19 +134,18 @@ class AiReplyService
         }
 
         $toolset = $this->toolsetFor($conversation);
+        $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
         // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
-        $reply = $provider->generate(
+        return $provider->generate(
             $messages,
             $systemPrompt,
             $model,
-            $toolset,
+            $toolset?->definitions() ? $toolset : null,
         );
-
-        return $reply ?? $toolset?->fallbackMessage();
     }
 
     /** Herramientas de agenda y de venta disponibles en la conversación, o null si no hay ninguna. */
@@ -198,8 +196,11 @@ class AiReplyService
         }
 
         // Una herramienta actuó (p. ej. reservó un turno) pero el modelo no
-        // redactó la respuesta: el cliente igual tiene que enterarse.
-        return AiReplyDecision::reply($toolset->fallbackMessage());
+        // redactó la respuesta: el cliente igual tiene que enterarse. Si la
+        // respuesta ya salió con una herramienta, sólo queda el aviso de otra.
+        $fallback = $toolset->fallbackMessage();
+
+        return $fallback === null && $decision->delivered ? $decision : AiReplyDecision::reply($fallback);
     }
 
     /**

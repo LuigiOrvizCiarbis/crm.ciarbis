@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\MercadoPagoConfig;
+use App\Models\Message;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
@@ -54,7 +55,15 @@ class CommerceToolsetTest extends TestCase
             [['product_retailer_id' => '3983'], ['product_retailer_id' => '3984']],
             $sent[0]['interactive']['action']['sections'][0]['product_items'],
         );
-        $this->assertSame('Te mandé las opciones.', $toolset->fallbackMessage());
+        // El chat del CRM muestra lo que llegó: la variante sin precio propio toma el del producto.
+        $this->assertSame([
+            ['retailer_id' => '3983', 'name' => 'Conjunto bebé futbol boca', 'variant' => 'Talle: 2', 'price' => '24300.00', 'image_url' => null],
+            ['retailer_id' => '3984', 'name' => 'Conjunto bebé futbol boca', 'variant' => 'Talle: 4', 'price' => '24300.00', 'image_url' => null],
+        ], Message::latest('id')->first()->interactive['items']);
+        // El texto fijo acompaña las fichas: no sale otro mensaje después.
+        $this->assertSame('Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.', $sent[0]['interactive']['body']['text']);
+        $this->assertTrue($toolset->replyDelivered());
+        $this->assertNull($toolset->fallbackMessage());
     }
 
     public function test_show_products_tells_the_model_which_products_were_left_out(): void
@@ -62,21 +71,40 @@ class CommerceToolsetTest extends TestCase
         $soldOut = Product::create(['tenant_id' => $this->tenant->id, 'name' => 'Buzo River', 'price' => 30000, 'is_active' => true, 'source' => 'woocommerce', 'external_id' => '5000', 'external_type' => 'variable']);
         ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $soldOut->id, 'external_id' => '5001', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'outofstock']);
 
-        $result = $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id, $soldOut->id, 999999]]);
+        $toolset = $this->toolset();
 
-        $this->assertSame('Productos enviados: Conjunto bebé futbol boca. No se enviaron (sin stock o no disponibles en WhatsApp): Buzo River.', $result);
+        $result = $toolset->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id, $soldOut->id, 999999]]);
+
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca. No se enviaron (sin stock o no disponibles en WhatsApp): Buzo River. '
+            .'Tu mensaje ya le llegó con las fichas: avisale sólo en una línea lo que no se pudo enviar.', $result);
+        // El modelo sigue para avisar lo que faltó.
+        $this->assertFalse($toolset->replyDelivered());
     }
 
-    public function test_show_catalog_sends_the_whatsapp_catalog(): void
+    public function test_show_catalog_sends_the_models_message_with_the_catalog(): void
     {
         $toolset = $this->toolset();
 
-        $this->assertSame('Catálogo enviado.', $toolset->call(CommerceToolset::SHOW_CATALOG, []));
+        $this->assertSame('Catálogo enviado.', $toolset->call(CommerceToolset::SHOW_CATALOG, ['mensaje' => '¡Acá tenés todo! ¿Buscás algún club?']));
 
         $sent = $this->graphMessages();
         $this->assertCount(1, $sent);
         $this->assertSame('catalog_message', $sent[0]['interactive']['type']);
-        $this->assertSame('Te mandé el catálogo.', $toolset->fallbackMessage());
+        $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', $sent[0]['interactive']['body']['text']);
+        $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', Message::latest('id')->first()->content);
+        $this->assertTrue($toolset->replyDelivered());
+        $this->assertNull($toolset->fallbackMessage());
+    }
+
+    public function test_a_message_over_the_whatsapp_limit_is_not_sent(): void
+    {
+        $toolset = $this->toolset();
+
+        $result = $toolset->call(CommerceToolset::SHOW_CATALOG, ['mensaje' => str_repeat('a', 1025)]);
+
+        $this->assertStringContainsString('supera los 1024 caracteres', $result);
+        $this->assertSame([], $this->graphMessages());
+        $this->assertFalse($toolset->replyDelivered());
     }
 
     public function test_a_product_not_yet_enabled_in_whatsapp_is_left_out_without_blocking_the_catalog(): void
