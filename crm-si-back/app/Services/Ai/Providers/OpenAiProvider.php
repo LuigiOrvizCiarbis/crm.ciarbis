@@ -199,8 +199,9 @@ class OpenAiProvider implements AiProvider
 
             // La herramienta ya le mandó la respuesta al cliente (p. ej. el
             // catálogo con su texto): otra vuelta sólo sumaría un mensaje aparte.
-            if ($toolset->replyDelivered()) {
-                return AiReplyDecision::delivered();
+            $delivered = $toolset->deliveredReply();
+            if ($delivered !== null) {
+                return AiReplyDecision::delivered($delivered);
             }
         }
     }

@@ -211,8 +211,10 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        if ($decision->delivered) {
-            $root->output(['outcome' => 'reply_sent_by_tool']);
+        // Las fichas o el catálogo ya salieron con este texto: el trace muestra
+        // lo que recibió el cliente, igual que con una respuesta de texto.
+        if ($decision->wasDelivered()) {
+            $this->finishTrace($root, 'reply_sent_by_tool', $decision->deliveredReply);
 
             return;
         }

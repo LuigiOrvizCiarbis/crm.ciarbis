@@ -200,7 +200,7 @@ class AiReplyService
         // respuesta ya salió con una herramienta, sólo queda el aviso de otra.
         $fallback = $toolset->fallbackMessage();
 
-        return $fallback === null && $decision->delivered ? $decision : AiReplyDecision::reply($fallback);
+        return $fallback === null && $decision->wasDelivered() ? $decision : AiReplyDecision::reply($fallback);
     }
 
     /**
