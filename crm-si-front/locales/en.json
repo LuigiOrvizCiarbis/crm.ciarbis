@@ -871,10 +871,10 @@
     "title": "Chats",
     "searchInChat": "Search in conversation",
     "platformLink": {
-      "whatsapp": { "label": "WhatsApp Business", "title": "Write from WhatsApp Business" },
-      "instagram": { "label": "Instagram", "title": "Open the Instagram inbox in Meta Business Suite" },
-      "facebook": { "label": "Messenger", "title": "Open the Messenger inbox in Meta Business Suite" },
-      "mail": { "label": "Email", "title": "Write from your email" }
+      "whatsapp": { "menu": "Continue in WhatsApp", "title": "Write from WhatsApp Business" },
+      "instagram": { "menu": "Continue in Instagram", "title": "Open the Instagram inbox in Meta Business Suite" },
+      "facebook": { "menu": "Continue in Messenger", "title": "Open the Messenger inbox in Meta Business Suite" },
+      "mail": { "menu": "Continue by email", "title": "Write from your email" }
     },
     "threadLabel": "Conversation messages",
     "newMessageAnnouncement": "New message: {{text}}",
