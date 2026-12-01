@@ -93,6 +93,7 @@ class AppointmentToolset implements AiToolset
                         ],
                     ],
                 ],
+                readOnly: true,
             ),
             new AiTool(
                 self::BOOK,
@@ -179,6 +180,11 @@ class AppointmentToolset implements AiToolset
                 ? "Tu turno quedó confirmado para el {$date} a las {$time} hs."
                 : "Registramos tu pedido de turno para el {$date} a las {$time} hs. Un asesor lo va a confirmar a la brevedad.",
         };
+    }
+
+    public function replyDelivered(): bool
+    {
+        return false;
     }
 
     /**

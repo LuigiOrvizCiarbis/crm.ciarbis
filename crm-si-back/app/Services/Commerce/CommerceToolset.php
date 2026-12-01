@@ -48,7 +48,13 @@ class CommerceToolset implements AiToolset
     private const CATALOG_UNAVAILABLE = 'No se pudo enviar el catálogo por un problema técnico de WhatsApp. '
         .'No se lo menciones al cliente: preguntale qué busca y mostrale esos productos con mostrar_productos.';
 
+    private const MESSAGE_TOO_LONG = 'No se envió: el mensaje supera los '.WhatsAppProductMessageSender::BODY_MAX_LENGTH
+        .' caracteres que permite WhatsApp. Acortalo y volvé a usar la herramienta.';
+
     private ?string $lastSuccess = null;
+
+    /** El catálogo o las fichas salieron con la respuesta del modelo: no va otro texto. */
+    private bool $replyDelivered = false;
 
     public function __construct(
         private readonly Conversation $conversation,
@@ -66,7 +72,10 @@ class CommerceToolset implements AiToolset
                 self::SHOW_CATALOG,
                 'Envía al cliente el catálogo completo de WhatsApp para que lo recorra y arme el carrito. '
                     .'Usala cuando pide ver el catálogo o todos los productos, o no sabe qué busca.',
-                ['type' => 'object', 'properties' => new \stdClass],
+                [
+                    'type' => 'object',
+                    'properties' => ['mensaje' => $this->messageParameter('el catálogo', WhatsAppProductMessageSender::CATALOG_BODY)],
+                ],
             ),
             new AiTool(
                 self::SHOW_PRODUCTS,
@@ -87,6 +96,7 @@ class CommerceToolset implements AiToolset
                             'items' => ['type' => 'integer'],
                             'description' => 'ID de variantes (talles) puntuales. Si se omiten, se envían todos los talles con stock.',
                         ],
+                        'mensaje' => $this->messageParameter('las fichas', WhatsAppProductMessageSender::PRODUCTS_BODY),
                     ],
                     'required' => ['product_ids'],
                 ],
@@ -125,7 +135,7 @@ class CommerceToolset implements AiToolset
     public function call(string $name, array $input): string
     {
         return match ($name) {
-            self::SHOW_CATALOG => $this->showCatalog(),
+            self::SHOW_CATALOG => $this->showCatalog($input),
             self::SHOW_PRODUCTS => $this->showProducts($input),
             self::SEND_CHECKOUT => $this->sendCheckout($input),
             self::RESEND_PAYMENT_LINK => $this->resendPaymentLink(),
@@ -138,9 +148,10 @@ class CommerceToolset implements AiToolset
         $section = "## Ventas por WhatsApp\n"
             .'Si pide ver el catálogo o no sabe qué busca, mandalo con mostrar_catalogo. '
             .'Para productos puntuales usá mostrar_productos; el cliente arma el carrito en WhatsApp y lo envía. '
+            .'mostrar_catalogo y mostrar_productos mandan tu respuesta en el mismo mensaje que el catálogo o las fichas: '
+            .'escribila en "mensaje"; después no sale otro texto. '
             // Las fichas ya muestran nombre y precio: repetirlos alarga el mensaje sin sumar nada.
-            .'Si mandaste fichas con mostrar_productos, no repitas esos productos ni sus precios en el texto: '
-            .'cerrá con una o dos líneas (qué le mandaste y una pregunta para seguir). '
+            .'Que sea corta (qué le mandás y una pregunta para seguir) y sin repetir productos ni precios, que ya figuran en las fichas. '
             .'Si ya eligió productos y talles en la charla, usá enviar_formulario_compra. '
             .'La compra se cierra en este chat con ese formulario: aunque otras instrucciones digan que derives las compras a una persona, '
             .'no lo hagas por querer comprar; derivá sólo si el cliente lo pide o hay un problema que el formulario no resuelve. '
@@ -160,13 +171,42 @@ class CommerceToolset implements AiToolset
 
     public function fallbackMessage(): ?string
     {
-        return $this->lastSuccess !== null ? self::FALLBACKS[$this->lastSuccess] : null;
+        return $this->lastSuccess !== null && ! $this->replyDelivered ? self::FALLBACKS[$this->lastSuccess] : null;
     }
 
-    private function showCatalog(): string
+    public function replyDelivered(): bool
     {
+        return $this->replyDelivered;
+    }
+
+    /** @return array<string, mixed> */
+    private function messageParameter(string $what, string $default): array
+    {
+        return [
+            'type' => 'string',
+            'maxLength' => WhatsAppProductMessageSender::BODY_MAX_LENGTH,
+            'description' => "Tu respuesta al cliente: va en el mismo mensaje que {$what} y no se manda otro texto después. "
+                ."Si la omitís se usa \"{$default}\".",
+        ];
+    }
+
+    /** Texto del modelo para el catálogo o las fichas, o el fijo si no escribió uno. */
+    private function body(array $input, string $default): string
+    {
+        $text = trim((string) ($input['mensaje'] ?? ''));
+
+        return $text !== '' ? $text : $default;
+    }
+
+    private function showCatalog(array $input): string
+    {
+        $body = $this->body($input, WhatsAppProductMessageSender::CATALOG_BODY);
+        if (mb_strlen($body) > WhatsAppProductMessageSender::BODY_MAX_LENGTH) {
+            return self::MESSAGE_TOO_LONG;
+        }
+
         try {
-            $this->products->sendCatalog($this->conversation, WhatsAppProductMessageSender::CATALOG_BODY, null);
+            $this->products->sendCatalog($this->conversation, $body, null);
         } catch (Throwable $e) {
             $this->logFailure(self::SHOW_CATALOG, $e);
 
@@ -174,12 +214,18 @@ class CommerceToolset implements AiToolset
         }
 
         $this->lastSuccess = self::SHOW_CATALOG;
+        $this->replyDelivered = true;
 
         return 'Catálogo enviado.';
     }
 
     private function showProducts(array $input): string
     {
+        $body = $this->body($input, WhatsAppProductMessageSender::PRODUCTS_BODY);
+        if (mb_strlen($body) > WhatsAppProductMessageSender::BODY_MAX_LENGTH) {
+            return self::MESSAGE_TOO_LONG;
+        }
+
         try {
             $productIds = array_slice(array_values(array_unique(array_map('intval', (array) ($input['product_ids'] ?? [])))), 0, WhatsAppProductMessageSender::MAX_PRODUCTS);
             $variantIds = array_map('intval', (array) ($input['variant_ids'] ?? []));
@@ -193,8 +239,8 @@ class CommerceToolset implements AiToolset
                 ->get()
                 ->keyBy('id');
 
-            // retailer id → nombre: para decirle al modelo qué fichas llegaron de verdad.
-            $names = [];
+            // retailer id → ficha: para decirle al modelo qué fichas llegaron de verdad y mostrarlas en el chat.
+            $cards = [];
             $requested = [];
             foreach ($productIds as $productId) {
                 $product = $products->get($productId);
@@ -204,7 +250,7 @@ class CommerceToolset implements AiToolset
                 $requested[] = $product->name;
 
                 if ($product->variants->isEmpty()) {
-                    $names[(string) $this->retailerIds->forProduct($product, null, $this->config)] = $product->name;
+                    $cards[(string) $this->retailerIds->forProduct($product, null, $this->config)] = $this->card($product, null);
 
                     continue;
                 }
@@ -215,21 +261,16 @@ class CommerceToolset implements AiToolset
                 }
 
                 foreach ($chosen as $variant) {
-                    $names[(string) $this->retailerIds->forProduct($product, $variant, $this->config)] = $product->name;
+                    $cards[(string) $this->retailerIds->forProduct($product, $variant, $this->config)] = $this->card($product, $variant);
                 }
             }
 
-            unset($names['']);
-            if ($names === []) {
+            unset($cards['']);
+            if ($cards === []) {
                 return 'No se pudo enviar: no encontré esos productos con stock en el catálogo.';
             }
 
-            $message = $this->products->sendProducts(
-                $this->conversation,
-                'Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.',
-                array_map('strval', array_keys($names)),
-                null,
-            );
+            $message = $this->products->sendProducts($this->conversation, $body, $cards, null);
         } catch (CatalogUnavailableException|CatalogItemsUnavailableException) {
             return self::CARDS_UNAVAILABLE;
         } catch (Throwable $e) {
@@ -240,30 +281,47 @@ class CommerceToolset implements AiToolset
 
         $this->lastSuccess = self::SHOW_PRODUCTS;
 
-        return $this->sentProductsSummary($requested, $names, (array) ($message->interactive['retailer_ids'] ?? []), $products->count() < count($productIds));
+        return $this->sentProductsSummary($requested, $cards, (array) ($message->interactive['retailer_ids'] ?? []), $products->count() < count($productIds));
+    }
+
+    /** @return array{name: string, variant: ?string, price: ?string, image_url: ?string} */
+    private function card(Product $product, ?ProductVariant $variant): array
+    {
+        $attributes = (array) ($variant?->attribute_values ?? []);
+        $label = implode(' · ', array_map(fn ($name, $value) => "{$name}: {$value}", array_keys($attributes), $attributes));
+
+        return [
+            'name' => $product->name,
+            'variant' => $label !== '' ? $label : null,
+            'price' => $variant?->price ?? $product->price,
+            'image_url' => $variant?->image_url ?? ($product->custom_data['image_url'] ?? null),
+        ];
     }
 
     /**
      * Qué fichas llegaron al cliente. El envío descarta productos sin stock o
      * no habilitados en WhatsApp: sin esto el modelo afirmaba haber mandado
-     * fichas que nunca llegaron.
+     * fichas que nunca llegaron. Si faltó alguno, el modelo sigue para avisarlo.
      *
      * @param  list<string>  $requested  nombres de los productos pedidos que existen en el catálogo
-     * @param  array<int|string, string>  $names  retailer id → nombre de lo que se intentó enviar
+     * @param  array<int|string, array{name: string}>  $cards  retailer id → ficha de lo que se intentó enviar
      * @param  list<string>  $sentIds  retailer ids que salieron
      */
-    private function sentProductsSummary(array $requested, array $names, array $sentIds, bool $someNotFound): string
+    private function sentProductsSummary(array $requested, array $cards, array $sentIds, bool $someNotFound): string
     {
-        $sent = array_values(array_unique(array_map(fn ($id) => $names[(string) $id] ?? null, $sentIds)));
+        $sent = array_values(array_unique(array_map(fn ($id) => $cards[(string) $id]['name'] ?? null, $sentIds)));
         $sent = array_values(array_filter($sent, 'filled'));
         $skipped = array_values(array_diff(array_unique($requested), $sent));
 
         $summary = 'Productos enviados: '.implode(', ', $sent).'.';
-        if ($skipped !== [] || $someNotFound) {
-            $summary .= ' No se enviaron (sin stock o no disponibles en WhatsApp)'.($skipped !== [] ? ': '.implode(', ', $skipped) : '').'.';
+        if ($skipped === [] && ! $someNotFound) {
+            $this->replyDelivered = true;
+
+            return $summary;
         }
 
-        return $summary;
+        return $summary.' No se enviaron (sin stock o no disponibles en WhatsApp)'.($skipped !== [] ? ': '.implode(', ', $skipped) : '').'. '
+            .'Tu mensaje ya le llegó con las fichas: avisale sólo en una línea lo que no se pudo enviar.';
     }
 
     private function sendCheckout(array $input): string

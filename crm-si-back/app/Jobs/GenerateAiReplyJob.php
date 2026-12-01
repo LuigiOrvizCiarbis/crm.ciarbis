@@ -211,6 +211,12 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        if ($decision->delivered) {
+            $root->output(['outcome' => 'reply_sent_by_tool']);
+
+            return;
+        }
+
         $reply = $decision->reply;
 
         if ($reply === null) {

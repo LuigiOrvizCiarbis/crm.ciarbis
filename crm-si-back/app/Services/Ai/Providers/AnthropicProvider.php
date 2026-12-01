@@ -242,6 +242,12 @@ class AnthropicProvider implements AiProvider
                 ];
             }
 
+            // La herramienta ya le mandó la respuesta al cliente (p. ej. el
+            // catálogo con su texto): otra vuelta sólo sumaría un mensaje aparte.
+            if ($toolset->replyDelivered()) {
+                return AiReplyDecision::delivered();
+            }
+
             $messages[] = ['role' => 'assistant', 'content' => $assistantBlocks];
             $messages[] = ['role' => 'user', 'content' => $results];
         }

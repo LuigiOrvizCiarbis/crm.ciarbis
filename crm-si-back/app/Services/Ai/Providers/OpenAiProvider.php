@@ -195,6 +195,12 @@ class OpenAiProvider implements AiProvider
                     'content' => $this->callTool($toolset, $call->function->name, is_array($input) ? $input : []),
                 ];
             }
+
+            // La herramienta ya le mandó la respuesta al cliente (p. ej. el
+            // catálogo con su texto): otra vuelta sólo sumaría un mensaje aparte.
+            if ($toolset->replyDelivered()) {
+                return AiReplyDecision::delivered();
+            }
         }
     }
 
