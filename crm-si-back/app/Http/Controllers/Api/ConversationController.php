@@ -51,7 +51,7 @@ class ConversationController extends Controller
 
         $q = Conversation::query()
             ->with([
-                'contact:id,name,phone,email,avatar_path',
+                'contact:id,name,phone,email,avatar_path,blocked_at',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
                 'channel:id,name,type,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
@@ -251,7 +251,7 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path',
+            'contact:id,name,phone,email,avatar_path,blocked_at',
             'channel:id,name,type,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',
@@ -834,6 +834,8 @@ class ConversationController extends Controller
             // tiene sentido acá (8 personas, no miles) y Meta ni siquiera
             // reporta métricas de plantilla para mensajes de grupo.
             ->where('kind', 'direct')
+            // Un contacto bloqueado cuenta como fallido en la respuesta.
+            ->whereDoesntHave('contact', fn ($query) => $query->whereNotNull('blocked_at'))
             ->with('channel.whatsappConfig')
             ->get();
 

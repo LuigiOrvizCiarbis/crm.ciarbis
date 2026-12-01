@@ -86,6 +86,8 @@ export interface Contact {
   opportunities?: ContactOpportunity[]
   assigned_user?: ContactAssignedUser | null
   ad_referrals?: AdReferral[]
+  /** ISO; null/ausente si no está bloqueado. */
+  blocked_at?: string | null
 }
 
 export interface GetContactsParams {
@@ -313,4 +315,35 @@ export async function bulkUpdateContactTags(req: BulkTagsRequest): Promise<BulkT
   }
 
   return payload as BulkTagsResponse;
+}
+
+export interface ContactBlockResult {
+  contact: Contact
+  /** Avisos listos para mostrar (p. ej. WhatsApp no pudo bloquear). */
+  warnings: string[]
+}
+
+async function setContactBlocked(contactId: number, blocked: boolean): Promise<ContactBlockResult> {
+  const response = await fetch(`/api/contacts/${contactId}/block`, {
+    method: blocked ? "POST" : "DELETE",
+    headers: { Accept: "application/json", ...workspaceHeaders() },
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throwApiError(response.status, payload, blocked ? "No se pudo bloquear el contacto" : "No se pudo desbloquear el contacto");
+  }
+
+  return {
+    contact: payload.data as Contact,
+    warnings: Array.isArray(payload.warnings) ? (payload.warnings as string[]) : [],
+  };
+}
+
+export function blockContact(contactId: number): Promise<ContactBlockResult> {
+  return setContactBlocked(contactId, true);
+}
+
+export function unblockContact(contactId: number): Promise<ContactBlockResult> {
+  return setContactBlocked(contactId, false);
 }

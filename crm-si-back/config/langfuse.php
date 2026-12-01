@@ -38,4 +38,8 @@ return [
     // Tope de caracteres por string exportado (system prompts, documentos).
     'max_string_chars' => (int) env('LANGFUSE_MAX_STRING_CHARS', 50000),
 
+    // Etiqueta de las reglas del bot que se usan (Prompts de Langfuse). Mover
+    // la etiqueta a otra versión la publica en ≤1 minuto, sin deploy.
+    'prompt_label' => env('LANGFUSE_PROMPT_LABEL', 'production'),
+
 ];

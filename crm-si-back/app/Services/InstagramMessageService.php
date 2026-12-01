@@ -8,6 +8,7 @@ use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Exceptions\MetaApiException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\Channel;
@@ -93,6 +94,12 @@ class InstagramMessageService
             $tenantId = $channel->tenant_id;
 
             $contact = $this->findOrCreateContact($channel, (string) $igsid);
+            // Lo que escribe el contacto se descarta; los echoes (enviados por el
+            // negocio desde la app de Instagram) se guardan, como en WhatsApp.
+            if (! $isEcho && $contact->isBlocked()) {
+                return null;
+            }
+
             $conversation = $this->findOrCreateConversation($contact, $channel);
 
             $extracted = $this->extractContent($message, $channel, $tenantId);
@@ -525,6 +532,10 @@ class InstagramMessageService
 
         if (! $channel->isActive()) {
             throw new \InvalidArgumentException('El canal de Instagram está desconectado.');
+        }
+
+        if ($conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
         }
 
         $config = $channel->instagramConfig;

@@ -8,6 +8,7 @@ use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Exceptions\MetaApiException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\Channel;
@@ -111,6 +112,12 @@ class MessengerMessageService
             $tenantId = $channel->tenant_id;
 
             $contact = $this->findOrCreateContact($channel, (string) $psid);
+            // Lo que escribe el contacto se descarta; los echoes (enviados por la
+            // página desde Messenger) se guardan, como en WhatsApp.
+            if (! $isEcho && $contact->isBlocked()) {
+                return null;
+            }
+
             $conversation = $this->findOrCreateConversation($contact, $channel);
 
             $extracted = $this->extractContent($message, $tenantId);
@@ -628,6 +635,10 @@ class MessengerMessageService
 
         if (! $channel->isActive()) {
             throw new \InvalidArgumentException('El canal de Messenger está desconectado.');
+        }
+
+        if ($conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
         }
 
         $config = $channel->facebookConfig;

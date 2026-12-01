@@ -99,6 +99,19 @@ class PlaceWhatsAppCheckoutOrderTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    /** Bloqueado entre el pedido y el link: el job termina sin lanzar, así no se reintenta. */
+    public function test_payment_link_is_not_sent_nor_retried_for_a_blocked_contact(): void
+    {
+        $this->openWindow();
+        $checkout = $this->awaitingPaymentCheckout();
+        $this->conversation->contact->forceFill(['blocked_at' => now()])->save();
+
+        app()->call([new SendWhatsAppCheckoutPaymentLinkJob($checkout->id), 'handle']);
+
+        $this->assertNull($checkout->fresh()->payment_link_message_id);
+        $this->assertCount(0, $this->sentTo('POST', '#graph\.facebook\.com/.+/messages$#'));
+    }
+
     private function placing(): WhatsAppCheckout
     {
         $this->waConfig->update(['display_phone_number' => '+54 9 11 0000-0000']);

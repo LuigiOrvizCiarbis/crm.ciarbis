@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Log;
  * @property bool $enabled
  * @property ?string $model
  * @property ?string $system_prompt
+ * @property ?int $langfuse_prompt_version Versión del system_prompt en Langfuse; null hasta que se publica.
  * @property ?string $website_url
  * @property ?string $website_context
  */
@@ -46,6 +47,7 @@ class AiConfig extends Model
             'provider' => AiProvider::class,
             'enabled' => 'boolean',
             'human_handoff_enabled' => 'boolean',
+            'langfuse_prompt_version' => 'integer',
         ];
     }
 

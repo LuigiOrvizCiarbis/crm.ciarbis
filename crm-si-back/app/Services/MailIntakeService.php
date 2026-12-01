@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Enums\SenderType;
+use App\Exceptions\ContactBlockedException;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -111,6 +112,10 @@ class MailIntakeService
 
             $channel = $intake->channel()->firstOrFail();
             $contact = $this->findOrCreateContact($channel, $intake->from_email, $intake->from_name);
+            if ($contact->isBlocked()) {
+                throw new ContactBlockedException;
+            }
+
             $conversation = Conversation::firstOrCreate(
                 ['tenant_id' => $channel->tenant_id, 'contact_id' => $contact->id, 'channel_id' => $channel->id],
                 ['status' => 'open', 'last_message_at' => now(), 'branch_id' => $contact->branch_id ?? $channel->branch_id, 'ai_autoreply_enabled' => false],

@@ -8,6 +8,7 @@ use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\Channel;
 use App\Models\Contact;
@@ -334,6 +335,11 @@ class MailMessageService
             return false;
         }
 
+        $sender = strtolower($fromEmail);
+        if (Contact::blockedExists($channel->tenant_id, fn ($query) => $query->whereRaw('lower(email) = ?', [$sender])->orWhere('external_id', $sender))) {
+            return false;
+        }
+
         $subject = trim((string) $mail->subject());
         $bodyText = $this->extractBodyText($mail);
         $sanitizedHtml = $this->htmlSanitizer->sanitize($mail->html());
@@ -652,6 +658,10 @@ class MailMessageService
 
         if (! $channel->isActive()) {
             throw new \InvalidArgumentException('El canal de email está desconectado.');
+        }
+
+        if ($conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
         }
 
         $config = $channel->mailConfig;

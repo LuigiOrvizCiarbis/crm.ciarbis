@@ -8,6 +8,7 @@ use App\Enums\SenderType;
 use App\Enums\TemplateStatus;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Scopes\TenantScope;
@@ -506,6 +507,10 @@ class WhatsAppTemplateService
         array $components,
         ?User $sender,
     ): Message {
+        if (! $conversation->isGroup() && $conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
+        }
+
         $components = $this->resolvePersonalizationTokens($components, $conversation);
         $components = $this->flattenTextParameters($components);
         $components = $this->withDefaultHeaderMedia($components, $template);
