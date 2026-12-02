@@ -264,6 +264,20 @@ class AiCatalogSearchTest extends TestCase
         $this->assertSame('precio del Fawna Cachorro', $withCaption['query']);
     }
 
+    /** Un video o un contacto sin texto tampoco reutilizan la consulta anterior. */
+    public function test_video_and_contact_notices_are_not_part_of_the_product_query(): void
+    {
+        $tenant = Tenant::create(['name' => 'Petplus']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Fawna Cachorro', 'price' => 100]);
+        $search = app(CatalogProductSearch::class);
+
+        foreach ([AiReplyService::VIDEO_NOTICE, sprintf(AiReplyService::CONTACT_NOTICE, 'Juan Pérez (+54 9 11 5555-1234)')] as $notice) {
+            $result = $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12);
+
+            $this->assertSame([0, ''], [$result['matches'], $result['query']]);
+        }
+    }
+
     public function test_products_from_earlier_messages_stay_in_context_when_the_latest_names_none(): void
     {
         $tenant = Tenant::create(['name' => 'Taquito']);

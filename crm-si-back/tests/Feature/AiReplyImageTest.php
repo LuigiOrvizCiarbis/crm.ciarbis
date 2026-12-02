@@ -371,6 +371,33 @@ class AiReplyImageTest extends TestCase
         $this->assertSame(['role' => 'assistant', 'content' => '[Se envió un archivo al cliente: precios.pdf]'], $history[1]);
     }
 
+    public function test_inbound_video_becomes_a_notice_with_its_caption(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Video, MessageDirection::INBOUND, 'así me queda el buzo', '/storage/messages/video.mp4', 'video/mp4');
+
+        $this->assertSame(
+            [['role' => 'user', 'content' => AiReplyService::VIDEO_NOTICE."\nasí me queda el buzo"]],
+            $this->buildHistory($conversation),
+        );
+    }
+
+    /** Cada tarjeta compartida llega con nombre y teléfono, p. ej. alguien que el cliente recomienda. */
+    public function test_shared_contacts_reach_the_model_with_name_and_phone(): void
+    {
+        $conversation = $this->makeConversation();
+        $message = $this->addMessage($conversation, MessageType::Contacts, MessageDirection::INBOUND, '2 contactos compartidos');
+        $message->forceFill(['contacts' => [
+            ['name' => ['formatted_name' => 'Juan Pérez'], 'phones' => [['phone' => '+54 9 11 5555-1234']]],
+            ['name' => ['formatted_name' => 'Ana [trabajo]']],
+        ]])->save();
+
+        $this->assertSame(
+            [['role' => 'user', 'content' => sprintf(AiReplyService::CONTACT_NOTICE, 'Juan Pérez (+54 9 11 5555-1234); Ana trabajo')]],
+            $this->buildHistory($conversation),
+        );
+    }
+
     private function addDocument(Conversation $conversation, MessageDirection $direction, string $filename, string $caption): Message
     {
         $message = $this->addMessage($conversation, MessageType::Document, $direction, $caption, '/storage/messages/doc.bin', 'application/pdf');

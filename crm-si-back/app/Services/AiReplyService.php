@@ -109,6 +109,12 @@ class AiReplyService
      */
     public const FILE_NOTICE = '[El cliente envió un archivo: %s. No podés abrirlo ni ver su contenido.]';
 
+    /** Un video: el modelo no lo ve, solo sabe que llegó (y su texto, si trae). */
+    public const VIDEO_NOTICE = '[El cliente envió un video. No podés verlo.]';
+
+    /** Contacto compartido: nombre y teléfono de cada tarjeta, p. ej. alguien que el cliente recomienda. */
+    public const CONTACT_NOTICE = '[El cliente compartió un contacto: %s]';
+
     /**
      * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
      * llegaba literal al modelo ("Sos el asistente de atención de {{tenant_name}}").
@@ -277,7 +283,7 @@ class AiReplyService
 
         $recent = $conversation->messages()
             ->withoutTrashed()
-            ->whereIn('message_type', [MessageType::Text, MessageType::Image, MessageType::Audio, MessageType::Document])
+            ->whereIn('message_type', MessageType::readByAi())
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit($maxHistory)
@@ -395,9 +401,17 @@ class AiReplyService
         }
 
         if ($message->message_type === MessageType::Document) {
-            $notice = $this->fileNotice($message);
+            return ['role' => $role, 'content' => $this->withCaption($this->fileNotice($message), $caption)];
+        }
 
-            return ['role' => $role, 'content' => $caption === '' ? $notice : $notice."\n".$caption];
+        if ($message->message_type === MessageType::Video) {
+            $notice = $message->direction === MessageDirection::INBOUND ? self::VIDEO_NOTICE : '[Se envió un video al cliente]';
+
+            return ['role' => $role, 'content' => $this->withCaption($notice, $caption)];
+        }
+
+        if ($message->message_type === MessageType::Contacts) {
+            return ['role' => $role, 'content' => $this->contactNotice($message)];
         }
 
         if ($message->message_type !== MessageType::Image) {
@@ -413,7 +427,7 @@ class AiReplyService
             $placeholder = $message->direction === MessageDirection::INBOUND
                 ? '[El cliente envió una imagen]'
                 : '[Se envió una imagen al cliente]';
-            $content = $caption === '' ? $placeholder : $placeholder."\n".$caption;
+            $content = $this->withCaption($placeholder, $caption);
 
             return ['role' => $role, 'content' => $content];
         }
@@ -445,6 +459,30 @@ class AiReplyService
         return $message->direction === MessageDirection::INBOUND
             ? sprintf(self::FILE_NOTICE, $name)
             : "[Se envió un archivo al cliente: {$name}]";
+    }
+
+    /**
+     * Cada tarjeta como "Nombre (teléfono)". Los corchetes se sacan para no
+     * cortar el aviso, que la búsqueda del catálogo reconoce por ellos.
+     */
+    private function contactNotice(Message $message): string
+    {
+        $cards = array_map(function (mixed $card): string {
+            $name = trim((string) ($card['name']['formatted_name'] ?? '')) ?: 'sin nombre';
+            $phone = trim((string) ($card['phones'][0]['phone'] ?? ''));
+
+            return str_replace(['[', ']'], '', $phone === '' ? $name : "{$name} ({$phone})");
+        }, array_values((array) $message->contacts));
+        $description = $cards === [] ? 'sin datos' : implode('; ', $cards);
+
+        return $message->direction === MessageDirection::INBOUND
+            ? sprintf(self::CONTACT_NOTICE, $description)
+            : "[Se compartió un contacto con el cliente: {$description}]";
+    }
+
+    private function withCaption(string $notice, string $caption): string
+    {
+        return $caption === '' ? $notice : $notice."\n".$caption;
     }
 
     /**
