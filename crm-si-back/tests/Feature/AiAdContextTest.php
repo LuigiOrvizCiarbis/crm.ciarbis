@@ -13,6 +13,7 @@ use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\Product;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\AiReplyService;
@@ -92,6 +93,20 @@ class AiAdContextTest extends TestCase
         app(AiReplyService::class)->decide($this->conversation, $this->config);
 
         $this->assertStringNotContainsString(AiReplyService::AD_CONTEXT_HEADER, $this->sentSystemPrompt());
+    }
+
+    /** Con el "Quiero más información" del anuncio, el modelo ya tiene en el prompt los productos del anuncio para mandar. */
+    public function test_the_ad_brings_its_products_into_the_prompt(): void
+    {
+        Product::create(['tenant_id' => $this->conversation->tenant_id, 'name' => 'Galpón Av. Champagnat 3309', 'price' => 1500000, 'is_active' => true]);
+        Product::create(['tenant_id' => $this->conversation->tenant_id, 'name' => 'Departamento 2 ambientes Centro', 'price' => 400000, 'is_active' => true]);
+        $this->ad('Abdala Negocios Inmobiliarios', '¡Oportunidad de ALQUILER DE GALPÓN sobre Av. Champagnat!', now());
+
+        app(AiReplyService::class)->decide($this->conversation, $this->config);
+
+        $system = $this->sentSystemPrompt();
+        $this->assertStringContainsString('Galpón Av. Champagnat 3309', $system);
+        $this->assertStringNotContainsString('Departamento 2 ambientes Centro', $system);
     }
 
     private function ad(?string $headline, ?string $body, \DateTimeInterface $referredAt, ?string $link = null): void

@@ -18,12 +18,16 @@ class CatalogProductSearch
     public function __construct(private readonly PostgresCatalogCandidates $postgresCandidates) {}
 
     // Incluye saludos y muletillas que nunca nombran un producto ("buenas",
-    // "gracias", "dale"). "che" no: el match de términos cortos por palabra
-    // ya evita "estuche", y "Remera Che Guevara" tiene que poder encontrarse.
+    // "gracias", "dale") y las del texto automático de los anuncios ("Quiero
+    // más información", "Can I get more info on this?"). "che" no: el match
+    // de términos cortos por palabra ya evita "estuche", y "Remera Che
+    // Guevara" tiene que poder encontrarse. "sobre" tampoco (puede ser un
+    // producto): terms() solo saca "sobre esto".
     private const STOP_WORDS = [
-        'a', 'al', 'algo', 'buenas', 'con', 'cuanto', 'cuesta', 'dale', 'de', 'del', 'el', 'en', 'es',
-        'gracias', 'hay', 'hola', 'la', 'las', 'lo', 'los', 'me', 'ok', 'para', 'por', 'precio',
-        'producto', 'productos', 'que', 'quiero', 'saludo', 'saludos', 'se', 'su', 'sus', 'tenes',
+        'a', 'al', 'algo', 'buenas', 'can', 'con', 'conseguir', 'cuanto', 'cuesta', 'dale', 'de', 'del', 'el',
+        'en', 'es', 'esta', 'este', 'esto', 'get', 'gracias', 'gustaria', 'hay', 'hello', 'hola', 'info',
+        'informacion', 'la', 'las', 'lo', 'los', 'mas', 'me', 'more', 'ok', 'on', 'para', 'por', 'precio',
+        'producto', 'productos', 'que', 'quiero', 'saludo', 'saludos', 'se', 'su', 'sus', 'tenes', 'this',
         'tienen', 'un', 'una', 'y',
     ];
 
@@ -46,10 +50,14 @@ class CatalogProductSearch
      * internas ni avisos de imagen, audio o archivo); terms, los términos que
      * se buscaron, incluidos los del mensaje anterior en un seguimiento.
      *
+     * Si el cliente no nombró nada buscable (p. ej. el "Quiero más
+     * información" de un anuncio), se busca por $adText, el anuncio por el que
+     * entró: from_ad lo indica en el resultado.
+     *
      * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
-     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool, query: string, terms: list<string>}
+     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool, query: string, terms: list<string>, from_ad: bool}
      */
-    public function search(int $tenantId, array $messages, int $limit): array
+    public function search(int $tenantId, array $messages, int $limit, string $adText = ''): array
     {
         $customerTexts = $this->customerTexts($messages);
         $latest = $customerTexts[0] ?? '';
@@ -69,6 +77,11 @@ class CatalogProductSearch
         $previousTerms = $isFollowUp ? $this->terms($customerTexts[1] ?? '') : [];
         $terms = array_values(array_unique([...$latestTerms, ...$previousTerms]));
 
+        $fromAd = $terms === [] && trim($adText) !== '';
+        if ($fromAd) {
+            $terms = $this->terms($adText);
+        }
+
         if ($terms === []) {
             return [
                 'products' => [],
@@ -79,6 +92,7 @@ class CatalogProductSearch
                 'broad' => true,
                 'query' => $latest,
                 'terms' => [],
+                'from_ad' => false,
             ];
         }
 
@@ -135,6 +149,7 @@ class CatalogProductSearch
             'broad' => false,
             'query' => $latest,
             'terms' => $terms,
+            'from_ad' => $fromAd,
         ];
     }
 
@@ -217,7 +232,7 @@ class CatalogProductSearch
     /** @return list<string> */
     private function terms(string $text): array
     {
-        $normalized = $this->normalize($text);
+        $normalized = preg_replace('/\bsobre (esto|esta|este|eso)\b/u', ' ', $this->normalize($text));
         preg_match_all('/\b[a-z0-9]+[-_][a-z0-9_-]+\b/', $normalized, $codes);
         preg_match_all('/[\p{L}\p{N}]+/u', $normalized, $matches);
         $terms = $codes[0];
