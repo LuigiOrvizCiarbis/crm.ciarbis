@@ -14,6 +14,9 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @property ?string $transcript Texto de un audio entrante para la IA; vacío si no se pudo transcribir.
+ */
 class Message extends Model
 {
     use SoftDeletes;
@@ -106,6 +109,17 @@ class Message extends Model
         }
 
         return rtrim(config('app.url'), '/').$this->media_url;
+    }
+
+    /**
+     * Path dentro del disco 'public' de la media guardada por el CRM
+     * (media_url "/storage/messages/..."), o null si está en otro host.
+     */
+    public function publicDiskPath(): ?string
+    {
+        $url = (string) $this->media_url;
+
+        return str_starts_with($url, '/storage/') ? substr($url, strlen('/storage/')) : null;
     }
 
     /**

@@ -57,6 +57,13 @@ return [
         // para acotar costo y tokens). Cota de tamaño por imagen en bytes.
         'max_images' => env('AI_MAX_IMAGES', 3),
         'max_image_bytes' => env('AI_MAX_IMAGE_BYTES', 5242880),
+        // Audios del cliente: se transcriben antes de responder, con el mismo
+        // proveedor que el dictado del asistente. Tope de audios por respuesta
+        // y de tiempo total, para dejar margen a la respuesta dentro del job.
+        'audio_transcription' => [
+            'max_per_reply' => env('AI_AUDIO_TRANSCRIPTION_MAX_PER_REPLY', 3),
+            'budget_seconds' => env('AI_AUDIO_TRANSCRIPTION_BUDGET_SECONDS', 20),
+        ],
         // Timeout (segundos) del request de generación al proveedor. Los mensajes
         // con imágenes (visión) tardan bastante más que texto puro: con 10s el
         // request cortaba antes de que el modelo respondiera y el autoreply

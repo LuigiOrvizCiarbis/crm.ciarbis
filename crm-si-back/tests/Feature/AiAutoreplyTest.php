@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AiProvider;
 use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
+use App\Enums\MessageType;
 use App\Enums\TemplateCategory;
 use App\Enums\TemplateStatus;
 use App\Enums\UserRole;
@@ -13,6 +14,7 @@ use App\Models\AiConfig;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WhatsAppConfig;
@@ -132,6 +134,37 @@ class AiAutoreplyTest extends TestCase
         Queue::assertPushed(GenerateAiReplyJob::class, function (GenerateAiReplyJob $job) use ($conversation) {
             return $job->conversationId === $conversation->id;
         });
+    }
+
+    /**
+     * Un audio solo también tiene que llegar al bot: antes no despachaba el
+     * job y el cliente quedaba sin respuesta. Las notas de voz llegan como
+     * "audio/ogg; codecs=opus": se guardan como .ogg, no como .bin.
+     */
+    public function test_inbound_audio_dispatches_ai_reply_job(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_AUDIO_1' => Http::response([
+                'url' => 'https://lookaside.fbsbx.com/audio.ogg',
+                'mime_type' => 'audio/ogg; codecs=opus',
+            ], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundAudioPayload());
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        $audio = Message::withoutGlobalScopes()->where('message_type', MessageType::Audio)->sole();
+
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('audio/ogg', $audio->media_mime_type);
+        $this->assertStringEndsWith('.ogg', $audio->media_url);
+        Storage::disk('public')->assertExists($audio->publicDiskPath());
     }
 
     public function test_inbound_text_does_not_dispatch_when_channel_default_off(): void
@@ -729,6 +762,23 @@ class AiAutoreplyTest extends TestCase
                         ],
                     ],
                 ],
+            ],
+        ];
+    }
+
+    private function inboundAudioPayload(): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.AUDIO_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => 'audio',
+                    'audio' => ['id' => 'MEDIA_AUDIO_1', 'mime_type' => 'audio/ogg; codecs=opus', 'voice' => true],
+                ]],
             ],
         ];
     }
