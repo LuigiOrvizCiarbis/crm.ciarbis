@@ -4,7 +4,6 @@ import { Channel } from "@/data/types"
 
 interface ChannelHeaderProps {
   channel: Channel
-  conversationCount?: number
   onBack: () => void
 }
 

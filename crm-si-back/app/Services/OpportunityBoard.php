@@ -1,0 +1,216 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ChannelType;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Tablero de un pipeline: totales por columna contados en la base y las
+ * tarjetas de cada columna paginadas por separado, así ninguna etapa le saca
+ * lugar a otra. La columna 0 ("Sin asignar") junta las oportunidades sin etapa
+ * del pipeline.
+ */
+class OpportunityBoard
+{
+    public const UNASSIGNED = 0;
+
+    private const ORDER = 'COALESCE(opportunities.last_activity_at, opportunities.created_at) DESC, opportunities.id DESC';
+
+    /** Rangos [mínimo, máximo) del filtro de valor. */
+    private const VALUE_RANGES = ['low' => [0, 10_000], 'medium' => [10_000, 50_000], 'high' => [50_000, null]];
+
+    /** Plataforma del filtro de canal: tipo de canal del chat o, sin chat, origen del contacto. */
+    private const PLATFORMS = [
+        'whatsapp' => [ChannelType::WHATSAPP, ['whatsapp', '1']],
+        'instagram' => [ChannelType::INSTAGRAM, ['instagram', '2']],
+        'facebook' => [ChannelType::FACEBOOK, ['facebook', '3']],
+    ];
+
+    /** Para translate(): cada letra con tilde y su versión sin tilde, en el mismo orden. */
+    private const ACCENTED = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+
+    private const PLAIN = 'aaaaaeeeeiiiiooooouuuunc';
+
+    /**
+     * @param  Collection<int, int>  $stageIds  Etapas del pipeline.
+     */
+    public function __construct(private readonly Builder $base, private readonly Collection $stageIds) {}
+
+    /**
+     * Filtros del encabezado del tablero. Sin filtro de estado se ocultan las
+     * archivadas, como en contactos y chats.
+     *
+     * @param  array{search?: ?string, channel?: ?string, assignee?: ?string, status?: ?string, value?: ?string, period?: ?string}  $filters
+     */
+    public static function applyFilters(Builder $query, array $filters): void
+    {
+        $status = $filters['status'] ?? 'all';
+        $status === 'all' ? $query->where('opportunities.status', '!=', 'archived') : $query->where('opportunities.status', $status);
+
+        $assignee = $filters['assignee'] ?? 'all';
+        if ($assignee === 'none') {
+            $query->whereNull('opportunities.assigned_to');
+        } elseif ($assignee !== 'all') {
+            $query->where('opportunities.assigned_to', (int) $assignee);
+        }
+
+        if ($range = self::VALUE_RANGES[$filters['value'] ?? 'all'] ?? null) {
+            $query->where('opportunities.value', '>=', $range[0]);
+            if ($range[1] !== null) {
+                $query->where('opportunities.value', '<', $range[1]);
+            }
+        }
+
+        if ($since = self::periodStart($filters['period'] ?? 'all')) {
+            $query->where('opportunities.last_activity_at', '>=', $since);
+        }
+
+        if (($channel = $filters['channel'] ?? 'all') !== 'all') {
+            self::applyChannel($query, $channel);
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            self::applySearch($query, $search);
+        }
+    }
+
+    /**
+     * @return list<array{stage_id: int, total: int, value_sum: float, won_count: int, opportunities: Collection}>
+     */
+    public function columns(int $perColumn): array
+    {
+        $bucket = $this->bucket();
+
+        $totals = (clone $this->base)->toBase()
+            ->reorder()
+            ->selectRaw("{$bucket} AS bucket, COUNT(*) AS total, COALESCE(SUM(opportunities.value), 0) AS value_sum, SUM(CASE WHEN opportunities.status = 'won' THEN 1 ELSE 0 END) AS won_count")
+            ->groupByRaw($bucket)
+            ->get()
+            ->keyBy(fn ($row) => (int) $row->bucket);
+
+        $ranked = (clone $this->base)->toBase()
+            ->reorder()
+            ->select('opportunities.id')
+            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY {$bucket} ORDER BY ".self::ORDER.') AS position');
+        $firstIds = DB::query()->fromSub($ranked, 'ranked')->where('position', '<=', $perColumn)->pluck('id');
+        $cards = (clone $this->base)->whereIn('opportunities.id', $firstIds)->reorder()->orderByRaw(self::ORDER)->get()
+            ->groupBy(fn ($opportunity) => $this->bucketOf($opportunity->pipeline_stage_id));
+
+        return collect([self::UNASSIGNED, ...$this->stageIds])
+            ->map(fn (int $stageId) => [
+                'stage_id' => $stageId,
+                'total' => (int) ($totals->get($stageId)?->total ?? 0),
+                'value_sum' => (float) ($totals->get($stageId)?->value_sum ?? 0),
+                'won_count' => (int) ($totals->get($stageId)?->won_count ?? 0),
+                'opportunities' => $cards->get($stageId, collect())->values(),
+            ])
+            ->all();
+    }
+
+    /** Las tarjetas siguientes de una columna. */
+    public function column(int $stageId, int $offset, int $limit): Collection
+    {
+        $query = clone $this->base;
+        if ($stageId === self::UNASSIGNED) {
+            $query->where(fn ($inner) => $inner->whereNull('opportunities.pipeline_stage_id')
+                ->orWhereNotIn('opportunities.pipeline_stage_id', $this->stageIds->all()));
+        } else {
+            $query->where('opportunities.pipeline_stage_id', $stageId);
+        }
+
+        return $query->reorder()->orderByRaw(self::ORDER)->offset($offset)->limit($limit)->get();
+    }
+
+    /**
+     * Columna de cada fila, como SQL. Los ids van en línea (son enteros de la
+     * base): con parámetros, Postgres no reconoce que el SELECT y el GROUP BY
+     * agrupan por la misma expresión.
+     */
+    private function bucket(): string
+    {
+        if ($this->stageIds->isEmpty()) {
+            return (string) self::UNASSIGNED;
+        }
+
+        $ids = $this->stageIds->map(fn ($id) => (int) $id)->implode(', ');
+
+        return "CASE WHEN opportunities.pipeline_stage_id IN ({$ids}) THEN opportunities.pipeline_stage_id ELSE ".self::UNASSIGNED.' END';
+    }
+
+    private function bucketOf(?int $stageId): int
+    {
+        return $stageId !== null && $this->stageIds->contains($stageId) ? $stageId : self::UNASSIGNED;
+    }
+
+    private static function periodStart(string $period): ?CarbonImmutable
+    {
+        $today = CarbonImmutable::now()->startOfDay();
+
+        return match ($period) {
+            'today' => $today,
+            'week' => $today->startOfWeek(CarbonImmutable::MONDAY),
+            'month' => $today->startOfMonth(),
+            default => null,
+        };
+    }
+
+    private static function applyChannel(Builder $query, string $channel): void
+    {
+        $withoutChannel = fn (Builder $inner) => $inner->whereDoesntHave(
+            'conversation',
+            fn (Builder $conversation) => $conversation->withoutGlobalScopes()->whereNotNull('channel_id'),
+        );
+
+        if ($channel === 'manual') {
+            $query->where($withoutChannel)->whereHas('contact', fn (Builder $contact) => $contact->withoutGlobalScopes()
+                ->where(fn (Builder $source) => $source->whereNull('source')->orWhereIn('source', ['manual', '8'])));
+
+            return;
+        }
+
+        [$type, $sources] = self::PLATFORMS[$channel] ?? [null, []];
+        if ($type === null) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where(fn (Builder $inner) => $inner
+            ->whereHas('conversation', fn (Builder $conversation) => $conversation->withoutGlobalScopes()
+                ->whereIn('channel_id', DB::table('channels')->where('type', $type->value)->select('id')))
+            ->orWhere(fn (Builder $fallback) => $withoutChannel($fallback)
+                ->whereHas('contact', fn (Builder $contact) => $contact->withoutGlobalScopes()->whereIn('source', $sources))));
+    }
+
+    /**
+     * Título o datos del contacto, sin distinguir mayúsculas ni tildes ("jose"
+     * encuentra "José"); un texto con forma de teléfono también compara sólo dígitos.
+     */
+    private static function applySearch(Builder $query, string $search): void
+    {
+        $pgsql = $query->getConnection()->getDriverName() === 'pgsql';
+        // Postgres no tiene unaccent instalado: translate() quita las tildes. SQLite (tests) compara tal cual.
+        $text = fn (string $column) => $pgsql ? "translate(lower({$column}), '".self::ACCENTED."', '".self::PLAIN."')" : $column;
+        $needle = $pgsql ? Str::lower(Str::ascii($search)) : $search;
+        $pattern = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $needle).'%';
+        $digits = preg_replace('/\D/', '', $search);
+        $isPhone = $digits !== '' && preg_match('/^[\d\s()+-]+$/', $search) === 1;
+
+        $query->where(fn (Builder $inner) => $inner
+            ->whereRaw($text('opportunities.title')." like ? escape '\\'", [$pattern])
+            ->orWhereHas('contact', fn (Builder $contact) => $contact->withoutGlobalScopes()->where(fn (Builder $fields) => $fields
+                ->whereRaw($text('name')." like ? escape '\\'", [$pattern])
+                ->orWhereRaw($text('phone')." like ? escape '\\'", [$pattern])
+                ->orWhereRaw($text('email')." like ? escape '\\'", [$pattern])
+                ->when($isPhone, fn (Builder $phone) => $phone->orWhereRaw(
+                    "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?",
+                    ['%'.$digits.'%'],
+                )))));
+    }
+}
