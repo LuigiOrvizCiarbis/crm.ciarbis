@@ -377,7 +377,7 @@ class Message extends Model
             MessageType::Sticker => '🏷️ Sticker',
             MessageType::Video => '🎥 '.($this->content ?: 'Video'),
             MessageType::Audio => '🎵 Audio',
-            MessageType::Document => '📄 '.($this->content ?: 'Documento'),
+            MessageType::Document => '📄 '.($this->content ?: $this->media_filename ?: 'Documento'),
             MessageType::Contacts => '👤 '.($this->content ?: 'Contactos compartidos'),
             default => $this->content ?? '',
         };

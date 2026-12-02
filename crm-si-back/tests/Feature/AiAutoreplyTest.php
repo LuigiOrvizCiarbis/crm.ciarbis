@@ -167,6 +167,37 @@ class AiAutoreplyTest extends TestCase
         Storage::disk('public')->assertExists($audio->publicDiskPath());
     }
 
+    /**
+     * Un archivo solo también llega al bot. Se guarda con su nombre original
+     * y el texto que lo acompaña: antes el nombre iba al contenido y el texto
+     * se perdía.
+     */
+    public function test_inbound_document_dispatches_ai_reply_job_with_its_name_and_caption(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_DOC_1' => Http::response([
+                'url' => 'https://lookaside.fbsbx.com/doc.pdf',
+                'mime_type' => 'application/pdf',
+            ], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundDocumentPayload());
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        $document = Message::withoutGlobalScopes()->where('message_type', MessageType::Document)->sole();
+
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('productos.pdf', $document->media_filename);
+        $this->assertSame('Te paso el listado', $document->content);
+        Storage::disk('public')->assertExists($document->publicDiskPath());
+    }
+
     public function test_inbound_text_does_not_dispatch_when_channel_default_off(): void
     {
         Queue::fake();
@@ -778,6 +809,23 @@ class AiAutoreplyTest extends TestCase
                     'timestamp' => (string) now()->timestamp,
                     'type' => 'audio',
                     'audio' => ['id' => 'MEDIA_AUDIO_1', 'mime_type' => 'audio/ogg; codecs=opus', 'voice' => true],
+                ]],
+            ],
+        ];
+    }
+
+    private function inboundDocumentPayload(): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.DOC_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => 'document',
+                    'document' => ['id' => 'MEDIA_DOC_1', 'mime_type' => 'application/pdf', 'filename' => 'productos.pdf', 'caption' => 'Te paso el listado'],
                 ]],
             ],
         ];

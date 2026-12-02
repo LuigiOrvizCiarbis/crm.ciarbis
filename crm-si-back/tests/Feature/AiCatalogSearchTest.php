@@ -246,6 +246,18 @@ class AiCatalogSearchTest extends TestCase
         $this->assertSame(0, $result['matches']);
     }
 
+    /** Un archivo sin texto no reutiliza la consulta anterior; con texto, busca por el texto. */
+    public function test_a_file_notice_is_not_part_of_the_product_query(): void
+    {
+        $tenant = Tenant::create(['name' => 'Petplus']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Fawna Cachorro', 'price' => 100]);
+        $notice = sprintf(AiReplyService::FILE_NOTICE, 'lista.pdf');
+        $search = app(CatalogProductSearch::class);
+
+        $this->assertSame(0, $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12)['matches']);
+        $this->assertSame(1, $search->search($tenant->id, $this->messages($notice."\nprecio del Fawna Cachorro"), 12)['matches']);
+    }
+
     public function test_products_from_earlier_messages_stay_in_context_when_the_latest_names_none(): void
     {
         $tenant = Tenant::create(['name' => 'Taquito']);
