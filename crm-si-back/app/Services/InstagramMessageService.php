@@ -456,7 +456,7 @@ class InstagramMessageService
 
     /**
      * Despacha la auto-respuesta de IA si corresponde: mensaje entrante de
-     * texto/imagen/audio del contacto, conversación con auto-respuesta activa y
+     * texto/imagen/audio/archivo del contacto, conversación con auto-respuesta activa y
      * tenant con config de IA habilitada. Mismo criterio y anti-ráfaga
      * (delay + ShouldBeUnique) que el flujo de WhatsApp.
      */
@@ -464,7 +464,7 @@ class InstagramMessageService
     {
         if ($message->direction !== MessageDirection::INBOUND
             || $message->sender_type !== SenderType::CONTACT
-            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image, MessageType::Audio], true)) {
+            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image, MessageType::Audio, MessageType::Document], true)) {
             return;
         }
 
