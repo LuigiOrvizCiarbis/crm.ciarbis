@@ -14,6 +14,7 @@ enum BotPrompt: string
     case DefaultSystemPrompt = 'whatsapp-bot/default-system-prompt';
     case HistoryOverrideRule = 'whatsapp-bot/history-override-rule';
     case HandoffRule = 'whatsapp-bot/handoff-rule';
+    case VoiceNoteRule = 'whatsapp-bot/voice-note-rule';
 
     /**
      * Texto del código: se usa mientras Langfuse no tenga una versión
@@ -25,6 +26,7 @@ enum BotPrompt: string
             self::DefaultSystemPrompt => AiReplyService::DEFAULT_SYSTEM_PROMPT,
             self::HistoryOverrideRule => AiReplyService::HISTORY_OVERRIDE_RULE,
             self::HandoffRule => AiReplyService::HANDOFF_RULE,
+            self::VoiceNoteRule => AiReplyService::VOICE_NOTE_RULE,
         };
     }
 }
