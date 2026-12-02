@@ -7,6 +7,7 @@ import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport, isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai"
 import { AlertCircle, Bot, Check, History, Plus, Send, Square } from "lucide-react"
 import { hasPendingApproval } from "@/components/assistant/AssistantActionCard"
+import { useCanUseAssistant } from "@/components/assistant/AssistantTrigger"
 import { AssistantMessageBubble, isRunningTool, messageText } from "@/components/assistant/AssistantMessageBubble"
 import { Button } from "@/components/ui/button"
 import {
@@ -34,6 +35,7 @@ import {
 import { workspaceHeaders } from "@/lib/api/auth-token"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
+import { useAssistantStore } from "@/store/useAssistantStore"
 import { useAuthStore } from "@/store/useAuthStore"
 
 const MAX_LENGTH = 2000
@@ -70,14 +72,12 @@ function formatConversationDate(value: string, language: string): string {
 }
 
 /**
- * Asistente interno: botón flotante + panel lateral con chat en streaming
- * sobre el workspace activo. Solo para quien tiene assistant.use.
+ * Asistente interno: panel lateral con chat en streaming sobre el workspace activo.
+ * En desktop (lg+) se abre desde el sidebar (AssistantTrigger); por debajo, donde el
+ * sidebar es drawer o no existe, desde un botón flotante. Solo para quien tiene assistant.use.
  */
 export function AssistantWidget() {
-  const permissions = useAuthStore((state) => state.permissions)
-  const role = useAuthStore((state) => state.role)
-
-  if (!role?.is_owner && !hasPermission("assistant.use", permissions)) return null
+  if (!useCanUseAssistant()) return null
 
   return <AssistantPanel />
 }
@@ -87,7 +87,9 @@ function AssistantPanel() {
   const pathname = usePathname()
   const permissions = useAuthStore((state) => state.permissions)
   const role = useAuthStore((state) => state.role)
-  const [open, setOpen] = useState(false)
+  const open = useAssistantStore((state) => state.open)
+  const setOpen = useAssistantStore((state) => state.setOpen)
+  const openFrom = useAssistantStore((state) => state.openFrom)
   const [input, setInput] = useState("")
   const [conversations, setConversations] = useState<AssistantConversation[]>([])
   const [feedback, setFeedback] = useState<Record<string, AssistantRating>>({})
@@ -337,9 +339,11 @@ function AssistantPanel() {
         size="icon"
         aria-label={t("assistant.open")}
         title={t("assistant.open")}
-        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={(event) => openFrom(event.currentTarget)}
         className={cn(
-          "fixed right-4 z-40 size-12 rounded-full shadow-lg md:right-6 dark:shadow-none",
+          "fixed right-4 z-40 size-12 rounded-full shadow-lg md:right-6 lg:hidden dark:shadow-none",
           // En mobile, una barra de selección en lote ocupa este lugar (RecipientSelectionBar).
           "max-md:[[data-bulk-selection]_&]:hidden",
           // Por encima de la barra inferior de mobile, contando el área segura del iPhone.
@@ -358,6 +362,10 @@ function AssistantPanel() {
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             textareaRef.current?.focus()
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            useAssistantStore.getState().trigger?.focus()
           }}
         >
           {/* Alto alineado con el cierre del Sheet (top-3, size-8; size-10 en táctil). */}
