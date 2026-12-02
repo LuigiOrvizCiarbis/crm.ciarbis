@@ -106,8 +106,10 @@ class InstagramMessageService
             $created = $this->createMessage([
                 'tenant_id' => $tenantId,
                 'conversation_id' => $conversation->getKey(),
-                'sender_type' => SenderType::CONTACT,
-                'sender_id' => $contact->getKey(),
+                // Los echoes los escribió el negocio: se atribuyen al dueño del
+                // canal, como los echoes de coexistence de WhatsApp.
+                'sender_type' => $isEcho ? SenderType::USER : SenderType::CONTACT,
+                'sender_id' => $isEcho ? $channel->user_id : $contact->getKey(),
                 'content' => $extracted['content'],
                 'message_type' => $extracted['type'],
                 'media_url' => $extracted['media_url'],
