@@ -197,6 +197,32 @@ class WhatsAppTemplateCreationTest extends TestCase
         $this->assertSame('png-bytes', Storage::disk('public')->get($asset->path));
     }
 
+    public function test_sync_keeps_the_meta_header_example_as_the_default_header_of_templates_without_one(): void
+    {
+        [$user, $channel] = $this->context();
+        Storage::fake('public');
+        $imageHeader = fn (string $url) => [['type' => 'HEADER', 'format' => 'IMAGE', 'example' => ['header_handle' => [$url]]], ['type' => 'BODY', 'text' => 'Promo']];
+        Http::fake([
+            'https://graph.facebook.com/*/waba-test/message_templates*' => Http::response(['data' => [
+                ['id' => 'meta-promo', 'name' => 'promo', 'language' => 'es_AR', 'status' => 'APPROVED', 'category' => 'MARKETING', 'components' => $imageHeader('https://scontent.whatsapp.net/promo.jpg')],
+                ['id' => 'meta-flyer', 'name' => 'flyer', 'language' => 'es_AR', 'status' => 'APPROVED', 'category' => 'MARKETING', 'components' => $imageHeader('https://scontent.whatsapp.net/vencido')],
+            ]]),
+            'https://scontent.whatsapp.net/promo.jpg' => Http::response('jpg-bytes', 200, ['Content-Type' => 'image/jpeg']),
+            'https://scontent.whatsapp.net/vencido' => Http::response('URL signature expired', 403, ['Content-Type' => 'text/plain']),
+        ]);
+        Sanctum::actingAs($user);
+
+        $this->postJson("/api/channels/{$channel->id}/templates/sync")->assertOk();
+        $this->postJson("/api/channels/{$channel->id}/templates/sync")->assertOk();
+
+        $templates = collect($this->getJson("/api/channels/{$channel->id}/templates")->assertOk()->json())->keyBy('name');
+        $this->assertNull($templates['flyer']['default_header_asset_id']);
+        $asset = MediaAsset::findOrFail($templates['promo']['default_header_asset_id']);
+        $this->assertSame(['promo.jpg', 'image/jpeg', MediaAsset::PURPOSE_TEMPLATE_HEADER], [$asset->name, $asset->mime_type, $asset->purpose]);
+        $this->assertSame('jpg-bytes', Storage::disk('public')->get($asset->path));
+        $this->assertCount(1, Http::recorded(fn ($request) => $request->url() === 'https://scontent.whatsapp.net/promo.jpg'));
+    }
+
     public function test_meta_creation_error_includes_the_specific_user_message(): void
     {
         [$user, $channel] = $this->context();

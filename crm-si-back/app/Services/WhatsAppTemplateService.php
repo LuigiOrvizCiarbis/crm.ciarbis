@@ -19,6 +19,7 @@ use App\Services\Commerce\CatalogThumbnails;
 use App\Services\Commerce\WhatsAppProductMessageSender;
 use App\Services\Concerns\ResolvesWhatsAppCredentials;
 use App\Services\Flows\WhatsAppFlowSessionService;
+use App\Services\Templates\TemplateHeaderAssets;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -28,6 +29,8 @@ use Illuminate\Support\Facades\Log;
 class WhatsAppTemplateService
 {
     use ResolvesWhatsAppCredentials;
+
+    public function __construct(private TemplateHeaderAssets $headerAssets) {}
 
     private function graphVersion(): string
     {
@@ -68,7 +71,7 @@ class WhatsAppTemplateService
                 $externalId = $templateData['id'];
                 $syncedExternalIds[] = $externalId;
 
-                WhatsAppTemplate::withoutGlobalScope(TenantScope::class)->updateOrCreate(
+                $template = WhatsAppTemplate::withoutGlobalScope(TenantScope::class)->updateOrCreate(
                     [
                         'whatsapp_config_id' => $config->id,
                         'name' => $templateData['name'],
@@ -84,6 +87,7 @@ class WhatsAppTemplateService
                         'synced_at' => now(),
                     ]
                 );
+                $this->headerAssets->importMetaExample($template);
                 $count++;
             }
 

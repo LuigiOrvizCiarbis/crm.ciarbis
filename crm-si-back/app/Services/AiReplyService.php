@@ -761,7 +761,7 @@ class AiReplyService
             return '';
         }
 
-        $earlier = $this->earlierTurnProducts($tenantId, $messages, $maxProducts, array_map(fn (Product $product) => $product->id, $result['products']));
+        $earlier = $this->earlierTurnProducts($tenantId, $messages, $maxProducts, array_map(fn (Product $product) => $product->id, $result['products']), $adText);
         $fields = $result['fields'] ?: $earlier['fields'];
         // Los talles van en el contexto para que el modelo elija variantes reales.
         (new EloquentCollection([...$result['products'], ...$earlier['products']]))->load(['variants' => fn ($query) => $query->withoutGlobalScopes()]);
@@ -830,12 +830,14 @@ class AiReplyService
     /**
      * Productos que la IA tuvo en el contexto en los turnos anteriores: la
      * búsqueda se repite con la conversación hasta cada mensaje previo del
-     * cliente, los más recientes primero.
+     * cliente, los más recientes primero. Con el mismo anuncio: si no, los
+     * productos que trajo el "Quiero más información" del anuncio (las fichas
+     * que ya se mandaron) desaparecían en el mensaje siguiente.
      *
      * @param  list<int>  $excludeIds  los que ya trae la búsqueda del último mensaje
      * @return array{products: list<Product>, fields: array<string, string>}
      */
-    private function earlierTurnProducts(int $tenantId, array $messages, int $limit, array $excludeIds): array
+    private function earlierTurnProducts(int $tenantId, array $messages, int $limit, array $excludeIds, string $adText = ''): array
     {
         $messages = array_values($messages);
         $customerIndexes = array_keys(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
@@ -843,7 +845,7 @@ class AiReplyService
         $fields = [];
 
         foreach (array_slice(array_reverse($customerIndexes), 1, self::EARLIER_CATALOG_TURNS) as $index) {
-            $result = $this->catalogSearch->search($tenantId, array_slice($messages, 0, $index + 1), $limit);
+            $result = $this->catalogSearch->search($tenantId, array_slice($messages, 0, $index + 1), $limit, $adText);
             $fields = $fields ?: $result['fields'];
             $turns[] = $result['products'];
         }
