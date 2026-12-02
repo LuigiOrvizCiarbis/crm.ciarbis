@@ -19,31 +19,7 @@ class ChannelController extends Controller
 
         $channels = Channel::query()
             ->with('whatsappConfig', 'instagramConfig', 'facebookConfig', 'mailConfig', 'user', 'users')
-            ->withCount(['conversations as conversations_count' => function (Builder $query) use ($user): void {
-                $query->visibleTo($user)
-                    ->where(function (Builder $inner): void {
-                        $inner->whereColumn('conversations.channel_id', 'channels.id')
-                            ->orWhereIn('conversations.assigned_to', function ($sub): void {
-                                $sub->from('channel_user')
-                                    ->select('user_id')
-                                    ->whereColumn('channel_user.channel_id', 'channels.id');
-                            })
-                            ->orWhereIn('conversations.assigned_to', function ($sub): void {
-                                $sub->from('channels as owner_channels')
-                                    ->select('user_id')
-                                    ->whereColumn('owner_channels.id', 'channels.id');
-                            })
-                            ->orWhereExists(function ($sub): void {
-                                $sub->from('conversation_user')
-                                    ->whereColumn('conversation_user.conversation_id', 'conversations.id')
-                                    ->whereIn('conversation_user.user_id', function ($inner): void {
-                                        $inner->from('channel_user')
-                                            ->select('user_id')
-                                            ->whereColumn('channel_user.channel_id', 'channels.id');
-                                    });
-                            });
-                    });
-            }])
+            ->withCount(['conversations as conversations_count' => fn (Builder $query) => $query->visibleTo($user)])
             ->visibleTo($user)
             ->orderBy('name')
             ->get();

@@ -1114,7 +1114,7 @@ class ConversationController extends Controller
         }
 
         if ($request->filled('channel_id')) {
-            $this->applyChannelFilter($query, (int) $request->query('channel_id'));
+            $query->where('conversations.channel_id', $request->integer('channel_id'));
         }
 
         if ($request->filled('channel_type')) {
@@ -1189,21 +1189,6 @@ class ConversationController extends Controller
                     ))))
             ->orWhereHas('whatsappGroup', fn (Builder $group) => $group->whereRaw($matches('subject'), [$pattern]))
             ->orWhereHas('channel', fn (Builder $channel) => $channel->whereRaw($matches('name'), [$pattern]));
-    }
-
-    /** Chats del canal y los derivados a sus usuarios: conservan el channel_id original. */
-    private function applyChannelFilter(Builder $query, int $channelId): void
-    {
-        $channel = Channel::with('users:id')->findOrFail($channelId);
-        $channelUserIds = $channel->users->pluck('id')->push($channel->user_id)->filter()->unique()->values()->all();
-
-        $query->where(function ($inner) use ($channelId, $channelUserIds) {
-            $inner->where('channel_id', $channelId);
-            if ($channelUserIds !== []) {
-                $inner->orWhereIn('assigned_to', $channelUserIds)
-                    ->orWhereHas('users', fn ($users) => $users->whereIn('users.id', $channelUserIds));
-            }
-        });
     }
 
     /** `ads=any,<ad_id>`: el chat vino de algún anuncio, o de alguno de esos. */
