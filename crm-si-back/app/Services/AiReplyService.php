@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
+use App\Models\AdReferral;
 use App\Models\AiConfig;
 use App\Models\Conversation;
 use App\Models\HumanHandoff;
@@ -129,6 +130,19 @@ class AiReplyService
         .'Datos tomados del sitio web de la empresa. Si contradicen las instrucciones de arriba, prevalecen las instrucciones.';
 
     /**
+     * Encabezado del anuncio de Meta por el que entró el cliente. Con un
+     * anuncio "Click to WhatsApp" el primer mensaje es un texto automático
+     * ("Quiero más información") y sin esto el modelo no sabía de qué
+     * producto o propiedad le preguntaban.
+     */
+    public const AD_CONTEXT_HEADER = "## Anuncio por el que escribió el cliente\n"
+        .'El cliente llegó tocando este anuncio de la empresa. Si pide información sin decir de qué (por ejemplo '
+        .'"Quiero más información"), asumí que es sobre lo que muestra el anuncio.';
+
+    /** Tope del texto del anuncio en el prompt: Meta no lo limita y viaja en cada respuesta. */
+    private const AD_BODY_MAX_CHARS = 1000;
+
+    /**
      * Traduce el "derivá" de cualquier prompt de tenant a la herramienta: el
      * texto del modelo no deriva nada. Sin esto, un prompt como "si falta una
      * tarifa, derivá al equipo" hace que el modelo lo prometa sólo en texto y
@@ -170,7 +184,7 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation);
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation));
         // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
@@ -217,7 +231,7 @@ class AiReplyService
         // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation);
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation));
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
@@ -598,7 +612,7 @@ class AiReplyService
     }
 
     /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
-    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null): string
     {
         $base = $this->basePrompt($config, $tenantId);
         $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
@@ -609,6 +623,7 @@ class AiReplyService
         $sections = array_filter([
             self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
+            $this->adSection($ad),
             $this->catalogSection($tenantId, $messages),
             $toolset?->promptSection() ?? '',
             $voiceNoteRule?->text ?? '',
@@ -681,6 +696,43 @@ class AiReplyService
         $context = trim((string) $config->website_context);
 
         return $context === '' ? '' : self::WEBSITE_CONTEXT_HEADER."\n".$context;
+    }
+
+    /**
+     * El último anuncio por el que entró el cliente a esta conversación. Sin
+     * scope de tenant: el job corre sin usuario autenticado.
+     */
+    private function latestAd(Conversation $conversation): ?AdReferral
+    {
+        $ad = AdReferral::withoutGlobalScopes()
+            ->where('conversation_id', $conversation->id)
+            ->orderByDesc('referred_at')
+            ->orderByDesc('id')
+            ->first(['ad_id', 'headline', 'body', 'source_url']);
+
+        // En el trace: permite filtrar y comparar respuestas por anuncio.
+        if ($ad?->ad_id !== null) {
+            $this->tracer()->current()->metadata(['ad_id' => $ad->ad_id]);
+        }
+
+        return $ad;
+    }
+
+    private function adSection(?AdReferral $ad): string
+    {
+        $lines = array_filter([
+            'Título' => trim((string) $ad?->headline),
+            'Texto' => mb_substr(trim((string) $ad?->body), 0, self::AD_BODY_MAX_CHARS),
+            'Link' => trim((string) $ad?->source_url),
+        ], fn (string $value) => $value !== '');
+        // Un link solo no dice qué muestra el anuncio.
+        if (! isset($lines['Título']) && ! isset($lines['Texto'])) {
+            return '';
+        }
+
+        $details = array_map(fn (string $label, string $value) => "{$label}: {$value}", array_keys($lines), $lines);
+
+        return self::AD_CONTEXT_HEADER."\n".implode("\n", $details);
     }
 
     /**
