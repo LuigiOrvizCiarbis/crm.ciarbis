@@ -144,6 +144,26 @@ class AiConfigTest extends TestCase
         $this->assertSame($prompt, $config->system_prompt);
     }
 
+    /** Un texto nuevo pierde la versión de Langfuse del anterior; guardar el mismo texto la conserva. */
+    public function test_saving_a_different_prompt_clears_its_langfuse_version(): void
+    {
+        [$user, $tenant] = $this->makeAdmin();
+        $config = AiConfig::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'provider' => AiProvider::CLAUDE,
+            'enabled' => true,
+            'system_prompt' => 'Sé breve.',
+        ]);
+        $config->forceFill(['langfuse_prompt_version' => 3])->save();
+        Sanctum::actingAs($user);
+
+        $this->putJson('/api/ai-config', ['provider' => 'claude', 'enabled' => false, 'system_prompt' => 'Sé breve.'])->assertOk();
+        $this->assertSame(3, $config->fresh()->langfuse_prompt_version);
+
+        $this->putJson('/api/ai-config', ['provider' => 'claude', 'enabled' => true, 'system_prompt' => 'Sé breve y cordial.'])->assertOk();
+        $this->assertNull($config->fresh()->langfuse_prompt_version);
+    }
+
     public function test_update_rejects_system_prompt_over_max_length(): void
     {
         [$user] = $this->makeAdmin();

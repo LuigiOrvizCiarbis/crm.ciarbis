@@ -54,14 +54,15 @@ class AiToolsetGroup implements AiToolset
         return null;
     }
 
-    public function replyDelivered(): bool
+    public function deliveredReply(): ?string
     {
         foreach ($this->toolsets as $toolset) {
-            if ($toolset->replyDelivered()) {
-                return true;
+            $reply = $toolset->deliveredReply();
+            if ($reply !== null) {
+                return $reply;
             }
         }
 
-        return false;
+        return null;
     }
 }

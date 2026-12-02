@@ -1,4 +1,4 @@
-import { Channel, FilterType } from "@/data/types";
+import { Channel, Conversation, FilterType } from "@/data/types";
 import { ChannelType } from "@/data/enums";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
@@ -149,4 +149,64 @@ export function channelChipClass(type: number | string | null | undefined): stri
 /** Color de ícono por canal (manual/desconocido → neutro). */
 export function channelIconClass(type: number | string | null | undefined): string {
   return CHANNEL_ICON_CLASS[channelKey(type)] ?? "text-muted-foreground";
+}
+
+export interface PlatformChatLink {
+  channel: "whatsapp" | "instagram" | "facebook" | "mail";
+  href: string;
+}
+
+const META_INBOX_URL = "https://business.facebook.com/latest/inbox/all";
+
+/** Bandeja de Business Suite de la página del canal; sin página, la de la cuenta con sesión iniciada. */
+function metaInboxUrl(pageId?: string | null): string {
+  return pageId ? `${META_INBOX_URL}?asset_id=${encodeURIComponent(pageId)}` : META_INBOX_URL;
+}
+
+/**
+ * Enlace para seguir el chat desde la plataforma, fuera del CRM.
+ * wa.me abre el chat con el contacto en la app instalada (WhatsApp Business incluida). Meta no expone
+ * enlaces a un hilo puntual de Instagram o Messenger, así que esos abren la bandeja de la página.
+ */
+export function platformChatLink(conversation: Conversation): PlatformChatLink | null {
+  const channel = conversation.channel;
+  switch (channelKey(channel?.type)) {
+    case "whatsapp": {
+      // Los grupos viven en la API de grupos: no hay un chat individual que abrir con wa.me.
+      if (conversation.kind === "group") return null;
+      const digits = conversation.contact?.phone?.replace(/\D/g, "");
+      return digits ? { channel: "whatsapp", href: `https://wa.me/${digits}` } : null;
+    }
+    case "instagram":
+      return { channel: "instagram", href: metaInboxUrl(channel?.instagram_config?.page_id) };
+    case "facebook":
+      return { channel: "facebook", href: metaInboxUrl(channel?.facebook_config?.page_id) };
+    case "mail": {
+      const email = conversation.contact?.email;
+      return email ? { channel: "mail", href: `mailto:${email}` } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Más largo que esto, algunos navegadores y apps cortan la URL: el link abre el chat vacío. */
+const MAX_PREFILLED_URL_LENGTH = 2000;
+
+/** Parámetro de la URL que deja el texto escrito en la plataforma, sin enviarlo. */
+const PREFILL_PARAM: Partial<Record<PlatformChatLink["channel"], string>> = {
+  whatsapp: "text",
+  mail: "body",
+};
+
+/**
+ * Agrega el borrador al enlace en los canales que lo aceptan (wa.me `text`, mailto `body`).
+ * Instagram y Messenger no tienen parámetro para eso: el enlace queda igual.
+ */
+export function platformChatHref(link: PlatformChatLink, text: string): string {
+  const param = PREFILL_PARAM[link.channel];
+  const trimmed = text.trim();
+  if (!param || !trimmed) return link.href;
+  const href = `${link.href}?${param}=${encodeURIComponent(trimmed)}`;
+  return href.length <= MAX_PREFILLED_URL_LENGTH ? href : link.href;
 }

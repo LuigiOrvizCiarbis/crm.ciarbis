@@ -13,6 +13,9 @@ import {
 import { AdReferral, Conversation } from "@/data/types"
 import { useEffect, useRef, useState } from "react"
 import { AdReferralBadge } from "./AdReferralBadge"
+import { PlatformIcon } from "./PlatformIcon"
+import { PlatformChatAnchor } from "./PlatformChatAnchor"
+import { platformChatLink } from "@/lib/utils/channelHelpers"
 import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
 import { ContactTimeline } from "./timeline/ContactTimeline"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
@@ -73,6 +76,8 @@ export function ConversationHeader({
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
   const { t } = useTranslation()
   const leadScore = conversation.leadScore ?? 0
+  const platformLink = platformChatLink(conversation)
+  const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
   const isBlocked = !isGroup && Boolean(conversation.contact?.blocked_at)
   const { toggleBlock, canBlock, pending: isBlockPending, dialog: blockDialog } = useBlockContact({
     onChanged: (contact) => onContactBlockedChange?.(contact.id, contact.blocked_at ?? null),
@@ -150,12 +155,13 @@ export function ConversationHeader({
               contactId={conversation.contact?.id}
               name={conversation.contact?.name}
               imageUrl={conversation.contact?.avatar_url}
-              className="h-10 w-10 ring-1 ring-border"
+              className="h-10 w-10 shrink-0 ring-1 ring-border"
               fallbackClassName="text-sm font-semibold"
             />
           )}
-          {/* Contenedor propio: el badge del anuncio se adapta al ancho que le dejan las acciones, no al de la ventana. */}
-          <div className="@container flex-1 min-w-0">
+          {/* Contenedor propio: el badge del anuncio se adapta al ancho que le dejan las acciones, no al de la ventana.
+              El mínimo deja el nombre a la vista: las acciones muestran sus textos sólo cuando sobra ancho. */}
+          <div className="@container min-w-28 flex-1">
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               {isEditingName ? (
                 <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -287,6 +293,14 @@ export function ConversationHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              {platformLink && (
+                <DropdownMenuItem className="min-h-11" asChild>
+                  <PlatformChatAnchor link={platformLink} title={platformLinkTitle}>
+                    <PlatformIcon type={platformLink.channel} className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t(`chats.platformLink.${platformLink.channel}.menu`)}
+                  </PlatformChatAnchor>
+                </DropdownMenuItem>
+              )}
               {canCreateInvoice && <DropdownMenuItem onSelect={() => setInvoiceDialogOpen(true)}>
                 <ReceiptText className="mr-2 h-4 w-4" />
                 {t("chats.createInvoice")}
@@ -332,7 +346,7 @@ export function ConversationHeader({
               title={t("chats.aiAutoreplyHint")}
             >
               <Bot className={`h-4 w-4 ${conversation.aiAutoreplyEnabled ? "text-ai" : ""}`} />
-              <span className={`hidden @3xl:inline ${conversation.aiAutoreplyEnabled ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
+              <span className={`hidden @4xl:inline ${conversation.aiAutoreplyEnabled ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
               <Switch
                 checked={Boolean(conversation.aiAutoreplyEnabled)}
                 onCheckedChange={(checked) => void onToggleAiAutoreply(checked)}
@@ -350,7 +364,7 @@ export function ConversationHeader({
             aria-label={t("chats.createTask")}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden @3xl:inline">{t("chats.createTask")}</span>
+            <span className="hidden @4xl:inline">{t("chats.createTask")}</span>
           </Button>
           <Button
             type="button"
@@ -362,7 +376,7 @@ export function ConversationHeader({
             aria-label={t("calendarAvailability.entry")}
           >
             <CalendarOff className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden 2xl:inline">{t("calendarAvailability.entry")}</span>
+            <span className="hidden @7xl:inline">{t("calendarAvailability.entry")}</span>
           </Button>
           {canCreateInvoice && <Button
             variant="ghost"
@@ -373,8 +387,16 @@ export function ConversationHeader({
             aria-label={t("chats.createInvoice")}
           >
             <ReceiptText className="h-4 w-4" />
-            <span className="hidden @4xl:inline">{t("chats.createInvoice")}</span>
+            <span className="hidden @5xl:inline">{t("chats.createInvoice")}</span>
           </Button>}
+          {/* Sale del CRM: va con el ícono del canal, en su color, para distinguirlo de las acciones de acá. */}
+          {platformLink && (
+            <Button variant="ghost" size="sm" asChild>
+              <PlatformChatAnchor link={platformLink} title={platformLinkTitle} aria-label={platformLinkTitle}>
+                <PlatformIcon type={platformLink.channel} className="h-4 w-4" aria-hidden="true" />
+              </PlatformChatAnchor>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"

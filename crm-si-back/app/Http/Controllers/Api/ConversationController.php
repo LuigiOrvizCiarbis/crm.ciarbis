@@ -48,8 +48,11 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,avatar_path,blocked_at',
-                'channel:id,name,type',
+                'contact:id,name,phone,email,avatar_path,blocked_at',
+                // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
+                'channel:id,name,type,instagram_config_id,messenger_config_id',
+                'channel.instagramConfig:id,page_id,username',
+                'channel.facebookConfig:id,page_id',
                 'tags',
                 // Sólo las etapas de las oportunidades listadas: la bandeja filtra por etapa en cualquier pipeline.
                 'opportunities' => fn ($opportunities) => $opportunities->listedFor($user)
@@ -196,8 +199,10 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,avatar_path,blocked_at',
-            'channel:id,name,type',
+            'contact:id,name,phone,email,avatar_path,blocked_at',
+            'channel:id,name,type,instagram_config_id,messenger_config_id',
+            'channel.instagramConfig:id,page_id,username',
+            'channel.facebookConfig:id,page_id',
             'tags',
             'whatsappGroup:id,conversation_id,subject,status,group_id,total_participant_count,invite_link',
             'activeHumanHandoff',

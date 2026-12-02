@@ -182,9 +182,9 @@ class AppointmentToolset implements AiToolset
         };
     }
 
-    public function replyDelivered(): bool
+    public function deliveredReply(): ?string
     {
-        return false;
+        return null;
     }
 
     /**

@@ -870,6 +870,12 @@
     "scheduledSaveText": "Guardar texto",
     "title": "Chats",
     "searchInChat": "Buscar en la conversación",
+    "platformLink": {
+      "whatsapp": { "menu": "Seguir en WhatsApp", "title": "Escribir desde WhatsApp Business" },
+      "instagram": { "menu": "Seguir en Instagram", "title": "Abrir la bandeja de Instagram en Meta Business Suite" },
+      "facebook": { "menu": "Seguir en Messenger", "title": "Abrir la bandeja de Messenger en Meta Business Suite" },
+      "mail": { "menu": "Seguir por correo", "title": "Escribir desde tu correo" }
+    },
     "threadLabel": "Mensajes de la conversación",
     "newMessageAnnouncement": "Nuevo mensaje: {{text}}",
     "newMessageFromAnnouncement": "Nuevo mensaje de {{name}}: {{text}}",
