@@ -398,6 +398,31 @@ class AiReplyImageTest extends TestCase
         );
     }
 
+    /**
+     * El modelo ve qué fichas y qué catálogo ya salieron: solo con el texto
+     * ("Te mando opciones…") dudaba de haberlas enviado y las volvía a mandar.
+     */
+    public function test_sent_product_cards_and_catalog_are_noted_in_the_history(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Algo de Boca para bebé');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Te mando opciones de Boca para bebé.')
+            ->forceFill(['interactive' => ['kind' => 'products', 'retailer_ids' => ['3983', '3984', '3990'], 'items' => [
+                ['retailer_id' => '3983', 'name' => 'Conjunto bebé Boca', 'variant' => 'Talle: 2'],
+                ['retailer_id' => '3984', 'name' => 'Conjunto bebé Boca', 'variant' => 'Talle: 3'],
+                ['retailer_id' => '3990', 'name' => 'Body Boca [manga larga]', 'variant' => null],
+            ]]])->save();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Y todo lo demás?');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Acá tenés todo.')
+            ->forceFill(['interactive' => ['kind' => 'catalog', 'retailer_ids' => []]])->save();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Gracias');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame("Te mando opciones de Boca para bebé.\n[Se enviaron las fichas: Conjunto bebé Boca, Body Boca manga larga]", $history[1]['content']);
+        $this->assertSame("Acá tenés todo.\n[Se envió el catálogo completo]", $history[3]['content']);
+    }
+
     private function addDocument(Conversation $conversation, MessageDirection $direction, string $filename, string $caption): Message
     {
         $message = $this->addMessage($conversation, MessageType::Document, $direction, $caption, '/storage/messages/doc.bin', 'application/pdf');
