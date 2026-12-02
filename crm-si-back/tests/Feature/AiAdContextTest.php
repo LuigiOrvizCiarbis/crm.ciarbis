@@ -109,6 +109,31 @@ class AiAdContextTest extends TestCase
         $this->assertStringNotContainsString('Departamento 2 ambientes Centro', $system);
     }
 
+    /**
+     * La respuesta al "Quiero más información" mandó las fichas del anuncio;
+     * en el mensaje siguiente ("1 año y medio") esos productos tienen que
+     * seguir en el prompt, con sus talles, para responder sobre ellos.
+     */
+    public function test_the_ad_products_stay_in_the_prompt_on_the_next_message(): void
+    {
+        Product::create(['tenant_id' => $this->conversation->tenant_id, 'name' => 'Galpón Av. Champagnat 3309', 'price' => 1500000, 'is_active' => true]);
+        $this->ad('Abdala Negocios Inmobiliarios', '¡Oportunidad de ALQUILER DE GALPÓN sobre Av. Champagnat!', now());
+        foreach ([[MessageDirection::OUTBOUND, '¡Hola! Te mando la ficha del galpón.'], [MessageDirection::INBOUND, '¿Desde cuándo está disponible?']] as [$direction, $content]) {
+            Message::create([
+                'tenant_id' => $this->conversation->tenant_id,
+                'conversation_id' => $this->conversation->id,
+                'sender_type' => $direction === MessageDirection::INBOUND ? SenderType::CONTACT : SenderType::SYSTEM,
+                'content' => $content,
+                'message_type' => MessageType::Text,
+                'direction' => $direction,
+            ]);
+        }
+
+        app(AiReplyService::class)->decide($this->conversation, $this->config);
+
+        $this->assertStringContainsString('Galpón Av. Champagnat 3309', $this->sentSystemPrompt());
+    }
+
     private function ad(?string $headline, ?string $body, \DateTimeInterface $referredAt, ?string $link = null): void
     {
         AdReferral::withoutGlobalScopes()->create([
