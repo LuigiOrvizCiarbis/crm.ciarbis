@@ -12,6 +12,7 @@ use App\Models\Message;
 use App\Services\ConversationOpportunityService;
 use App\Services\HumanHandoffService;
 use App\Services\LinkPreviewService;
+use App\Services\Observability\Langfuse\AiQualitySignals;
 
 class MessageObserver
 {
@@ -41,6 +42,8 @@ class MessageObserver
         // templates, programados y también los que el negocio manda desde el
         // celular (echoes de coexistence), que no pasan por MessageController.
         if ($message->direction === MessageDirection::OUTBOUND && $message->sender_type === SenderType::USER && $message->conversation) {
+            // Antes de cerrar la derivación: responder una derivación no cuenta como intervención.
+            app(AiQualitySignals::class)->operatorIntervened($message);
             app(HumanHandoffService::class)->resolveForHumanMessage($message->conversation, $message->created_at);
         }
     }

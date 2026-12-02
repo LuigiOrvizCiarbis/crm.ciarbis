@@ -33,4 +33,13 @@ final class LangfuseNames
     public const GENERATE_ASSISTANT_REPLY = 'generate-assistant-reply';
 
     public const USER_FEEDBACK = 'user_feedback';
+
+    /** Señales automáticas sobre una respuesta de la IA (AiQualitySignals). */
+    public const HANDOFF = 'handoff';
+
+    public const OPERATOR_INTERVENED = 'operator_intervened';
+
+    public const BOT_DISABLED = 'bot_disabled';
+
+    public const CONVERSATION_OUTCOME = 'conversation_outcome';
 }

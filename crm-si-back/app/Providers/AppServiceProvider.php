@@ -33,6 +33,7 @@ use App\Observers\ContactAutomationObserver;
 use App\Observers\ConversationAutomationObserver;
 use App\Observers\MercadoLibreCatalogObserver;
 use App\Observers\MessageObserver;
+use App\Observers\OpportunityAiOutcomeObserver;
 use App\Observers\OpportunityConversionObserver;
 use App\Policies\BranchPolicy;
 use App\Policies\ChannelPolicy;
@@ -112,6 +113,7 @@ class AppServiceProvider extends ServiceProvider
         Contact::observe(ContactAutomationObserver::class);
         Conversation::observe(ConversationAutomationObserver::class);
         Opportunity::observe(OpportunityConversionObserver::class);
+        Opportunity::observe(OpportunityAiOutcomeObserver::class);
         Product::observe(MercadoLibreCatalogObserver::class);
         ProductVariant::observe(MercadoLibreCatalogObserver::class);
 
