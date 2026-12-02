@@ -248,7 +248,14 @@
       "thisQuarter": "This quarter",
       "thisYear": "This year"
     },
+    "layout": {
+      "moveSection": "Move section {{name}}",
+      "target": "{{name}}'s position",
+      "reset": "Reset order",
+      "saveFailed": "Couldn't save the dashboard order."
+    },
     "kpis": {
+      "title": "Summary",
       "totalConversations": "Total Conversations",
       "totalRevenue": "Total Revenue",
       "globalConversion": "Global Conversion Rate",

@@ -1,0 +1,84 @@
+import { arrayMove } from "@dnd-kit/sortable"
+
+export type DashboardModuleId = "kpis" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "ai" | "branches"
+export type DashboardModuleWidth = "full" | "half"
+
+/**
+ * Secciones del Panel en su orden de fábrica. Es la única fuente de ids: el backend guarda el
+ * orden sin conocerlos, así que sumar una sección acá alcanza para que entre en el orden de todos.
+ */
+export const DASHBOARD_MODULES: readonly { id: DashboardModuleId; width: DashboardModuleWidth; titleKey: string }[] = [
+  { id: "kpis", width: "full", titleKey: "dashboard.kpis.title" },
+  { id: "stalled", width: "full", titleKey: "dashboard.stalled.title" },
+  { id: "trend", width: "half", titleKey: "dashboard.trend.title" },
+  { id: "channels", width: "half", titleKey: "dashboard.channels.title" },
+  { id: "revenue", width: "full", titleKey: "dashboard.revenue.title" },
+  { id: "efficiency", width: "full", titleKey: "dashboard.efficiency.title" },
+  { id: "ai", width: "full", titleKey: "dashboard.ai.title" },
+  { id: "branches", width: "full", titleKey: "sucursales.dashboard.title" },
+]
+
+export const DEFAULT_DASHBOARD_ORDER: DashboardModuleId[] = DASHBOARD_MODULES.map((module) => module.id)
+
+const WIDTHS = new Map(DASHBOARD_MODULES.map((module) => [module.id, module.width]))
+
+function isModuleId(id: string): id is DashboardModuleId {
+  return WIDTHS.has(id as DashboardModuleId)
+}
+
+/**
+ * Orden guardado → orden aplicable: descarta ids desconocidos o repetidos y suma las secciones que
+ * falten (las nuevas) detrás de su vecina anterior de fábrica, para que aparezcan en su lugar natural.
+ */
+export function resolveDashboardOrder(saved: readonly string[] | undefined | null): DashboardModuleId[] {
+  const result: DashboardModuleId[] = []
+  for (const id of saved ?? []) {
+    if (isModuleId(id) && !result.includes(id)) result.push(id)
+  }
+  if (result.length === 0) return [...DEFAULT_DASHBOARD_ORDER]
+
+  DEFAULT_DASHBOARD_ORDER.forEach((id, index) => {
+    if (result.includes(id)) return
+    let insertAt = 0
+    for (let previous = index - 1; previous >= 0; previous--) {
+      const position = result.indexOf(DEFAULT_DASHBOARD_ORDER[previous])
+      if (position !== -1) {
+        insertAt = position + 1
+        break
+      }
+    }
+    result.splice(insertAt, 0, id)
+  })
+  return result
+}
+
+/**
+ * Ancho real de cada sección visible. Las de media fila van de a pares consecutivos (emparejamiento
+ * codicioso); una sin pareja ocupa la fila entera para no dejar media fila vacía.
+ */
+export function spanFor(visibleOrder: readonly DashboardModuleId[]): Partial<Record<DashboardModuleId, DashboardModuleWidth>> {
+  const spans: Partial<Record<DashboardModuleId, DashboardModuleWidth>> = {}
+  for (let index = 0; index < visibleOrder.length; index++) {
+    const id = visibleOrder[index]
+    const next = visibleOrder[index + 1]
+    if (WIDTHS.get(id) === "half" && next !== undefined && WIDTHS.get(next) === "half") {
+      spans[id] = "half"
+      spans[next] = "half"
+      index++
+    } else {
+      spans[id] = "full"
+    }
+  }
+  return spans
+}
+
+/**
+ * Mueve sobre el orden completo, ocultas incluidas, para que una sección que hoy no se ve (sin
+ * permiso, sin datos) conserve su posición relativa cuando vuelva a aparecer.
+ */
+export function moveModule(order: DashboardModuleId[], activeId: DashboardModuleId, overId: DashboardModuleId): DashboardModuleId[] {
+  const from = order.indexOf(activeId)
+  const to = order.indexOf(overId)
+  if (from === -1 || to === -1 || from === to) return order
+  return arrayMove(order, from, to)
+}
