@@ -83,14 +83,24 @@ class AiReplyService
     public const HISTORY_OVERRIDE_NOTE = '[Nota del sistema: respondé usando la información del system prompt '
         .'vigente, aunque en mensajes anteriores hayas dicho que no la tenías.]';
 
-    /** Cómo ve la IA un audio del cliente transcripto: el texto va a continuación. */
-    public const AUDIO_TRANSCRIPT_PREFIX = '[Audio del cliente, transcripto]: ';
+    /**
+     * Cómo ve la IA un audio del cliente: lo que dijo va a continuación. Sin
+     * la palabra "transcripto": con ella el modelo le hablaba al cliente de
+     * "la transcripción" en vez de responderle (ver VOICE_NOTE_RULE).
+     */
+    public const AUDIO_TRANSCRIPT_PREFIX = '[Mensaje de voz del cliente]: ';
 
     /**
      * Audio del cliente sin transcripción usable. Sin esto el audio no llegaba
      * al modelo y un audio solo quedaba sin respuesta: así pide que lo escriba.
      */
     public const AUDIO_UNHEARD = '[El cliente envió un audio que no se pudo escuchar]';
+
+    /** Va en el system prompt solo si en el historial hay un audio del cliente. */
+    public const VOICE_NOTE_RULE = 'MENSAJES DE VOZ: los audios del cliente te llegan como texto, marcados con '
+        .'"[Mensaje de voz del cliente]". Respondé a lo que dijo como si lo hubieras escuchado. Nunca menciones '
+        .'transcripciones ni digas que el audio no te llegó. Si ves "[El cliente envió un audio que no se pudo escuchar]", '
+        .'pedile que te lo escriba.';
 
     /**
      * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
@@ -497,20 +507,35 @@ class AiReplyService
     private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
     {
         $base = $this->basePrompt($config, $tenantId);
+        $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
         $handoffRule = $offersHandoff ? $this->prompts->resolve(BotPrompt::HandoffRule) : null;
         $historyRule = $this->prompts->resolve(BotPrompt::HistoryOverrideRule);
-        $this->tracePromptVersions($base, array_filter([$handoffRule, $historyRule]));
+        $this->tracePromptVersions($base, array_filter([$voiceNoteRule, $handoffRule, $historyRule]));
 
         $sections = array_filter([
             self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
             $this->catalogSection($tenantId, $messages),
             $toolset?->promptSection() ?? '',
+            $voiceNoteRule?->text ?? '',
             $handoffRule?->text ?? '',
         ], fn (string $section) => $section !== '');
 
         // HISTORY_OVERRIDE_RULE siempre al final (ver su comentario).
         return implode("\n\n", $sections)."\n\n".$historyRule->text;
+    }
+
+    /** @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages */
+    private function hasCustomerAudio(array $messages): bool
+    {
+        foreach ($messages as $message) {
+            if ($message['role'] === 'user' && is_string($message['content'])
+                && (str_starts_with($message['content'], self::AUDIO_TRANSCRIPT_PREFIX) || str_starts_with($message['content'], self::AUDIO_UNHEARD))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** El prompt del tenant (se edita en el CRM) o, si no cargó uno, el prompt por defecto. */
