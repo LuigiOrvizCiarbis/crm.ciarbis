@@ -46,6 +46,9 @@ import {
   ConversationUnavailableError,
   getConversationMessages,
   getConversationsCursorPage,
+  getConversationCounts,
+  type ConversationCounts,
+  type ConversationListFilters,
   getConversationWithMessages,
   markConversationAsRead,
   markConversationAsUnread,
@@ -102,8 +105,8 @@ import { isExpectedBusinessErrorMessage } from "@/lib/observability/sentry"
 import { ChannelHeader } from "@/components/chat/AccountHeader"
 import { useConversationFilters } from "@/hooks/useConversationFilters"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
-import { StageFilterMenu, matchesStageFilter, stageKeysOf } from "@/components/chat/StageFilterMenu"
-import { AdFilterMenu, adKeysOf, matchesAdFilter } from "@/components/chat/AdFilterMenu"
+import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilterMenu"
+import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useSSEMessages, type MessageStatusUpdate, type MessageReactionUpdate, type HumanHandoffUpdate } from "@/hooks/useSSEMessages"
 import { useTenantSSE } from "@/hooks/useTenantSSE"
@@ -593,6 +596,55 @@ export default function ChatsPage() {
     conversationsRef.current = conversations;
   }, [conversations]);
 
+  // La búsqueda se aplica en el backend cuando se deja de escribir, así no se pide la lista en cada tecla.
+  const [settledSearch, setSettledSearch] = useState("")
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledSearch(searchQuery.trim()), 350)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
+  const channelTypeFilter = filterTypeToChannelType(activeFilter)
+  const listFilters = useMemo<ConversationListFilters>(
+    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, channelType: channelTypeFilter, groupsOnly, term: settledSearch }),
+    [tagFilterSlugs, stageFilter, adFilter, channelTypeFilter, groupsOnly, settledSearch],
+  )
+  const listFiltersRef = useRef(listFilters)
+  useEffect(() => {
+    listFiltersRef.current = listFilters
+  }, [listFilters])
+
+  // Los números de la bandeja (etapas, anuncios y vistas) salen del backend, sobre todos los chats.
+  // null mientras llega el primero; undefined si falló (los menús se muestran sin números).
+  const [chatCounts, setChatCounts] = useState<ConversationCounts | null | undefined>(null)
+  const [chatCountsVersion, setChatCountsVersion] = useState(0)
+  const refreshChatCounts = useCallback(() => setChatCountsVersion((version) => version + 1), [])
+  useEffect(() => {
+    const controller = new AbortController()
+    getConversationCounts({ channelId: selectedChannelId, view: viewType, filters: listFilters }, controller.signal)
+      .then(setChatCounts)
+      .catch(() => {
+        if (!controller.signal.aborted) setChatCounts(undefined)
+      })
+    return () => controller.abort()
+  }, [selectedChannelId, viewType, listFilters, chatCountsVersion])
+  // Lo que mostraría la vista actual con los filtros elegidos: el botón "Mostrar N resultados" de los menús.
+  const viewResultCount = viewType === "review" ? undefined : chatCounts?.views[viewType]
+  // Cada mensaje puede mover los números (no leídos, derivadas, chats nuevos): se piden de nuevo cuando la ráfaga se calma.
+  const countsRefreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const scheduleChatCountsRefresh = useCallback(() => {
+    clearTimeout(countsRefreshTimer.current)
+    countsRefreshTimer.current = setTimeout(refreshChatCounts, 1500)
+  }, [refreshChatCounts])
+  useEffect(() => {
+    // Marcar como leído/no leído avisa por este evento.
+    window.addEventListener("conversations:unread-changed", refreshChatCounts)
+    return () => {
+      window.removeEventListener("conversations:unread-changed", refreshChatCounts)
+      clearTimeout(countsRefreshTimer.current)
+    }
+  }, [refreshChatCounts])
+
   /**
    * Las vistas filtran sobre las páginas cargadas, y una derivada puede haber quedado más abajo.
    * Se piden aparte las que esperan a una persona: se suman a la lista y corrigen el estado de
@@ -602,7 +654,8 @@ export default function ChatsPage() {
   const syncAwaitingHuman = useCallback(async () => {
     const requestVersion = ++awaitingRequestVersion.current
     try {
-      const result = await getConversationsCursorPage({ channelId: selectedChannelId, awaitingHuman: true, perPage: 100 })
+      // Con los filtros de la lista: sin ellos, una búsqueda mostraría además todas las derivadas.
+      const result = await getConversationsCursorPage({ channelId: selectedChannelId, awaitingHuman: true, perPage: 100, filters: listFiltersRef.current })
       if (requestVersion !== awaitingRequestVersion.current) return
       const waiting = new Map(result.data.map((conversation) => [conversation.id, conversation]))
       setConversations((current) => {
@@ -638,6 +691,7 @@ export default function ChatsPage() {
       const result = await getConversationsCursorPage({
         cursor: reset ? null : conversationCursorRef.current,
         channelId: selectedChannelId,
+        filters: listFilters,
       })
       if (requestVersion !== conversationRequestVersion.current) return
 
@@ -668,7 +722,7 @@ export default function ChatsPage() {
         isLoadingMoreConversationsRef.current = false
       }
     }
-  }, [addToast, selectedChannelId, syncAwaitingHuman, t])
+  }, [addToast, selectedChannelId, listFilters, syncAwaitingHuman, t])
 
   const isTemplateFallbackContent = useCallback((content?: string) => {
     if (!content) return false;
@@ -863,11 +917,40 @@ export default function ChatsPage() {
   const selectedChannelIdRef = useRef(selectedChannelId);
   useEffect(() => { selectedChannelIdRef.current = selectedChannelId; }, [selectedChannelId]);
 
-  const tenantRefreshVersionRef = useRef(0);
   const awaitingSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current) }, []);
+  const mergeLatestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(awaitingSyncTimer.current ?? undefined)
+    clearTimeout(mergeLatestTimer.current)
+  }, []);
+
+  /**
+   * Llegó un mensaje de un chat que no está en la lista: puede ser nuevo o haber quedado en
+   * páginas sin cargar o fuera de los filtros. Se pide la primera página con los filtros activos
+   * y se suman arriba los que falten, sin perder lo ya cargado. Si mientras tanto se recargó la
+   * lista (otro filtro, otro canal), la respuesta ya no vale.
+   */
+  const mergeLatestConversations = useCallback(() => {
+    clearTimeout(mergeLatestTimer.current)
+    mergeLatestTimer.current = setTimeout(() => {
+      const requestVersion = conversationRequestVersion.current
+      getConversationsCursorPage({ channelId: selectedChannelIdRef.current, filters: listFiltersRef.current })
+        .then((page) => {
+          if (requestVersion !== conversationRequestVersion.current) return
+          const known = new Set(conversationsRef.current.map((conversation) => conversation.id))
+          const fresh = page.data.filter((conversation) => !known.has(conversation.id))
+          if (fresh.length === 0) return
+          const freshIds = new Set(fresh.map((conversation) => conversation.id))
+          setConversations((current) => [...fresh, ...current.filter((conversation) => !freshIds.has(conversation.id))])
+          // Puede ser un chat nuevo: el contador de cada canal cambia.
+          getChannels().then(setChannels).catch(() => {})
+        })
+        .catch(() => {})
+    }, 1500)
+  }, [])
 
   const handleTenantMessage = useCallback((message: Message) => {
+    scheduleChatCountsRefresh()
     // Un mensaje de la IA puede venir con una derivación nueva: se revisa la lista de las que esperan.
     if (message.sender_type === "system") {
       if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current)
@@ -875,39 +958,27 @@ export default function ChatsPage() {
     }
     // Cualquier respuesta de una persona cierra la derivación en el backend.
     const answeredByHuman = message.sender_type === "user" && message.direction === "outbound"
+    if (!conversationsRef.current.some((conversation) => conversation.id === message.conversation_id)) {
+      mergeLatestConversations()
+      return
+    }
     setConversations(prev => {
       const idx = prev.findIndex(c => c.id === message.conversation_id);
-      if (idx !== -1) {
-        const updated = {
-          ...prev[idx],
-          ...(answeredByHuman ? { humanHandoff: null } : {}),
-          last_message: getRealtimeMessagePreview(
-            message,
-            prev[idx].last_message
-          ),
-          updated_at: message.created_at,
-        };
-        const next = [...prev];
-        next.splice(idx, 1);
-        return [updated, ...next];
-      }
-      // New conversation — refetch respecting the active channel filter
-      const channelId = selectedChannelIdRef.current;
-      const version = ++tenantRefreshVersionRef.current;
-      getConversationsCursorPage({ channelId }).then(data => {
-        if (version !== tenantRefreshVersionRef.current) return;
-        if (selectedChannelIdRef.current !== channelId) return;
-        setConversations(data.data);
-        conversationCursorRef.current = data.nextCursor;
-        setHasMoreConversations(data.hasMore);
-        hasMoreConversationsRef.current = data.hasMore;
-        void syncAwaitingHuman();
-      }).catch(() => {});
-      // Refresh channel list so conversations_count stays in sync after a new chat lands
-      getChannels().then(setChannels).catch(() => {});
-      return prev;
+      if (idx === -1) return prev;
+      const updated = {
+        ...prev[idx],
+        ...(answeredByHuman ? { humanHandoff: null } : {}),
+        last_message: getRealtimeMessagePreview(
+          message,
+          prev[idx].last_message
+        ),
+        updated_at: message.created_at,
+      };
+      const next = [...prev];
+      next.splice(idx, 1);
+      return [updated, ...next];
     });
-  }, [getRealtimeMessagePreview, syncAwaitingHuman]);
+  }, [getRealtimeMessagePreview, syncAwaitingHuman, scheduleChatCountsRefresh, mergeLatestConversations]);
 
   useTenantSSE({
     onMessage: handleTenantMessage,
@@ -980,71 +1051,27 @@ export default function ChatsPage() {
     ))
   }, [filteredConversations, tagFilterSlugs, stageFilter, adFilter])
 
-  // Chats por etapa con todos los filtros menos el de etapas: lo que mostraría elegirla.
-  const stageFilterCounts = useMemo(() => {
-    const selectedTags = new Set(tagFilterSlugs)
-    const ads = new Set(adFilter)
-    const counts = new Map<string, number>()
-    filteredConversations.forEach((conversation) => {
-      if (selectedTags.size > 0 && !conversation.tags?.some((tag) => selectedTags.has(tag.slug))) return
-      if (!matchesAdFilter(conversation, ads)) return
-      if (!matchesConversationView(conversation, viewType)) return
-      stageKeysOf(conversation).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1))
-    })
-    return counts
-  }, [filteredConversations, tagFilterSlugs, adFilter, viewType])
-
-  // Chats por anuncio con todos los filtros menos el de anuncios: lo que mostraría elegirlo.
-  const adFilterCounts = useMemo(() => {
-    const selectedTags = new Set(tagFilterSlugs)
-    const stages = new Set(stageFilter)
-    const counts = new Map<string, number>()
-    filteredConversations.forEach((conversation) => {
-      if (selectedTags.size > 0 && !conversation.tags?.some((tag) => selectedTags.has(tag.slug))) return
-      if (!matchesStageFilter(conversation, stages)) return
-      if (!matchesConversationView(conversation, viewType)) return
-      adKeysOf(conversation).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1))
-    })
-    return counts
-  }, [filteredConversations, tagFilterSlugs, stageFilter, viewType])
-
-  const conversationViewCounts = useMemo(() => ({
-    inbox: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "inbox")).length,
-    unread: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "unread")).length,
-    waiting: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "waiting")).length,
-    archived: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "archived")).length,
+  const conversationViewCounts = {
+    inbox: chatCounts?.views.inbox ?? null,
+    unread: chatCounts?.views.unread ?? null,
+    waiting: chatCounts?.views.waiting ?? null,
+    archived: chatCounts?.views.archived ?? null,
     review: mailReviewCount,
-  }), [tagFilteredConversations, mailReviewCount])
+  }
 
-  const visibleConversations = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase()
-
-    return tagFilteredConversations.filter((conversation) => {
-      if (!matchesConversationView(conversation, viewType)) return false
-      if (!normalizedQuery) return true
-
-      const contactName = conversation.contact?.name?.toLowerCase() ?? ""
-      const contactPhone = conversation.contact?.phone?.toLowerCase() ?? ""
-      const lastMessage = conversation.last_message?.toLowerCase() ?? ""
-      const channelName = conversation.channel?.name?.toLowerCase() ?? ""
-
-      return (
-        contactName.includes(normalizedQuery) ||
-        contactPhone.includes(normalizedQuery) ||
-        lastMessage.includes(normalizedQuery) ||
-        channelName.includes(normalizedQuery)
-      )
-    })
-  }, [tagFilteredConversations, searchQuery, viewType])
+  const visibleConversations = useMemo(
+    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType)),
+    [tagFilteredConversations, viewType],
+  )
 
   useEffect(() => {
     getMailIntakeCount().then(({ data }) => setMailReviewCount(data.pending)).catch(() => undefined)
   }, [])
 
-  // Búsqueda server-side por contenido de mensajes (debounce; el filtro client-side sigue instantáneo)
+  // Chats cuyo historial de mensajes coincide con la búsqueda, con los filtros de la bandeja.
+  // El backend deja afuera los que ya trae la lista, así cada chat aparece una sola vez.
   useEffect(() => {
-    const query = searchQuery.trim()
-    if (query.length < 2) {
+    if (settledSearch.length < 2) {
       setMessageSearchResults([])
       setIsSearchingMessages(false)
       return
@@ -1052,46 +1079,21 @@ export default function ChatsPage() {
 
     let cancelled = false
     setIsSearchingMessages(true)
-    const timeout = setTimeout(async () => {
-      try {
-        const results = await searchConversationsByContent(query, { channelId: selectedChannelId })
+    searchConversationsByContent(settledSearch, { channelId: selectedChannelId, view: viewType, filters: listFilters })
+      .then((results) => {
         if (!cancelled) setMessageSearchResults(results)
-      } catch {
+      })
+      .catch(() => {
         if (!cancelled) setMessageSearchResults([])
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setIsSearchingMessages(false)
-      }
-    }, 400)
+      })
 
     return () => {
       cancelled = true
-      clearTimeout(timeout)
     }
-  }, [searchQuery, selectedChannelId])
-
-  // Los resultados por contenido respetan los mismos filtros activos que la lista
-  // principal (tipo de canal, no-leídos, tags y vista), además del dedupe.
-  const messageOnlyResults = useMemo(() => {
-    if (searchQuery.trim().length < 2) return []
-
-    const visibleIds = new Set(visibleConversations.map((c) => c.id))
-    const tagSet = new Set(tagFilterSlugs)
-    const stageSet = new Set(stageFilter)
-    const adSet = new Set(adFilter)
-    const targetType = filterTypeToChannelType(activeFilter)
-    const matchingChannelIds = targetType
-      ? new Set(channels.filter((ch) => ch.type === targetType).map((ch) => ch.id))
-      : null
-
-    return messageSearchResults.filter((conversation) => {
-      if (visibleIds.has(conversation.id)) return false
-      if (matchingChannelIds && !matchingChannelIds.has(conversation.channelId)) return false
-      if (tagSet.size > 0 && !conversation.tags?.some((tag) => tagSet.has(tag.slug))) return false
-      if (!matchesStageFilter(conversation, stageSet)) return false
-      if (!matchesAdFilter(conversation, adSet)) return false
-      return matchesConversationView(conversation, viewType)
-    })
-  }, [messageSearchResults, visibleConversations, searchQuery, activeFilter, channels, tagFilterSlugs, stageFilter, adFilter, viewType])
+  }, [settledSearch, selectedChannelId, viewType, listFilters])
 
   // Channels and the first lightweight cursor page are independent.
   useEffect(() => {
@@ -1216,6 +1218,8 @@ export default function ChatsPage() {
     if (!currentConversation || currentConversation.id !== selectedConversationId) return;
     if (selectedChannelId && currentConversation.channelId !== selectedChannelId) return;
     if (isLoading || conversations.some((c) => c.id === currentConversation.id)) return;
+    // Con búsqueda, la lista es lo que encontró el backend: sumar el chat abierto la contradiría.
+    if (settledSearch) return;
 
     // Sin mensajes: la lista sólo necesita el resumen.
     const entry: Conversation = { ...currentConversation, messages: undefined };
@@ -1226,7 +1230,7 @@ export default function ChatsPage() {
       if (index === -1) return [...prev, entry];
       return [...prev.slice(0, index), entry, ...prev.slice(index)];
     });
-  }, [conversations, currentConversation, isLoading, selectedChannelId, selectedConversationId]);
+  }, [conversations, currentConversation, isLoading, selectedChannelId, selectedConversationId, settledSearch]);
 
   useEffect(() => {
     const userId = user?.id;
@@ -1311,7 +1315,6 @@ export default function ChatsPage() {
   }
 
   const handleFilterChange = (filter: FilterType) => {
-    tenantRefreshVersionRef.current++
     setActiveFilter(filter)
     setViewType("inbox")
     setSelectedChannel(null)
@@ -1398,7 +1401,6 @@ export default function ChatsPage() {
   }, [selectedConversationId])
 
   const handleBackToChannels = useCallback(() => {
-    tenantRefreshVersionRef.current++
     setSelectedChannel(null)
     setSelectedChannelId(null)
     setSelectedConversationId(null)
@@ -1406,7 +1408,6 @@ export default function ChatsPage() {
   }, [router])
 
   const handleChannelSelect = useCallback((channelId: number) => {
-    tenantRefreshVersionRef.current++
     setSelectedChannel(channelId)
     setSelectedChannelId(channelId)
 
@@ -1607,6 +1608,7 @@ export default function ChatsPage() {
 
     try {
       await archiveConversation(targetId, next);
+      refreshChatCounts();
     } catch (error) {
       setConversations((prev) => prev.map((c) =>
         c.id === targetId ? { ...c, archived: previous } : c
@@ -1618,7 +1620,7 @@ export default function ChatsPage() {
         description: error instanceof Error ? error.message : t("chats.unknownError"),
       });
     }
-  }, [selectedConversationId, addToast, t]);
+  }, [selectedConversationId, addToast, t, refreshChatCounts]);
 
   const handleToggleAiAutoreply = useCallback(async (enabled: boolean) => {
     if (!selectedConversationId) return;
@@ -2115,8 +2117,9 @@ export default function ChatsPage() {
 
 
   const refreshConversations = useCallback(async () => {
+    refreshChatCounts()
     await loadConversationPage(true)
-  }, [loadConversationPage])
+  }, [loadConversationPage, refreshChatCounts])
 
   const handleToggleSelectionMode = useCallback(() => {
     setSelectionMode((prev) => {
@@ -2314,7 +2317,7 @@ export default function ChatsPage() {
     setBroadcastOpen(true)
   }, [broadcastTarget, addToast, t])
 
-  const viewOptions: { key: ConversationView; label: string; title: string; count: number }[] = [
+  const viewOptions: { key: ConversationView; label: string; title: string; count: number | null }[] = [
     { key: "inbox", label: t("chats.views.inbox"), title: t("chats.views.inbox"), count: conversationViewCounts.inbox },
     { key: "unread", label: t("chats.views.unread"), title: t("chats.views.unread"), count: conversationViewCounts.unread },
     { key: "waiting", label: t("chats.views.waiting"), title: t("chats.views.waitingHint"), count: conversationViewCounts.waiting },
@@ -2337,9 +2340,9 @@ export default function ChatsPage() {
       >
         {viewOptions.map((item) => {
           const isActive = viewType === item.key
-          const hasUnreadCount = item.key === "unread" && item.count > 0
+          const hasUnreadCount = item.key === "unread" && (item.count ?? 0) > 0
           // Que haya derivadas esperando es lo urgente de la bandeja: el contador va en ámbar.
-          const hasWaiting = item.key === "waiting" && item.count > 0
+          const hasWaiting = item.key === "waiting" && (item.count ?? 0) > 0
           return (
             <button
               key={item.key}
@@ -2365,7 +2368,7 @@ export default function ChatsPage() {
                         : "border-border bg-background/80 text-muted-foreground"
                 }`}
               >
-                {item.count > 99 ? "99+" : item.count}
+                {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
               </span>
               <span className="max-w-full truncate leading-none">{item.label}</span>
               <span
@@ -2403,15 +2406,16 @@ export default function ChatsPage() {
         <StageFilterMenu
           selected={stageFilter}
           onChange={setStageFilter}
-          counts={stageFilterCounts}
-          resultCount={visibleConversations.length}
+          counts={chatCounts?.stages}
+          countsLoading={chatCounts === null}
+          resultCount={viewResultCount}
           onShowResults={() => setIsChannelsSheetOpen(false)}
         />
         <AdFilterMenu
           selected={adFilter}
           onChange={setAdFilter}
-          counts={adFilterCounts}
-          resultCount={visibleConversations.length}
+          counts={chatCounts?.ads}
+          resultCount={viewResultCount}
           onShowResults={() => setIsChannelsSheetOpen(false)}
         />
       </div>
@@ -2527,17 +2531,20 @@ export default function ChatsPage() {
                     {viewOptions.map((item) => (
                       <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
                         <span className="flex-1">{item.label}</span>
-                        <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && item.count > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
-                          {item.count > 99 ? "99+" : item.count}
+                        <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
+                          {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
                         </span>
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                {listedConversations.length}
-              </span>
+              {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
+              {viewResultCount !== undefined && (
+                <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                  {viewResultCount}
+                </span>
+              )}
             </div>
             <ConversationList
               compact
@@ -2546,7 +2553,7 @@ export default function ChatsPage() {
               isLoading={isLoading && listedConversations.length === 0}
               selectedConversationId={selectedConversationId}
               onConversationClick={handleConversationClick}
-              messageResults={messageOnlyResults}
+              messageResults={messageSearchResults}
               isSearchingMessages={isSearchingMessages}
               hasMore={hasMoreConversations}
               isLoadingMore={isLoadingMoreConversations}
@@ -2573,7 +2580,6 @@ export default function ChatsPage() {
 
             <ChannelHeader
               channel={activeChannel}
-              conversationCount={filteredConversations.length}
               onBack={handleBackToChannels}
             />
           )}
@@ -2738,7 +2744,7 @@ export default function ChatsPage() {
                 selectionMode={selectionMode}
                 selectedIds={selectedConversationIds}
                 onToggleSelect={handleToggleSelectConversation}
-                messageResults={messageOnlyResults}
+                messageResults={messageSearchResults}
                 isSearchingMessages={isSearchingMessages}
                 hasMore={hasMoreConversations}
                 isLoadingMore={isLoadingMoreConversations}
@@ -2834,7 +2840,11 @@ export default function ChatsPage() {
                   setConversations(prev => prev.map(c => c.id === selectedConversationId ? { ...c, pipeline_stage_id: stage } : c))
                 }}
                 onOpportunityStagesChange={(chatId, stageIds) => {
+                  const known = conversations.find((c) => c.id === chatId)?.opportunity_stage_ids ?? []
+                  const changed = known.length !== stageIds.length || stageIds.some((id) => !known.includes(id))
+                  if (!changed) return
                   setConversations(prev => prev.map(c => c.id === chatId ? { ...c, opportunity_stage_ids: stageIds } : c))
+                  refreshChatCounts()
                 }}
                 onChangePriority={(priority) => {
                   chatHandlers.handleChangePriority(selectedConversationId)(priority)

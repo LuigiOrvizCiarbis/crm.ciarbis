@@ -57,6 +57,11 @@ class Opportunity extends Model
                 return;
             }
 
+            // Moverla de etapa es actividad del negocio; al crearla, la actividad es su alta.
+            if (! $opportunity->isDirty('last_activity_at')) {
+                $opportunity->last_activity_at = $opportunity->exists ? now() : ($opportunity->created_at ?? now());
+            }
+
             if ($stage?->outcome !== null) {
                 $opportunity->status = $stage->outcome;
             } elseif (! $opportunity->isDirty('status')

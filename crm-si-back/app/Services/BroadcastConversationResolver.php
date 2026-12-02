@@ -5,8 +5,6 @@ namespace App\Services;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
-use App\Models\PipelineStage;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
 
@@ -78,22 +76,6 @@ class BroadcastConversationResolver
                 ]);
 
                 throw $e;
-            }
-        }
-
-        if (! $conversation->pipeline_stage_id) {
-            $defaultStage = PipelineStage::withoutGlobalScopes()
-                ->where('tenant_id', $channel->tenant_id)
-                ->whereHas('pipeline', fn ($query) => $query->where('is_default', true))
-                ->where(fn (Builder $query): Builder => $query
-                    ->where('is_default', true)
-                    ->orWhereNotNull('id'))
-                ->orderByDesc('is_default')
-                ->orderBy('sort_order', 'asc')
-                ->first();
-
-            if ($defaultStage) {
-                $conversation->update(['pipeline_stage_id' => $defaultStage->id]);
             }
         }
 

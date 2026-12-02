@@ -428,18 +428,18 @@ function StageDot({ color }: { color?: string }) {
   return <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color ?? "var(--muted-foreground)" }} />
 }
 
-/** Claves de etapa de un chat: la suya y las de sus oportunidades, o «sin etapa». */
-export function stageKeysOf(conversation: { pipeline_stage_id?: number | null; opportunity_stage_ids?: number[] }) {
-  const ids = [conversation.pipeline_stage_id, ...(conversation.opportunity_stage_ids ?? [])].filter(Boolean)
+/** Claves de etapa de un chat: las de sus oportunidades listadas, o «sin etapa». */
+export function stageKeysOf(conversation: { opportunity_stage_ids?: number[] }) {
+  const ids = conversation.opportunity_stage_ids ?? []
   return ids.length ? [...new Set(ids.map(String))] : [NO_STAGE_FILTER]
 }
 
 /**
- * Si el chat entra en el filtro: por su etapa o por la de alguna de sus
- * oportunidades. «Sin etapa» es no tener ninguna de las dos. Sin selección, entra todo.
+ * Si el chat entra en el filtro: por la etapa de alguna de sus oportunidades.
+ * «Sin etapa» es no tener ninguna. Sin selección, entra todo.
  */
 export function matchesStageFilter(
-  conversation: { pipeline_stage_id?: number | null; opportunity_stage_ids?: number[] },
+  conversation: { opportunity_stage_ids?: number[] },
   selected: Set<string>,
 ) {
   if (selected.size === 0) return true

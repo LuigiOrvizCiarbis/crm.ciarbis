@@ -9,6 +9,7 @@ use App\Jobs\FetchLinkPreviewJob;
 use App\Jobs\NotifyInboundMessageJob;
 use App\Models\ManualAiDraft;
 use App\Models\Message;
+use App\Services\ConversationOpportunityService;
 use App\Services\HumanHandoffService;
 use App\Services\LinkPreviewService;
 
@@ -17,6 +18,7 @@ class MessageObserver
     public function created(Message $message): void
     {
         $message->conversation?->syncLastMessageSummary();
+        app(ConversationOpportunityService::class)->handleMessage($message);
         $drafts = ManualAiDraft::withoutGlobalScopes()
             ->where('conversation_id', $message->conversation_id)
             ->whereIn('status', ['pending', 'ready'])

@@ -8,6 +8,7 @@ use App\Events\ManualAiDraftUpdated;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdReferralResource;
 use App\Jobs\SendBroadcastMessageJob;
+use App\Models\AdReferral;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -15,6 +16,7 @@ use App\Models\ManualAiDraft;
 use App\Models\Message;
 use App\Models\Opportunity;
 use App\Models\PipelineStage;
+use App\Models\User;
 use App\Models\WhatsAppTemplate;
 use App\Services\AiTypingIndicatorService;
 use App\Services\ConversationStageService;
@@ -22,6 +24,7 @@ use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
 use App\Services\WhatsAppMessageService;
 use App\Support\TemplateHeaderMediaRules;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -35,27 +38,22 @@ class ConversationController extends Controller
     {
         $this->authorize('viewAny', Conversation::class);
 
-        $request->validate([
+        $this->validateListFilters($request, [
             'search' => 'sometimes|string|min:2|max:100',
             'per_page' => 'sometimes|integer|min:1|max:100',
             'cursor_mode' => 'sometimes|boolean',
-            'awaiting_human' => 'sometimes|boolean',
         ]);
 
-        $contactId = $request->query('contact_id');
-        $channelId = $request->query('channel_id');
-        $filterByUserId = $request->query('user_id');
-
         $user = $request->user();
-        $canViewAny = $user->can('conversations.view_any');
 
-        $q = Conversation::query()
+        $q = $this->filteredConversations($request)
             ->with([
                 'contact:id,name,phone,avatar_path,blocked_at',
                 'channel:id,name,type',
                 'tags',
-                // Sólo las etapas: la bandeja filtra por etapa en cualquier pipeline.
-                'opportunities:id,conversation_id,pipeline_stage_id',
+                // Sólo las etapas de las oportunidades listadas: la bandeja filtra por etapa en cualquier pipeline.
+                'opportunities' => fn ($opportunities) => $opportunities->listedFor($user)
+                    ->select('id', 'conversation_id', 'pipeline_stage_id'),
                 'whatsappGroup:id,conversation_id,subject,status,group_id,total_participant_count,invite_link',
                 'activeHumanHandoff',
                 'latestAdReferral',
@@ -67,57 +65,7 @@ class ConversationController extends Controller
                     ->whereNull('mail_parent_message_id')
                     ->whereNull('read_at')
                     ->whereNull('deleted_at');
-            }])
-            ->visibleTo($user);
-
-        if ($canViewAny && $filterByUserId) {
-            $q->where(function ($query) use ($filterByUserId) {
-                $query->whereHas('users', function ($q) use ($filterByUserId) {
-                    $q->where('users.id', $filterByUserId);
-                })
-                    ->orWhereHas('channel', function ($q) use ($filterByUserId) {
-                        $q->where('user_id', $filterByUserId);
-                    });
-            });
-        }
-
-        if ($contactId) {
-            $q->where('contact_id', $contactId);
-        }
-        if ($channelId) {
-            $channel = Channel::with('users:id')->findOrFail($channelId);
-            $channelUserIds = $channel->users
-                ->pluck('id')
-                ->push($channel->user_id)
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
-
-            $q->where(function ($query) use ($channelId, $channelUserIds) {
-                $query->where('channel_id', $channelId);
-
-                if ($channelUserIds !== []) {
-                    $query->orWhereIn('assigned_to', $channelUserIds)
-                        ->orWhereHas('users', function ($userQuery) use ($channelUserIds) {
-                            $userQuery->whereIn('users.id', $channelUserIds);
-                        });
-                }
-            });
-        }
-
-        if ($request->filled('tags')) {
-            $q->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
-        }
-
-        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
-            $q->where('conversations.branch_id', (int) $request->query('branch_id'));
-        }
-
-        // Derivadas que todavía esperan a una persona: la primera respuesta humana las cierra.
-        if ($request->boolean('awaiting_human')) {
-            $q->whereHas('humanHandoffs', fn ($handoffs) => $handoffs->whereIn('status', ['pending', 'acknowledged']));
-        }
+            }]);
 
         $search = trim((string) $request->query('search', ''));
         if ($search !== '' && mb_strlen($search) >= 2) {
@@ -358,10 +306,89 @@ class ConversationController extends Controller
         return response()->json($messages);
     }
 
+    /**
+     * Los números de la bandeja, contados sobre todos los chats con los
+     * filtros activos. Cada grupo ignora su propio filtro (lo que mostraría
+     * elegir esa opción): etapas sin `stages`, anuncios sin `ads`, vistas sin `view`.
+     */
+    public function counts(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Conversation::class);
+        $this->validateListFilters($request);
+
+        return response()->json(['data' => [
+            'stages' => $this->stageCounts($this->filteredConversations($request, except: 'stages'), $request->user()),
+            'ads' => $this->adCounts($this->filteredConversations($request, except: 'ads')),
+            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view')),
+        ]]);
+    }
+
+    /**
+     * Chats por etapa: cuentan en cada etapa donde tienen alguna oportunidad
+     * listada; `none`, los que no tienen ninguna con etapa.
+     *
+     * @return array<int|string, int>
+     */
+    private function stageCounts(Builder $conversations, User $user): array
+    {
+        $counts = Opportunity::query()->listedFor($user)
+            ->whereNotNull('pipeline_stage_id')
+            ->whereIn('conversation_id', (clone $conversations)->select('conversations.id'))
+            ->groupBy('pipeline_stage_id')
+            ->selectRaw('pipeline_stage_id, COUNT(DISTINCT conversation_id) AS total')
+            ->pluck('total', 'pipeline_stage_id')
+            ->map(fn ($total) => (int) $total)
+            ->all();
+
+        $counts['none'] = $conversations
+            ->whereDoesntHave('opportunities', fn ($opportunities) => $this->stagedOpportunities($opportunities, $user))
+            ->count();
+
+        return $counts;
+    }
+
+    /**
+     * Chats por anuncio de su historial; `any`, los que vinieron de alguno.
+     *
+     * @return array<string, int>
+     */
+    private function adCounts(Builder $conversations): array
+    {
+        $counts = AdReferral::withoutGlobalScopes()
+            ->whereNotNull('ad_id')
+            ->whereIn('conversation_id', (clone $conversations)->select('conversations.id'))
+            ->groupBy('ad_id')
+            ->selectRaw('ad_id, COUNT(DISTINCT conversation_id) AS total')
+            ->pluck('total', 'ad_id')
+            ->map(fn ($total) => (int) $total)
+            ->all();
+
+        $counts['any'] = $conversations->whereHas('adReferrals')->count();
+
+        return $counts;
+    }
+
+    /** @return array<string, int> Chats de cada vista de la bandeja. */
+    private function viewCounts(Builder $conversations): array
+    {
+        return collect(['inbox', 'unread', 'waiting', 'archived'])
+            ->mapWithKeys(function (string $view) use ($conversations) {
+                $query = clone $conversations;
+                $this->applyViewFilter($query, $view);
+
+                return [$view => $query->count()];
+            })
+            ->all();
+    }
+
     public function updateStage(Request $request, ConversationStageService $stages, $id)
     {
         $conversation = Conversation::where('id', $id)->firstOrFail();
         $this->authorize('changeStage', $conversation);
+
+        if ($conversation->isGroup()) {
+            return response()->json(['message' => 'Los grupos no tienen etapa.'], 422);
+        }
 
         $validated = $request->validate([
             'pipeline_stage_id' => 'required|exists:pipeline_stages,id',
@@ -388,7 +415,7 @@ class ConversationController extends Controller
 
         $stages->assign($conversation, $stage, isset($validated['value']) ? (float) $validated['value'] : null);
 
-        return response()->json($conversation);
+        return response()->json($conversation->refresh());
     }
 
     public function bulkStage(Request $request, ConversationStageService $stages): JsonResponse
@@ -1042,6 +1069,212 @@ class ConversationController extends Controller
         Conversation::query()
             ->whereIn('id', $conversationIds)
             ->update(['manual_unread' => true]);
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function validateListFilters(Request $request, array $extra = []): void
+    {
+        $request->validate([
+            ...$extra,
+            'awaiting_human' => 'sometimes|boolean',
+            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
+            'channel_type' => 'sometimes|integer',
+            'groups_only' => 'sometimes|boolean',
+            'stages' => 'sometimes|string|max:1000',
+            'ads' => 'sometimes|string|max:2000',
+            'term' => 'sometimes|nullable|string|max:100',
+            'exclude_term' => 'sometimes|nullable|string|max:100',
+        ]);
+    }
+
+    /**
+     * Chats visibles para el usuario con los filtros de la bandeja aplicados
+     * (todos salvo `search`, la búsqueda en mensajes), compartido por index y
+     * counts. `$except` deja afuera un filtro para contar sus opciones.
+     */
+    private function filteredConversations(Request $request, ?string $except = null): Builder
+    {
+        $user = $request->user();
+        $query = Conversation::query()->visibleTo($user);
+
+        $filterByUserId = $request->query('user_id');
+        if ($filterByUserId && $user->can('conversations.view_any')) {
+            $query->where(fn ($inner) => $inner
+                ->whereHas('users', fn ($users) => $users->where('users.id', $filterByUserId))
+                ->orWhereHas('channel', fn ($channel) => $channel->where('user_id', $filterByUserId)));
+        }
+
+        if ($request->filled('contact_id')) {
+            $query->where('contact_id', $request->query('contact_id'));
+        }
+
+        if ($request->filled('channel_id')) {
+            $this->applyChannelFilter($query, (int) $request->query('channel_id'));
+        }
+
+        if ($request->filled('channel_type')) {
+            $query->whereIn('conversations.channel_id', Channel::where('type', $request->integer('channel_type'))->select('id'));
+        }
+
+        if ($request->boolean('groups_only')) {
+            $query->where('conversations.kind', 'group');
+        }
+
+        if ($request->filled('tags')) {
+            $query->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
+        }
+
+        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
+            $query->where('conversations.branch_id', (int) $request->query('branch_id'));
+        }
+
+        // Derivadas que todavía esperan a una persona: la primera respuesta humana las cierra.
+        if ($request->boolean('awaiting_human')) {
+            $query->whereHas('humanHandoffs', fn ($handoffs) => $handoffs->whereIn('status', ['pending', 'acknowledged']));
+        }
+
+        $term = trim((string) $request->query('term', ''));
+        if ($term !== '') {
+            $query->where(fn (Builder $inner) => $this->matchTerm($inner, $term));
+        }
+
+        // La búsqueda en mensajes deja afuera lo que ya encontró `term`: así cada chat aparece una sola vez.
+        $excludedTerm = trim((string) $request->query('exclude_term', ''));
+        if ($excludedTerm !== '') {
+            $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
+        }
+
+        if ($request->filled('ads') && $except !== 'ads') {
+            $this->applyAdFilter($query, (string) $request->query('ads'));
+        }
+
+        if ($request->filled('view') && $except !== 'view') {
+            $this->applyViewFilter($query, (string) $request->query('view'));
+        }
+
+        if ($except !== 'stages') {
+            $this->applyStageFilter($query, $request);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Búsqueda de la bandeja: nombre o teléfono del contacto, asunto del grupo,
+     * nombre del canal o último mensaje. Un texto con forma de teléfono también
+     * compara sólo dígitos ("11 5555" encuentra "+541155550000").
+     */
+    private function matchTerm(Builder $query, string $term): void
+    {
+        $like = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        $pattern = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+        $digits = preg_replace('/\D/', '', $term);
+        $isPhone = $digits !== '' && preg_match('/^[\d\s()+-]+$/', $term) === 1;
+        $matches = fn (string $column) => "{$column} {$like} ? escape '\\'";
+
+        // COALESCE: con NULL la comparación da NULL y `exclude_term` dejaría afuera chats sin último mensaje.
+        $query->whereRaw($matches("COALESCE(conversations.last_message_content, '')"), [$pattern])
+            ->orWhereHas('contact', fn (Builder $contact) => $contact
+                ->where(fn (Builder $fields) => $fields
+                    ->whereRaw($matches('name'), [$pattern])
+                    ->orWhereRaw($matches('phone'), [$pattern])
+                    ->when($isPhone, fn (Builder $phone) => $phone->orWhereRaw(
+                        "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?",
+                        ['%'.$digits.'%'],
+                    ))))
+            ->orWhereHas('whatsappGroup', fn (Builder $group) => $group->whereRaw($matches('subject'), [$pattern]))
+            ->orWhereHas('channel', fn (Builder $channel) => $channel->whereRaw($matches('name'), [$pattern]));
+    }
+
+    /** Chats del canal y los derivados a sus usuarios: conservan el channel_id original. */
+    private function applyChannelFilter(Builder $query, int $channelId): void
+    {
+        $channel = Channel::with('users:id')->findOrFail($channelId);
+        $channelUserIds = $channel->users->pluck('id')->push($channel->user_id)->filter()->unique()->values()->all();
+
+        $query->where(function ($inner) use ($channelId, $channelUserIds) {
+            $inner->where('channel_id', $channelId);
+            if ($channelUserIds !== []) {
+                $inner->orWhereIn('assigned_to', $channelUserIds)
+                    ->orWhereHas('users', fn ($users) => $users->whereIn('users.id', $channelUserIds));
+            }
+        });
+    }
+
+    /** `ads=any,<ad_id>`: el chat vino de algún anuncio, o de alguno de esos. */
+    private function applyAdFilter(Builder $query, string $ads): void
+    {
+        $tokens = array_values(array_filter(array_map('trim', explode(',', $ads))));
+        if ($tokens === []) {
+            return;
+        }
+
+        $query->whereHas('adReferrals', fn ($referrals) => in_array('any', $tokens, true)
+            ? $referrals
+            : $referrals->whereIn('ad_id', $tokens));
+    }
+
+    /** Vistas de la bandeja; "Por revisar" muestra mails, no chats. */
+    private function applyViewFilter(Builder $query, string $view): void
+    {
+        if ($view === 'review') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        if ($view === 'archived') {
+            $query->whereNotNull('conversations.archived_at');
+
+            return;
+        }
+
+        $query->whereNull('conversations.archived_at');
+
+        if ($view === 'unread') {
+            $query->where(fn ($inner) => $inner
+                ->where('conversations.manual_unread', true)
+                ->orWhereHas('messages', fn ($messages) => $messages
+                    ->where('direction', MessageDirection::INBOUND)
+                    ->whereNull('mail_parent_message_id')
+                    ->whereNull('read_at')
+                    ->whereNull('deleted_at')));
+        } elseif ($view === 'waiting') {
+            $query->whereHas('humanHandoffs', fn ($handoffs) => $handoffs->whereIn('status', ['pending', 'acknowledged']));
+        }
+    }
+
+    /**
+     * `stages=<id>,<id>,none`: el chat tiene alguna oportunidad listada en esas
+     * etapas o, con `none`, ninguna con etapa. Ids ajenos no matchean nada.
+     */
+    private function applyStageFilter(Builder $query, Request $request): void
+    {
+        $tokens = array_values(array_filter(array_map('trim', explode(',', (string) $request->query('stages', '')))));
+        if ($tokens === []) {
+            return;
+        }
+
+        $user = $request->user();
+        $includeNone = in_array('none', $tokens, true);
+        $stageIds = array_values(array_map('intval', array_filter($tokens, 'ctype_digit')));
+
+        $query->where(function (Builder $inner) use ($stageIds, $includeNone, $user) {
+            $inner->whereRaw('1 = 0');
+            if ($stageIds !== []) {
+                $inner->orWhereHas('opportunities', fn ($opportunities) => $opportunities->listedFor($user)
+                    ->whereIn('pipeline_stage_id', $stageIds));
+            }
+            if ($includeNone) {
+                $inner->orWhereDoesntHave('opportunities', fn ($opportunities) => $this->stagedOpportunities($opportunities, $user));
+            }
+        });
+    }
+
+    /** Las oportunidades que ubican al chat en una etapa. */
+    private function stagedOpportunities(Builder $opportunities, User $user): Builder
+    {
+        return $opportunities->listedFor($user)->whereNotNull('pipeline_stage_id');
     }
 
     private function parseTagSlugs(string $tags): array
