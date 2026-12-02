@@ -189,11 +189,11 @@ class CatalogProductSearch
                 static fn (array $block): string => $block['type'] === 'text' ? (string) ($block['text'] ?? '') : '',
                 $content,
             ));
-            $text = trim(str_replace(AiReplyService::HISTORY_OVERRIDE_NOTE, '', $text));
+            $text = trim(str_replace([AiReplyService::HISTORY_OVERRIDE_NOTE, AiReplyService::AUDIO_UNHEARD, AiReplyService::AUDIO_TRANSCRIPT_PREFIX], '', $text));
             $text = trim(preg_replace('/^\[El cliente envió una imagen\]\s*/u', '', $text));
             if ($text === '') {
-                // Una imagen sin texto no debe reutilizar como consulta el
-                // mensaje anterior del cliente.
+                // Una imagen sin texto o un audio sin transcribir no deben
+                // reutilizar como consulta el mensaje anterior del cliente.
                 break;
             }
             $texts[] = $text;

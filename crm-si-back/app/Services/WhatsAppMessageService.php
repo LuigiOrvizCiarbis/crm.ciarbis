@@ -1192,7 +1192,9 @@ class WhatsAppMessageService
         }
 
         $mediaUrl = $metaResponse->json('url');
-        $mimeType = $metaResponse->json('mime_type', 'application/octet-stream');
+        // Sin parámetros, como en Instagram y Messenger: las notas de voz llegan
+        // como "audio/ogg; codecs=opus" y con eso se guardaban como .bin.
+        $mimeType = trim(explode(';', (string) $metaResponse->json('mime_type', 'application/octet-stream'))[0]);
 
         $fileResponse = Http::withToken($accessToken)->timeout(30)->get($mediaUrl);
 
@@ -1503,7 +1505,7 @@ class WhatsAppMessageService
 
     /**
      * Despacha la generación de respuesta automática de IA si corresponde:
-     * mensaje entrante de texto del contacto, conversación con auto-respuesta
+     * mensaje entrante de texto, imagen o audio del contacto, conversación con auto-respuesta
      * activa y tenant con config de IA habilitada. El job revalida y aplica el
      * gate BYOK (key propia) antes de responder.
      *
@@ -1514,7 +1516,7 @@ class WhatsAppMessageService
     {
         if ($message->direction !== MessageDirection::INBOUND
             || $message->sender_type !== SenderType::CONTACT
-            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image], true)) {
+            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image, MessageType::Audio], true)) {
             return;
         }
 

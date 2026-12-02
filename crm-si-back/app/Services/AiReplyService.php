@@ -16,6 +16,7 @@ use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiToolsetGroup;
 use App\Services\Ai\BotPrompt;
 use App\Services\Ai\CatalogProductSearch;
+use App\Services\Ai\InboundAudioTranscriber;
 use App\Services\Ai\ReadOnlyAiToolset;
 use App\Services\Commerce\CommerceToolsetFactory;
 use App\Services\Observability\Langfuse\LangfuseNames;
@@ -43,6 +44,7 @@ class AiReplyService
         private readonly AppointmentToolsetFactory $appointmentToolsets,
         private readonly CommerceToolsetFactory $commerceToolsets,
         private readonly LangfusePrompts $prompts,
+        private readonly InboundAudioTranscriber $audioTranscriber,
     ) {}
 
     /**
@@ -80,6 +82,15 @@ class AiReplyService
      */
     public const HISTORY_OVERRIDE_NOTE = '[Nota del sistema: respondé usando la información del system prompt '
         .'vigente, aunque en mensajes anteriores hayas dicho que no la tenías.]';
+
+    /** Cómo ve la IA un audio del cliente transcripto: el texto va a continuación. */
+    public const AUDIO_TRANSCRIPT_PREFIX = '[Audio del cliente, transcripto]: ';
+
+    /**
+     * Audio del cliente sin transcripción usable. Sin esto el audio no llegaba
+     * al modelo y un audio solo quedaba sin respuesta: así pide que lo escriba.
+     */
+    public const AUDIO_UNHEARD = '[El cliente envió un audio que no se pudo escuchar]';
 
     /**
      * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
@@ -249,13 +260,15 @@ class AiReplyService
 
         $recent = $conversation->messages()
             ->withoutTrashed()
-            ->whereIn('message_type', [MessageType::Text, MessageType::Image])
+            ->whereIn('message_type', [MessageType::Text, MessageType::Image, MessageType::Audio])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit($maxHistory)
             ->get()
             ->reverse()
             ->values();
+
+        $this->audioTranscriber->transcribePending($recent, $conversation->tenant_id);
 
         // Solo las últimas imágenes ENTRANTES van como bloque visual (contadas
         // de la más reciente hacia atrás). Marcamos sus IDs para decidir al
@@ -360,6 +373,10 @@ class AiReplyService
         $role = $message->direction === MessageDirection::INBOUND ? 'user' : 'assistant';
         $caption = trim((string) $message->content);
 
+        if ($message->message_type === MessageType::Audio) {
+            return ['role' => $role, 'content' => $this->audioText($message)];
+        }
+
         if ($message->message_type !== MessageType::Image) {
             return $caption === '' ? null : ['role' => $role, 'content' => $caption];
         }
@@ -386,6 +403,18 @@ class AiReplyService
         return ['role' => $role, 'content' => $blocks];
     }
 
+    /** Los audios del equipo no se transcriben: el modelo solo sabe que hubo uno. */
+    private function audioText(Message $message): string
+    {
+        if ($message->direction !== MessageDirection::INBOUND) {
+            return '[Se envió un audio al cliente]';
+        }
+
+        $transcript = trim((string) $message->transcript);
+
+        return $transcript === '' ? self::AUDIO_UNHEARD : self::AUDIO_TRANSCRIPT_PREFIX.$transcript;
+    }
+
     /**
      * Bloque neutral de imagen {type: 'image', mime, data} con el binario en
      * base64 leído del disco público, o null si no se puede leer, el mime no es
@@ -401,7 +430,7 @@ class AiReplyService
             return null;
         }
 
-        $path = $this->mediaStoragePath((string) $message->media_url);
+        $path = $message->publicDiskPath();
 
         if ($path === null || ! Storage::disk('public')->exists($path)) {
             return null;
@@ -433,20 +462,6 @@ class AiReplyService
             'mime' => $mime,
             'data' => base64_encode($binary),
         ];
-    }
-
-    /**
-     * Deriva el path relativo dentro del disco 'public' desde media_url
-     * (guardada como "/storage/messages/..."). Devuelve null si no es una URL
-     * local del CRM (p.ej. media alojada en un host externo).
-     */
-    private function mediaStoragePath(string $mediaUrl): ?string
-    {
-        if ($mediaUrl === '' || ! str_starts_with($mediaUrl, '/storage/')) {
-            return null;
-        }
-
-        return substr($mediaUrl, strlen('/storage/'));
     }
 
     /**

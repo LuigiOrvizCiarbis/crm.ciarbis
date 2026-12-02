@@ -21,6 +21,9 @@ final class LangfuseNames
 
     public const SEARCH_CATALOG = 'search-catalog';
 
+    /** Transcripción de un audio del cliente antes de responderle. */
+    public const TRANSCRIBE_AUDIO = 'transcribe-audio';
+
     public const DOCUMENT_EXTRACTION = 'document-extraction';
 
     public const EXTRACT_DOCUMENT_FIELDS = 'extract-document-fields';
