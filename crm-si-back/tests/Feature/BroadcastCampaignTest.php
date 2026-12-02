@@ -266,8 +266,25 @@ class BroadcastCampaignTest extends TestCase
 
             $this->postJson('/api/broadcasts', $payload)
                 ->assertStatus(422)
-                ->assertJsonValidationErrors(['components.0.parameters.0.image.link']);
+                ->assertJsonValidationErrors(['components']);
         }
+    }
+
+    public function test_store_keeps_header_file_and_body_parameters_for_every_recipient(): void
+    {
+        Queue::fakeExcept([DispatchBroadcastCampaignJob::class]);
+        [$user, $channel, $template] = $this->createSetup();
+        $this->createConversation($user, $channel);
+        Sanctum::actingAs($user);
+        $components = [
+            ['type' => 'header', 'parameters' => [['type' => 'image', 'image' => ['id' => '1009118994997967']]]],
+            ['type' => 'body', 'parameters' => [['type' => 'text', 'parameter_name' => 'nombre', 'text' => '{{nombre}}']]],
+        ];
+
+        $this->postJson('/api/broadcasts', [...$this->payload($channel, $template), 'components' => $components])->assertCreated();
+
+        $this->assertSame($components, BroadcastCampaign::firstOrFail()->components);
+        Queue::assertPushed(SendBroadcastMessageJob::class, fn (SendBroadcastMessageJob $job) => $job->components === $components);
     }
 
     public function test_send_now_persists_recipients_and_queues_one_job_per_contact(): void
