@@ -42,8 +42,12 @@ class CatalogProductSearch
     ];
 
     /**
+     * query es el último texto del cliente tal como se buscó (sin notas
+     * internas ni avisos de imagen, audio o archivo); terms, los términos que
+     * se buscaron, incluidos los del mensaje anterior en un seguimiento.
+     *
      * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
-     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool}
+     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool, query: string, terms: list<string>}
      */
     public function search(int $tenantId, array $messages, int $limit): array
     {
@@ -73,6 +77,8 @@ class CatalogProductSearch
                 'fields' => [],
                 'catalog_question' => $catalogQuestion,
                 'broad' => true,
+                'query' => $latest,
+                'terms' => [],
             ];
         }
 
@@ -127,6 +133,8 @@ class CatalogProductSearch
             'fields' => $fields,
             'catalog_question' => $catalogQuestion,
             'broad' => false,
+            'query' => $latest,
+            'terms' => $terms,
         ];
     }
 

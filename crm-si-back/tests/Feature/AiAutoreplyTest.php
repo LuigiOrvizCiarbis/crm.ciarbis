@@ -602,7 +602,7 @@ class AiAutoreplyTest extends TestCase
         $this->assertStringStartsWith('Sos el asistente de atención de '.$conversation->tenant->name.'.', $generationInput['messages'][0]['content']);
         $this->assertSame(['role' => 'assistant', 'content' => 'Hola, sí tenemos stock.'], json_decode($generationAttributes['langfuse.observation.output'], true));
         // El trace muestra la consulta real del cliente, sin la nota interna que viaja a la API.
-        $this->assertSame('{"query":"Hola"}', $spans[LangfuseNames::SEARCH_CATALOG]->getAttributes()->get('langfuse.observation.input'));
+        $this->assertSame('Hola', json_decode($spans[LangfuseNames::SEARCH_CATALOG]->getAttributes()->get('langfuse.observation.input'), true)['query']);
         Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
             && str_starts_with($request['system'][0]['text'], 'Sos el asistente de atención de '.$conversation->tenant->name.'.'));
         foreach ($spans as $span) {
