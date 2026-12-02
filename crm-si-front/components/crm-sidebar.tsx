@@ -28,6 +28,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher"
 import { resolveNavigationLabel } from "@/data/navigation"
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher"
 import { NotificationsBell } from "@/components/notifications-bell"
+import { AssistantTrigger } from "@/components/assistant/AssistantTrigger"
 import { BimsLogo } from "@/components/brand/BimsLogo"
 import { accessibleNavigationItems, canAccessSection } from "@/lib/section-access"
 import { accountInitials, signOut } from "@/lib/account-session"
@@ -132,6 +133,7 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
             <BimsLogo className="hidden brand:inline-flex" />
           </div>
         )}
+        {!isCollapsed && <AssistantTrigger />}
         {!isCollapsed && <NotificationsBell />}
         <Button
           variant="ghost"
@@ -333,7 +335,8 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
 
       {isCollapsed && (
         <div className="mt-auto shrink-0 space-y-2 border-t border-sidebar-border p-2">
-          <div className="flex justify-center">
+          <div className="flex flex-col items-center gap-1">
+            <AssistantTrigger />
             <NotificationsBell side="right" align="end" />
           </div>
           <DropdownMenu>
