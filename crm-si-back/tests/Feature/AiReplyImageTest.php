@@ -341,4 +341,41 @@ class AiReplyImageTest extends TestCase
         $this->assertNotNull($textBlock);
         $this->assertStringContainsString(AiReplyService::HISTORY_OVERRIDE_NOTE, $textBlock['text']);
     }
+
+    /** El bot sabe que llegó un archivo y cómo se llama, y que no puede ver su contenido. */
+    public function test_inbound_document_becomes_a_file_notice_with_its_caption(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Hola');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, '¿En qué te ayudo?');
+        $this->addDocument($conversation, MessageDirection::INBOUND, 'productos.xlsx', 'Te paso el listado');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame('user', end($history)['role']);
+        $this->assertStringStartsWith(
+            sprintf(AiReplyService::FILE_NOTICE, 'productos.xlsx')."\nTe paso el listado",
+            end($history)['content'],
+        );
+    }
+
+    public function test_outbound_document_is_noted_as_sent_by_the_team(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Me mandás la lista de precios?');
+        $this->addDocument($conversation, MessageDirection::OUTBOUND, 'precios.pdf', '');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Gracias');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame(['role' => 'assistant', 'content' => '[Se envió un archivo al cliente: precios.pdf]'], $history[1]);
+    }
+
+    private function addDocument(Conversation $conversation, MessageDirection $direction, string $filename, string $caption): Message
+    {
+        $message = $this->addMessage($conversation, MessageType::Document, $direction, $caption, '/storage/messages/doc.bin', 'application/pdf');
+        $message->forceFill(['media_filename' => $filename])->save();
+
+        return $message;
+    }
 }

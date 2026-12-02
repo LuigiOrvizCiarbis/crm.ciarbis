@@ -103,6 +103,13 @@ class AiReplyService
         .'pedile que te lo escriba.';
 
     /**
+     * Cómo ve la IA un archivo (PDF, Excel…): sabe que llegó y cómo se llama,
+     * pero no su contenido. Antes los archivos no llegaban al modelo y un
+     * archivo solo quedaba sin respuesta.
+     */
+    public const FILE_NOTICE = '[El cliente envió un archivo: %s. No podés abrirlo ni ver su contenido.]';
+
+    /**
      * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
      * llegaba literal al modelo ("Sos el asistente de atención de {{tenant_name}}").
      */
@@ -270,7 +277,7 @@ class AiReplyService
 
         $recent = $conversation->messages()
             ->withoutTrashed()
-            ->whereIn('message_type', [MessageType::Text, MessageType::Image, MessageType::Audio])
+            ->whereIn('message_type', [MessageType::Text, MessageType::Image, MessageType::Audio, MessageType::Document])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit($maxHistory)
@@ -387,6 +394,12 @@ class AiReplyService
             return ['role' => $role, 'content' => $this->audioText($message)];
         }
 
+        if ($message->message_type === MessageType::Document) {
+            $notice = $this->fileNotice($message);
+
+            return ['role' => $role, 'content' => $caption === '' ? $notice : $notice."\n".$caption];
+        }
+
         if ($message->message_type !== MessageType::Image) {
             return $caption === '' ? null : ['role' => $role, 'content' => $caption];
         }
@@ -423,6 +436,15 @@ class AiReplyService
         $transcript = trim((string) $message->transcript);
 
         return $transcript === '' ? self::AUDIO_UNHEARD : self::AUDIO_TRANSCRIPT_PREFIX.$transcript;
+    }
+
+    private function fileNotice(Message $message): string
+    {
+        $name = trim((string) $message->media_filename) ?: 'sin nombre';
+
+        return $message->direction === MessageDirection::INBOUND
+            ? sprintf(self::FILE_NOTICE, $name)
+            : "[Se envió un archivo al cliente: {$name}]";
     }
 
     /**

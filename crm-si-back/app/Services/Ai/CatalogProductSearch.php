@@ -190,10 +190,10 @@ class CatalogProductSearch
                 $content,
             ));
             $text = trim(str_replace([AiReplyService::HISTORY_OVERRIDE_NOTE, AiReplyService::AUDIO_UNHEARD, AiReplyService::AUDIO_TRANSCRIPT_PREFIX], '', $text));
-            $text = trim(preg_replace('/^\[El cliente envió una imagen\]\s*/u', '', $text));
+            $text = trim(preg_replace('/^\[El cliente envió (una imagen|un archivo: [^\]]*)\]\s*/u', '', $text));
             if ($text === '') {
-                // Una imagen sin texto o un audio sin transcribir no deben
-                // reutilizar como consulta el mensaje anterior del cliente.
+                // Una imagen o un archivo sin texto, o un audio sin transcribir,
+                // no deben reutilizar como consulta el mensaje anterior del cliente.
                 break;
             }
             $texts[] = $text;
