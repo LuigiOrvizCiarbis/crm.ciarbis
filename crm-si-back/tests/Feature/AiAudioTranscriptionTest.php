@@ -72,6 +72,23 @@ class AiAudioTranscriptionTest extends TestCase
         $this->assertSame('quería saber si tienen el conjunto de Boca en talle 2', $audio->fresh()->transcript);
     }
 
+    /**
+     * Con un audio en el historial el modelo recibe la regla de mensajes de
+     * voz: sin ella le hablaba al cliente de "la transcripción" y le decía que
+     * el audio no le había llegado. Sin audios la regla no ocupa el prompt.
+     */
+    public function test_the_voice_note_rule_goes_in_the_prompt_only_when_the_customer_sent_audio(): void
+    {
+        Transcription::fake(['¿tienen el conjunto de Boca?']);
+        $this->addMessage(MessageType::Text, MessageDirection::INBOUND, 'Hola');
+
+        $this->assertStringNotContainsString(AiReplyService::VOICE_NOTE_RULE, $this->systemPrompt());
+
+        $this->addAudio(MessageDirection::INBOUND);
+
+        $this->assertStringContainsString(AiReplyService::VOICE_NOTE_RULE, $this->systemPrompt());
+    }
+
     public function test_an_audio_is_transcribed_only_once(): void
     {
         $calls = 0;
@@ -218,6 +235,17 @@ class AiAudioTranscriptionTest extends TestCase
 
         $this->assertSame('[Se envió un audio al cliente]', $history[1]['content']);
         Transcription::assertNothingGenerated();
+    }
+
+    /** System prompt de la conversación con el historial actual. */
+    private function systemPrompt(): string
+    {
+        $service = app(AiReplyService::class);
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $this->conversation->tenant_id)->sole();
+        $messages = (new ReflectionMethod(AiReplyService::class, 'buildHistory'))->invoke($service, $this->conversation->fresh());
+
+        return (new ReflectionMethod(AiReplyService::class, 'systemPrompt'))
+            ->invoke($service, $config, $this->conversation->tenant_id, 'Acme', $messages);
     }
 
     /** @return array<int, array{role: string, content: string|array<int, array<string, mixed>>}> */
