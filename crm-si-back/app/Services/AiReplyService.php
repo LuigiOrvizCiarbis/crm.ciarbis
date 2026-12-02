@@ -415,7 +415,9 @@ class AiReplyService
         }
 
         if ($message->message_type !== MessageType::Image) {
-            return $caption === '' ? null : ['role' => $role, 'content' => $caption];
+            $text = $this->withSentCards($message, $caption);
+
+            return $text === '' ? null : ['role' => $role, 'content' => $text];
         }
 
         $imageBlock = $asVisual ? $this->imageBlock($message) : null;
@@ -483,6 +485,38 @@ class AiReplyService
     private function withCaption(string $notice, string $caption): string
     {
         return $caption === '' ? $notice : $notice."\n".$caption;
+    }
+
+    /**
+     * Las fichas o el catálogo que salieron con el mensaje. Sin esto el modelo
+     * solo veía el texto ("Te mando opciones…"), dudaba de haberlas enviado y
+     * las volvía a mandar.
+     */
+    private function withSentCards(Message $message, string $text): string
+    {
+        $interactive = (array) $message->interactive;
+        if ($message->direction !== MessageDirection::OUTBOUND) {
+            return $text;
+        }
+
+        $note = match ($interactive['kind'] ?? null) {
+            'catalog' => '[Se envió el catálogo completo]',
+            'products' => $this->sentCardsNote((array) ($interactive['items'] ?? [])),
+            default => null,
+        };
+
+        return $note === null ? $text : trim($text."\n".$note);
+    }
+
+    /** @param  array<int, mixed>  $items */
+    private function sentCardsNote(array $items): ?string
+    {
+        $names = array_values(array_unique(array_filter(array_map(
+            fn (mixed $item): string => trim((string) ($item['name'] ?? '')),
+            $items,
+        ))));
+
+        return $names === [] ? null : '[Se enviaron las fichas: '.str_replace(['[', ']'], '', implode(', ', $names)).']';
     }
 
     /**
