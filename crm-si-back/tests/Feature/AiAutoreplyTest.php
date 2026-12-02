@@ -198,6 +198,40 @@ class AiAutoreplyTest extends TestCase
         Storage::disk('public')->assertExists($document->publicDiskPath());
     }
 
+    /** Un contacto compartido también llega al bot: antes no despachaba el job y el cliente quedaba sin respuesta. */
+    public function test_inbound_shared_contact_dispatches_ai_reply_job(): void
+    {
+        Queue::fake();
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundPayload('contacts', [
+            'contacts' => [['name' => ['formatted_name' => 'Juan Pérez'], 'phones' => [['phone' => '+54 9 11 5555-1234', 'wa_id' => '5491155551234']]]],
+        ]));
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('Juan Pérez', Message::withoutGlobalScopes()->where('message_type', MessageType::Contacts)->sole()->contacts[0]['name']['formatted_name']);
+    }
+
+    public function test_inbound_video_dispatches_ai_reply_job(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_VIDEO_1' => Http::response(['url' => 'https://lookaside.fbsbx.com/video.mp4', 'mime_type' => 'video/mp4'], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundPayload('video', [
+            'video' => ['id' => 'MEDIA_VIDEO_1', 'mime_type' => 'video/mp4', 'caption' => 'así me queda'],
+        ]));
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+    }
+
     public function test_inbound_text_does_not_dispatch_when_channel_default_off(): void
     {
         Queue::fake();
@@ -826,6 +860,24 @@ class AiAutoreplyTest extends TestCase
                     'timestamp' => (string) now()->timestamp,
                     'type' => 'document',
                     'document' => ['id' => 'MEDIA_DOC_1', 'mime_type' => 'application/pdf', 'filename' => 'productos.pdf', 'caption' => 'Te paso el listado'],
+                ]],
+            ],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $body  Campos propios del tipo de mensaje (p. ej. ['video' => [...]]). */
+    private function inboundPayload(string $type, array $body): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.'.strtoupper($type).'_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => $type,
+                    ...$body,
                 ]],
             ],
         ];

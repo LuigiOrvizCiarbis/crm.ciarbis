@@ -1510,7 +1510,7 @@ class WhatsAppMessageService
 
     /**
      * Despacha la generación de respuesta automática de IA si corresponde:
-     * mensaje entrante de texto, imagen, audio o archivo del contacto, conversación con auto-respuesta
+     * mensaje entrante que la IA lee (MessageType::readByAi) del contacto, conversación con auto-respuesta
      * activa y tenant con config de IA habilitada. El job revalida y aplica el
      * gate BYOK (key propia) antes de responder.
      *
@@ -1521,7 +1521,7 @@ class WhatsAppMessageService
     {
         if ($message->direction !== MessageDirection::INBOUND
             || $message->sender_type !== SenderType::CONTACT
-            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image, MessageType::Audio, MessageType::Document], true)) {
+            || ! in_array($message->message_type, MessageType::readByAi(), true)) {
             return;
         }
 
