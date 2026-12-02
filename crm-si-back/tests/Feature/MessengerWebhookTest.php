@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
+use App\Enums\SenderType;
 use App\Enums\UserRole;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
@@ -259,13 +260,16 @@ class MessengerWebhookTest extends TestCase
         Queue::fake();
         Http::fake();
 
-        $this->createChannel(aiDefault: true);
+        [$channel] = $this->createChannel(aiDefault: true);
 
         // Echo: sender = página, recipient = contacto.
         $this->postWebhook($this->echoPayload('PSID_1', 'respondo yo', 'mid_echo'))->assertOk();
 
         $message = Message::first();
         $this->assertSame(MessageDirection::OUTBOUND, $message->direction);
+        // El echo lo escribió la página: se muestra como mensaje propio.
+        $this->assertSame(SenderType::USER, $message->sender_type);
+        $this->assertSame($channel->user_id, $message->sender_id);
 
         // Handoff: intervino un humano desde la app de Messenger.
         $this->assertFalse((bool) Conversation::first()->ai_autoreply_enabled);

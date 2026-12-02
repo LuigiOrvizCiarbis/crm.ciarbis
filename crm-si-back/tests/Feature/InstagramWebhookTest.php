@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
+use App\Enums\SenderType;
 use App\Enums\UserRole;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
@@ -291,6 +292,9 @@ class InstagramWebhookTest extends TestCase
         $message = Message::first();
         $this->assertSame(MessageDirection::OUTBOUND, $message->direction);
         $this->assertSame('mid_echo', $message->external_id);
+        // El echo lo escribió el negocio: se muestra como mensaje propio.
+        $this->assertSame(SenderType::USER, $message->sender_type);
+        $this->assertSame($channel->user_id, $message->sender_id);
     }
 
     public function test_duplicate_mid_is_deduped(): void
