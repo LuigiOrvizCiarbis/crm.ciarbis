@@ -254,8 +254,14 @@ class AiCatalogSearchTest extends TestCase
         $notice = sprintf(AiReplyService::FILE_NOTICE, 'lista.pdf');
         $search = app(CatalogProductSearch::class);
 
-        $this->assertSame(0, $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12)['matches']);
-        $this->assertSame(1, $search->search($tenant->id, $this->messages($notice."\nprecio del Fawna Cachorro"), 12)['matches']);
+        $onlyFile = $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12);
+        $withCaption = $search->search($tenant->id, $this->messages($notice."\nprecio del Fawna Cachorro"), 12);
+
+        $this->assertSame(0, $onlyFile['matches']);
+        $this->assertSame(1, $withCaption['matches']);
+        // La consulta que queda en el trace (search-catalog) es la que se buscó, sin el aviso.
+        $this->assertSame(['', []], [$onlyFile['query'], $onlyFile['terms']]);
+        $this->assertSame('precio del Fawna Cachorro', $withCaption['query']);
     }
 
     public function test_products_from_earlier_messages_stay_in_context_when_the_latest_names_none(): void

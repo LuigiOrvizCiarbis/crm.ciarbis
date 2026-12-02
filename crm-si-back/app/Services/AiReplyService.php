@@ -620,10 +620,10 @@ class AiReplyService
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
         $maxChars = (int) config('services.ai.catalog_max_chars', 12000);
-        $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever)
-            ->input(['query' => $this->lastCustomerText($messages)]);
+        $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever);
         $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts);
-        $span->output([
+        // Lo que se buscó de verdad: sin la nota interna ni los avisos de imagen, audio o archivo.
+        $span->input(['query' => $result['query'], 'terms' => $result['terms']])->output([
             'active' => $result['active'],
             'matches' => $result['matches'],
             'broad' => $result['broad'],
