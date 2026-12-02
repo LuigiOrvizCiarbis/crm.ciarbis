@@ -19,7 +19,7 @@ class ConversationChannelFilterTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_channel_filter_includes_conversations_assigned_to_channel_owner(): void
+    public function test_channel_filter_excludes_other_channel_conversations_assigned_to_channel_owner(): void
     {
         $tenant = $this->createTenantWithRoles();
 
@@ -93,7 +93,11 @@ class ConversationChannelFilterTest extends TestCase
         $ids = collect($response->json('data'))->pluck('id');
 
         $this->assertTrue($ids->contains($directConversation->id));
-        $this->assertTrue($ids->contains($assignedConversation->id));
+        $this->assertFalse($ids->contains($assignedConversation->id));
+
+        $channels = collect($this->getJson('/api/channels')->assertOk()->json('data'))->keyBy('id');
+        $this->assertSame(1, $channels[$selectedChannel->id]['conversations_count']);
+        $this->assertSame(1, $channels[$otherChannel->id]['conversations_count']);
     }
 
     public function test_unread_count_summary_counts_visible_unread_messages_without_returning_conversations(): void
