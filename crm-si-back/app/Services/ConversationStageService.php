@@ -6,41 +6,26 @@ use App\Models\Conversation;
 use App\Models\Opportunity;
 use App\Models\PipelineStage;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 
 /**
- * Etapa del chat. Vive en el pipeline predeterminado y, si el chat tiene una
- * oportunidad ahí, la sigue: moverla es la forma de cambiarla.
+ * Etapa del chat: la de su oportunidad en el pipeline predeterminado, que la
+ * copia al chat (Opportunity::saved). Los grupos no tienen etapa.
  */
 class ConversationStageService
 {
-    /**
-     * Fija la etapa de un chat sin oportunidad en el pipeline predeterminado.
-     * Sin oportunidad el lead no aparece en el tablero: se crea una que desde
-     * ahí maneja la etapa del chat. Un grupo no tiene contact_id (NOT NULL en
-     * opportunities), así que sólo cambia la etapa.
-     */
+    /** Ubica un chat sin oportunidad en el pipeline predeterminado abriéndole una. */
     public function assign(Conversation $conversation, PipelineStage $stage, ?float $value): void
     {
-        DB::transaction(function () use ($conversation, $stage, $value): void {
-            $conversation->update(['pipeline_stage_id' => $stage->id]);
-
-            if ($conversation->isGroup()) {
-                return;
-            }
-
-            Opportunity::create([
-                'conversation_id' => $conversation->id,
-                'contact_id' => $conversation->contact_id,
-                'pipeline_id' => $stage->pipeline_id,
-                'pipeline_stage_id' => $stage->id,
-                'title' => 'Oportunidad - '.($conversation->contact?->name ?? 'Sin nombre'),
-                'status' => 'open',
-                'source_type' => 'conversation',
-                'last_activity_at' => now(),
-                'value' => $value,
-            ]);
-        });
+        Opportunity::create([
+            'conversation_id' => $conversation->id,
+            'contact_id' => $conversation->contact_id,
+            'pipeline_id' => $stage->pipeline_id,
+            'pipeline_stage_id' => $stage->id,
+            'title' => 'Oportunidad - '.($conversation->contact?->name ?? 'Sin nombre'),
+            'status' => 'open',
+            'source_type' => 'conversation',
+            'value' => $value,
+        ]);
     }
 
     /**
@@ -92,6 +77,10 @@ class ConversationStageService
 
     private function placeConversation(User $user, Conversation $conversation, PipelineStage $stage, ?float $value): ?string
     {
+        if ($conversation->isGroup()) {
+            return 'Los grupos no tienen etapa.';
+        }
+
         $opportunity = Opportunity::where('conversation_id', $conversation->id)
             ->inDefaultPipeline()
             ->primaryFirst()

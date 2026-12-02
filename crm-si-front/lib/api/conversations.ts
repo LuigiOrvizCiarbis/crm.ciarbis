@@ -70,6 +70,31 @@ export type ConversationsCursorPage = {
   hasMore: boolean;
 };
 
+/**
+ * Filtros de la bandeja que aplica el backend, así la lista y los conteos
+ * cubren todos los chats y no sólo las páginas ya cargadas.
+ */
+export type ConversationListFilters = {
+  tags?: string[];
+  /** Ids de etapa o "none" (sin oportunidad con etapa). */
+  stages?: string[];
+  /** Ids de anuncio o "any". */
+  ads?: string[];
+  channelType?: number | null;
+  groupsOnly?: boolean;
+  /** Nombre o teléfono del contacto, grupo, canal o último mensaje. */
+  term?: string;
+};
+
+function setListFilters(params: URLSearchParams, filters: ConversationListFilters = {}) {
+  if (filters.tags?.length) params.set("tags", filters.tags.join(","));
+  if (filters.stages?.length) params.set("stages", filters.stages.join(","));
+  if (filters.ads?.length) params.set("ads", filters.ads.join(","));
+  if (filters.channelType) params.set("channel_type", String(filters.channelType));
+  if (filters.groupsOnly) params.set("groups_only", "1");
+  if (filters.term) params.set("term", filters.term);
+}
+
 /** Una página para la bandeja; no descarga todas las conversaciones del tenant. */
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
@@ -77,6 +102,7 @@ export async function getConversationsCursorPage(options: {
   perPage?: number;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
+  filters?: ConversationListFilters;
 } = {}): Promise<ConversationsCursorPage> {
   const params = new URLSearchParams({
     per_page: String(options.perPage ?? 50),
@@ -87,6 +113,7 @@ export async function getConversationsCursorPage(options: {
   if (options.cursor) params.set("cursor", options.cursor);
   if (options.channelId) params.set("channel_id", String(options.channelId));
   if (options.awaitingHuman) params.set("awaiting_human", "1");
+  setListFilters(params, options.filters);
 
   const query = params.toString();
   const response = await fetch(`/api/conversations?${query}`, {
@@ -104,6 +131,43 @@ export async function getConversationsCursorPage(options: {
     data: (json.data || []).map(mapConversation),
     nextCursor: json.meta?.next_cursor ?? null,
     hasMore: Boolean(json.meta?.has_more),
+  };
+}
+
+export type ConversationViewCounts = { inbox: number; unread: number; waiting: number; archived: number };
+
+/** Los números de la bandeja; cada grupo ignora su propio filtro (lo que mostraría elegir esa opción). */
+export type ConversationCounts = {
+  /** Por id de etapa, más "none": sin oportunidad con etapa. */
+  stages: Map<string, number>;
+  /** Por id de anuncio, más "any": vinieron de algún anuncio. */
+  ads: Map<string, number>;
+  views: ConversationViewCounts;
+};
+
+/** Cuenta en el backend sobre todos los chats, no sobre las páginas cargadas. */
+export async function getConversationCounts(options: {
+  channelId?: number | null;
+  view: string;
+  filters?: ConversationListFilters;
+}, signal?: AbortSignal): Promise<ConversationCounts> {
+  const params = new URLSearchParams({ view: options.view });
+  if (options.channelId) params.set("channel_id", String(options.channelId));
+  setListFilters(params, options.filters);
+
+  const response = await fetch(`/api/conversations/counts?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throwApiError(response.status, payload, "Error al contar los chats");
+
+  const data = payload.data ?? {};
+  return {
+    stages: new Map(Object.entries((data.stages ?? {}) as Record<string, number>)),
+    ads: new Map(Object.entries((data.ads ?? {}) as Record<string, number>)),
+    views: { inbox: 0, unread: 0, waiting: 0, archived: 0, ...data.views },
   };
 }
 
@@ -138,12 +202,17 @@ export async function getConversations(): Promise<Conversation[]> {
   return getAllConversations();
 }
 
+/**
+ * Chats cuyo historial de mensajes contiene el texto, con los filtros de la
+ * bandeja. Deja afuera los que ya encuentra la búsqueda de la lista (`term`).
+ */
 export async function searchConversationsByContent(
   query: string,
-  options: { channelId?: number | null } = {},
+  options: { channelId?: number | null; view: string; filters?: ConversationListFilters },
 ): Promise<Conversation[]> {
-  const params = new URLSearchParams({ search: query, per_page: "50" });
+  const params = new URLSearchParams({ search: query, per_page: "50", view: options.view, exclude_term: query });
   if (options.channelId) params.set("channel_id", String(options.channelId));
+  setListFilters(params, { ...options.filters, term: undefined });
   const { data } = await fetchConversationsPage(params);
   return data;
 }

@@ -16,7 +16,6 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\InstagramConfig;
 use App\Models\Message;
-use App\Models\PipelineStage;
 use App\Models\User;
 use App\Services\Observability\Langfuse\TraceReference;
 use Illuminate\Database\QueryException;
@@ -287,22 +286,6 @@ class InstagramMessageService
                 'ai_autoreply_enabled' => (bool) $channel->instagramConfig?->ai_autoreply_default,
             ]
         );
-
-        if (! $conversation->pipeline_stage_id) {
-            $defaultStage = PipelineStage::where('tenant_id', $channel->tenant_id)
-                ->whereHas('pipeline', fn ($query) => $query->where('is_default', true))
-                ->where(function ($query) {
-                    $query->where('is_default', true)
-                        ->orWhereNotNull('id');
-                })
-                ->orderByDesc('is_default')
-                ->orderBy('sort_order', 'asc')
-                ->first();
-
-            if ($defaultStage) {
-                $conversation->update(['pipeline_stage_id' => $defaultStage->id]);
-            }
-        }
 
         return $conversation;
     }

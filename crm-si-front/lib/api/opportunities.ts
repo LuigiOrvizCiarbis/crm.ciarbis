@@ -58,6 +58,63 @@ export async function getOpportunities(options: GetOpportunitiesOptions = {}) {
   return payload.data || [];
 }
 
+/** Filtros del encabezado del tablero; "all" no filtra. */
+export interface OpportunityBoardFilters {
+  search: string
+  channel: string
+  assignee: string
+  status: string
+  value: string
+  period: string
+}
+
+export interface OpportunityBoardColumn<T> {
+  /** 0 = "Sin asignar": sin etapa de este embudo. */
+  stage_id: number
+  total: number
+  value_sum: number
+  won_count: number
+  opportunities: T[]
+}
+
+export interface OpportunityBoard<T> {
+  columns: OpportunityBoardColumn<T>[]
+  summary: { total: number; value_sum: number }
+}
+
+function boardParams(pipelineId: number, filters: OpportunityBoardFilters): URLSearchParams {
+  const params = new URLSearchParams({ pipeline_id: String(pipelineId) })
+  Object.entries(filters).forEach(([key, value]) => {
+    const trimmed = value.trim()
+    if (trimmed && trimmed !== "all") params.set(key, trimmed)
+  })
+  return params
+}
+
+async function fetchBoard<R>(path: string, params: URLSearchParams, signal?: AbortSignal): Promise<R> {
+  const response = await fetch(`/api/opportunities/${path}?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) throwApiError(response.status, payload, "Error al cargar el embudo")
+  return payload.data
+}
+
+/** Totales reales de cada columna (contados en la base) y sus primeras tarjetas. */
+export function getOpportunityBoard<T>(pipelineId: number, filters: OpportunityBoardFilters, signal?: AbortSignal) {
+  return fetchBoard<OpportunityBoard<T>>("board", boardParams(pipelineId, filters), signal)
+}
+
+/** Las tarjetas siguientes de una columna, a partir de las `offset` ya cargadas. */
+export function getOpportunityBoardColumn<T>(pipelineId: number, stageId: number, offset: number, filters: OpportunityBoardFilters) {
+  const params = boardParams(pipelineId, filters)
+  params.set("stage_id", String(stageId))
+  params.set("offset", String(offset))
+  return fetchBoard<T[]>("board/column", params)
+}
+
 export async function createOpportunity(body: OpportunityPayload) {
   const response = await fetch("/api/opportunities", {
     method: "POST",

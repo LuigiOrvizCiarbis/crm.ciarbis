@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/EmptyState"
@@ -25,7 +25,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { useAuthStore } from "@/store/useAuthStore"
 import { fetchPipelineStages } from "@/lib/api/pipeline"
-import { getOpportunities, updateOpportunityStage } from "@/lib/api/opportunities"
+import { getOpportunityBoard, getOpportunityBoardColumn, updateOpportunityStage } from "@/lib/api/opportunities"
 import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard"
 import { EMPTY_PIPELINE_FILTERS, hasActiveFilters, type PipelineFilters } from "@/components/pipeline-compact-header"
 import { Phone, Mail, Calendar, GripVertical, Clock, Loader2, TrendingUp, MessageSquare, ArrowRightLeft, Check, Columns3, CheckCircle2, AlertCircle, Trash2 } from "lucide-react"
@@ -144,9 +144,14 @@ interface PipelineStage {
 interface Column {
   id: number
   title: string
+  /** Las tarjetas cargadas; puede haber más en la base (ver `total`). */
   opportunities: Opportunity[]
   color: string
   outcome?: PipelineStage["outcome"]
+  /** Totales de la columna contados en la base, con los filtros aplicados. */
+  total: number
+  valueSum: number
+  wonCount: number
 }
 
 const OUTCOME_BADGES: Partial<Record<Opportunity["status"], { variant: "success" | "error"; label: string }>> = {
@@ -547,22 +552,24 @@ function getStageHeadingId(stageId: number): string {
 
 function KanbanColumn({
   column,
-  opportunities,
   onScheduleMeeting,
   onDelete,
+  onLoadMore,
+  loadingMore,
 }: {
   column: Column
-  opportunities: Opportunity[]
   onScheduleMeeting: (opportunity: Opportunity) => void
   onDelete?: (opportunity: Opportunity) => void
+  onLoadMore: (columnId: number) => void
+  loadingMore: boolean
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: getColumnDropId(column.id),
   })
 
-  const totalValue = opportunities.reduce((sum, item) => sum + Number(item.value || 0), 0)
-  const wonCount = opportunities.filter((item) => item.status === "won").length
-  const avgProb = opportunities.length > 0 ? Math.round((wonCount / opportunities.length) * 100) : 0
+  const { opportunities } = column
+  const avgProb = column.total > 0 ? Math.round((column.wonCount / column.total) * 100) : 0
+  const remaining = column.total - opportunities.length
   const stripeColor = resolveColumnColor(column.color)
 
   return (
@@ -586,12 +593,12 @@ function KanbanColumn({
               {column.title}
             </h3>
             <Badge variant="default" className="ml-1 shrink-0">
-              {opportunities.length}
+              {column.total}
             </Badge>
           </div>
 
           <div className="space-y-1 mb-4 max-md:mb-3 max-md:px-1">
-            <p className="text-sm font-medium">{formatCompactCurrency(totalValue)}</p>
+            <p className="text-sm font-medium">{formatCompactCurrency(column.valueSum)}</p>
             <p className="text-xs text-muted-foreground">Prob. promedio: {avgProb}%</p>
           </div>
 
@@ -614,6 +621,19 @@ function KanbanColumn({
                   <span className="max-md:hidden">Arrastrá leads acá</span>
                 </div>
               )}
+
+              {remaining > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full text-muted-foreground"
+                  disabled={loadingMore}
+                  onClick={() => onLoadMore(column.id)}
+                >
+                  {loadingMore && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                  Cargar más ({remaining})
+                </Button>
+              )}
             </div>
           </SortableContext>
         </CardContent>
@@ -625,7 +645,7 @@ function KanbanColumn({
 interface KanbanBoardProps {
   refreshKey?: number
   pipelineId: number
-  /** Filtros del encabezado; se aplican sobre lo ya cargado, sin volver a pedir datos. */
+  /** Filtros del encabezado; los aplica el backend, así los totales son los reales. */
   filters?: PipelineFilters
   onClearFilters?: () => void
   /** Abre el gestor de etapas; sin él el estado vacío no ofrece acción (falta permiso). */
@@ -636,70 +656,55 @@ interface KanbanBoardProps {
   onStageFocusHandled?: () => void
 }
 
+// Suma (1) o resta (-1) una tarjeta a los totales de su columna.
+function countCard(column: Column, opportunity: Opportunity, sign: 1 | -1): Pick<Column, "total" | "valueSum" | "wonCount"> {
+  return {
+    total: column.total + sign,
+    valueSum: column.valueSum + sign * Number(opportunity.value || 0),
+    wonCount: column.wonCount + (opportunity.status === "won" ? sign : 0),
+  }
+}
+
 // Saca la oportunidad de su columna y la pone al final de otra; sirve para mover y para deshacer.
 function relocateOpportunity(columns: Column[], opportunity: Opportunity, fromId: number, toId: number): Column[] {
+  const previous = columns.find((col) => col.id === fromId)?.opportunities.find((item) => item.id === opportunity.id) ?? opportunity
   return columns.map((col) => {
-    if (col.id === fromId) return { ...col, opportunities: col.opportunities.filter((item) => item.id !== opportunity.id) }
-    if (col.id === toId) return { ...col, opportunities: [...col.opportunities, opportunity] }
+    if (col.id === fromId) {
+      return { ...col, ...countCard(col, previous, -1), opportunities: col.opportunities.filter((item) => item.id !== opportunity.id) }
+    }
+    if (col.id === toId) return { ...col, ...countCard(col, opportunity, 1), opportunities: [...col.opportunities, opportunity] }
     return col
   })
 }
 
-// Minúsculas y sin tildes para que "jose" encuentre "José".
-function normalizeText(value: string): string {
-  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
+// Estado que derivó el backend; mueve la tarjeta entre ganadas y no ganadas en el total de su columna.
+function setOpportunityStatus(columns: Column[], opportunityId: number, status: Opportunity["status"]): Column[] {
+  return columns.map((col) => {
+    const current = col.opportunities.find((item) => item.id === opportunityId)
+    if (!current || current.status === status) return col
+    const wonDelta = (status === "won" ? 1 : 0) - (current.status === "won" ? 1 : 0)
+    return {
+      ...col,
+      wonCount: col.wonCount + wonDelta,
+      opportunities: col.opportunities.map((item) => (item.id === opportunityId ? { ...item, status } : item)),
+    }
+  })
 }
 
-// Rangos [mínimo, máximo) alineados con las etiquetas del filtro de valor.
-const VALUE_RANGES: Record<Exclude<PipelineFilters["value"], "all">, [number, number]> = {
-  low: [0, 10_000],
-  medium: [10_000, 50_000],
-  high: [50_000, Infinity],
+function normalizeOpportunity(opportunity: Opportunity): Opportunity {
+  return { ...opportunity, pipeline_stage_id: toStageId(opportunity.pipeline_stage_id) }
 }
 
-function getPeriodStart(period: PipelineFilters["period"]): number | null {
-  if (period === "all") return null
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  // La semana arranca el lunes.
-  if (period === "week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
-  if (period === "month") start.setDate(1)
-  return start.getTime()
-}
+const FALLBACK_COLORS = ["bg-blue-500", "bg-yellow-500", "bg-orange-500", "bg-green-500", "bg-purple-500"]
 
-/** Devuelve null si no hay filtros activos, para no recorrer el tablero en vano. */
-function createOpportunityMatcher(filters: PipelineFilters): ((opportunity: Opportunity) => boolean) | null {
-  if (!hasActiveFilters(filters)) return null
-
-  const query = normalizeText(filters.search.trim())
-  const queryDigits = query.replace(/\D/g, "")
-  // Si la búsqueda parece un teléfono, se compara sólo por dígitos ("11 5555" encuentra "+541155550000").
-  const isPhoneQuery = queryDigits.length > 0 && /^[\d\s()+-]+$/.test(query)
-  const periodStart = getPeriodStart(filters.period)
-  const valueRange = filters.value === "all" ? null : VALUE_RANGES[filters.value]
-
-  return (opportunity) => {
-    if (filters.status !== "all" && opportunity.status !== filters.status) return false
-    if (filters.channel !== "all" && getOpportunitySource(opportunity).platform !== filters.channel) return false
-    if (filters.assignee !== "all" && String(opportunity.assigned_to ?? "none") !== filters.assignee) return false
-    if (valueRange) {
-      // Sin valor cargado no entra en ningún rango.
-      if (opportunity.value === null || opportunity.value === undefined || opportunity.value === "") return false
-      const value = Number(opportunity.value)
-      if (Number.isNaN(value) || value < valueRange[0] || value >= valueRange[1]) return false
-    }
-    if (periodStart !== null) {
-      const activityAt = opportunity.last_activity_at ? new Date(opportunity.last_activity_at).getTime() : Number.NaN
-      if (!(activityAt >= periodStart)) return false
-    }
-    if (!query) return true
-
-    const { contact } = opportunity
-    if ([opportunity.title, contact.name, contact.phone, contact.email].some((field) => field && normalizeText(field).includes(query))) {
-      return true
-    }
-    return isPhoneQuery && (contact.phone ?? "").replace(/\D/g, "").includes(queryDigits)
-  }
+/** El texto de búsqueda, una vez que se dejó de escribir: cada cambio vuelve a pedir el tablero. */
+function useSettledSearch(search: string): string {
+  const [settled, setSettled] = useState(search.trim())
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+  return settled
 }
 
 export function KanbanBoard({
@@ -716,6 +721,9 @@ export function KanbanBoard({
   const [loadedPipelineId, setLoadedPipelineId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Totales del embudo con los filtros aplicados, contados en la base.
+  const [summary, setSummary] = useState({ total: 0, valueSum: 0 })
+  const [loadingMoreColumnId, setLoadingMoreColumnId] = useState<number | null>(null)
   const [activeOpportunityId, setActiveOpportunityId] = useState<number | null>(null)
   // Oportunidad para la que se está agendando una reunión desde su tarjeta.
   const [meetingOpportunity, setMeetingOpportunity] = useState<Opportunity | null>(null)
@@ -726,7 +734,12 @@ export function KanbanBoard({
   // Oportunidad cuyo destino se elige en la hoja inferior (sólo teléfono).
   const [movingOpportunity, setMovingOpportunity] = useState<Opportunity | null>(null)
   const deletion = useDeleteOpportunity((opportunityId) => {
-    setColumns((prev) => prev.map((col) => ({ ...col, opportunities: col.opportunities.filter((item) => item.id !== opportunityId) })))
+    const deleted = columns.flatMap((col) => col.opportunities).find((item) => item.id === opportunityId)
+    if (!deleted) return
+    setColumns((prev) => prev.map((col) => (col.opportunities.some((item) => item.id === opportunityId)
+      ? { ...col, ...countCard(col, deleted, -1), opportunities: col.opportunities.filter((item) => item.id !== opportunityId) }
+      : col)))
+    setSummary((prev) => ({ total: prev.total - 1, valueSum: prev.valueSum - Number(deleted.value || 0) }))
   })
   const requestDelete = (opportunity: Opportunity) => {
     const column = columns.find((col) => col.opportunities.some((item) => item.id === opportunity.id))
@@ -763,65 +776,86 @@ export function KanbanBoard({
     },
   )
 
+  const search = useSettledSearch(filters.search)
+  const { channel, assignee, status, value, period } = filters
+  const boardFilters = useMemo(
+    () => ({ search, channel, assignee, status, value, period }),
+    [search, channel, assignee, status, value, period],
+  )
+  // Sólo vale la última respuesta: un filtro nuevo deja vieja a la anterior.
+  const requestIdRef = useRef(0)
+  const loadedPipelineIdRef = useRef<number | null>(null)
+
   const fetchPipelineData = useCallback(async () => {
-    setLoading(true)
+    const requestId = ++requestIdRef.current
+    // Filtrar el mismo embudo deja el tablero a la vista mientras llega la respuesta.
+    if (loadedPipelineIdRef.current !== pipelineId) setLoading(true)
     setError(null)
 
     try {
-      const [stages, opportunities] = await Promise.all([
+      const [stages, board] = await Promise.all([
         fetchPipelineStages(pipelineId),
-        getOpportunities({ pipelineId }),
+        getOpportunityBoard<Opportunity>(pipelineId, boardFilters),
       ])
+      if (requestId !== requestIdRef.current) return
 
-      const normalizedStageIds = new Set(stages.map((stage: PipelineStage) => Number(stage.id)))
-      const normalizedOpportunities = opportunities.map((opportunity: Opportunity) => ({
-        ...opportunity,
-        pipeline_stage_id: toStageId(opportunity.pipeline_stage_id),
-      }))
-
-      const fallbackColors = ["bg-blue-500", "bg-yellow-500", "bg-orange-500", "bg-green-500", "bg-purple-500"]
-
-      const columnsData: Column[] = stages.map((stage: PipelineStage, index: number) => {
-        const stageId = Number(stage.id)
-        const stageOpportunities = normalizedOpportunities.filter(
-          (opportunity: Opportunity) => opportunity.pipeline_stage_id === stageId
-        )
-
+      const byStage = new Map(board.columns.map((column) => [column.stage_id, column]))
+      const toColumn = (id: number, title: string, color: string, outcome: PipelineStage["outcome"] = null): Column => {
+        const data = byStage.get(id)
         return {
-          id: stage.id,
-          title: stage.name,
-          opportunities: stageOpportunities,
-          color: stage.color || fallbackColors[index % fallbackColors.length],
-          outcome: stage.outcome ?? null,
+          id,
+          title,
+          color,
+          outcome,
+          total: data?.total ?? 0,
+          valueSum: Number(data?.value_sum ?? 0),
+          wonCount: data?.won_count ?? 0,
+          opportunities: (data?.opportunities ?? []).map(normalizeOpportunity),
         }
-      })
-
-      const unassignedOpportunities = normalizedOpportunities.filter(
-        (opportunity: Opportunity) =>
-          opportunity.pipeline_stage_id === null || !normalizedStageIds.has(opportunity.pipeline_stage_id)
-      )
-
-      if (unassignedOpportunities.length > 0 || columnsData.length === 0) {
-        columnsData.unshift({
-          id: 0,
-          title: "Sin asignar",
-          opportunities: unassignedOpportunities,
-          color: "bg-gray-500",
-        })
       }
 
+      const columnsData = stages.map((stage: PipelineStage, index: number) => toColumn(
+        Number(stage.id),
+        stage.name,
+        stage.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length],
+        stage.outcome ?? null,
+      ))
+      const unassigned = toColumn(0, "Sin asignar", "bg-gray-500")
+      if (unassigned.total > 0 || columnsData.length === 0) columnsData.unshift(unassigned)
+
       setColumns(columnsData)
+      setSummary({ total: board.summary.total, valueSum: Number(board.summary.value_sum) })
+      loadedPipelineIdRef.current = pipelineId
       setLoadedPipelineId(pipelineId)
     } catch (err) {
+      if (requestId !== requestIdRef.current) return
       setError(err instanceof Error ? err.message : "Revisá tu conexión e intentá de nuevo.")
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
-  }, [pipelineId])
+  }, [pipelineId, boardFilters])
 
   useEffect(() => {
     fetchPipelineData()
   }, [fetchPipelineData, refreshKey])
+
+  const loadMore = useCallback(async (columnId: number) => {
+    const column = columns.find((col) => col.id === columnId)
+    if (!column) return
+    setLoadingMoreColumnId(columnId)
+    try {
+      const items = await getOpportunityBoardColumn<Opportunity>(pipelineId, columnId, column.opportunities.length, boardFilters)
+      setColumns((prev) => prev.map((col) => {
+        if (col.id !== columnId) return col
+        const known = new Set(col.opportunities.map((item) => item.id))
+        return { ...col, opportunities: [...col.opportunities, ...items.map(normalizeOpportunity).filter((item) => !known.has(item.id))] }
+      }))
+    } catch {
+      addToast({ type: "error", title: "No se pudieron cargar más oportunidades", description: "Intentá de nuevo." })
+    } finally {
+      setLoadingMoreColumnId(null)
+    }
+  }, [columns, pipelineId, boardFilters, addToast])
 
   // Recuerda la última etapa atendida para no volver a desplazar el tablero en cada recarga de datos.
   const handledFocusStageIdRef = useRef<number | null>(null)
@@ -845,27 +879,8 @@ export function KanbanBoard({
     onStageFocusHandled?.()
   }, [loading, loadedPipelineId, pipelineId, focusStageId, onStageFocusHandled])
 
-  const deferredSearch = useDeferredValue(filters.search)
-  const { channel, assignee, status, value, period } = filters
-  // Se filtra al mostrar: `columns` conserva todo lo cargado, así arrastrar y mover siguen operando sobre el tablero completo.
-  const visibleColumns = useMemo(() => {
-    const matches = createOpportunityMatcher({ search: deferredSearch, channel, assignee, status, value, period })
-    if (!matches) return columns
-    return columns.map((col) => ({ ...col, opportunities: col.opportunities.filter(matches) }))
-  }, [columns, deferredSearch, channel, assignee, status, value, period])
-
-  const loadedOpportunities = columns.reduce((sum, col) => sum + col.opportunities.length, 0)
-  const totalOpportunities = visibleColumns.reduce((sum, col) => sum + col.opportunities.length, 0)
-  const avgValue =
-    totalOpportunities > 0
-      ? Math.round(
-          visibleColumns.reduce(
-            (sum, col) => sum + col.opportunities.reduce((colSum, item) => colSum + Number(item.value || 0), 0),
-            0
-          ) / totalOpportunities
-        )
-      : 0
-  const filtersHideAll = loadedOpportunities > 0 && totalOpportunities === 0 && hasActiveFilters(filters)
+  const avgValue = summary.total > 0 ? Math.round(summary.valueSum / summary.total) : 0
+  const filtersHideAll = summary.total === 0 && hasActiveFilters(filters)
 
   const activeOpportunity =
     activeOpportunityId === null
@@ -899,12 +914,10 @@ export function KanbanBoard({
         const updated = await updateOpportunityStage(opportunityId, destColumn.id, pipelineId, value)
         // El estado lo deriva el backend de la etapa (Ganado/Perdido cierran, salir reabre).
         const status: Opportunity["status"] = updated?.status ?? sourceOpportunity.status
-        setColumns((prev) =>
-          prev.map((col) => ({
-            ...col,
-            opportunities: col.opportunities.map((item) => (item.id === opportunityId ? { ...item, status } : item)),
-          }))
-        )
+        setColumns((prev) => setOpportunityStatus(prev, opportunityId, status))
+        if (value !== undefined) {
+          setSummary((prev) => ({ ...prev, valueSum: prev.valueSum + value - Number(sourceOpportunity.value || 0) }))
+        }
         const title =
           status === "won" && sourceOpportunity.status !== "won"
             ? "Oportunidad ganada"
@@ -1010,7 +1023,7 @@ export function KanbanBoard({
   }
 
   const hasStages = columns.some((col) => col.id !== 0)
-  if (!hasStages && loadedOpportunities === 0) {
+  if (!hasStages && summary.total === 0 && !hasActiveFilters(filters)) {
     return (
       <EmptyState
         icon={Columns3}
@@ -1027,7 +1040,7 @@ export function KanbanBoard({
 
   // Sin "Etapas del pipeline": las columnas ya están a la vista.
   const kpis = [
-    { value: totalOpportunities, label: "Total de oportunidades" },
+    { value: summary.total, label: "Total de oportunidades" },
     { value: formatCompactCurrency(avgValue), label: "Valor promedio" },
   ]
 
@@ -1063,13 +1076,14 @@ export function KanbanBoard({
           onDragEnd={handleDragEnd}
         >
           <div className="flex gap-6 overflow-x-auto pb-4 max-md:-mx-4 max-md:min-h-0 max-md:flex-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4 max-md:gap-3 max-md:px-4 max-md:pb-1">
-            {visibleColumns.map((column) => (
+            {columns.map((column) => (
               <KanbanColumn
                 key={column.id}
                 column={column}
-                opportunities={column.opportunities}
                 onScheduleMeeting={setMeetingOpportunity}
                 onDelete={deletion.canDelete ? requestDelete : undefined}
+                onLoadMore={loadMore}
+                loadingMore={loadingMoreColumnId === column.id}
               />
             ))}
           </div>

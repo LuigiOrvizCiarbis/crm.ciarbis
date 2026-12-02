@@ -651,6 +651,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('webhook-endpoints/{id}/deliveries/{deliveryId}', [WebhookEndpointController::class, 'deliveryShow']);
 
     Route::get('conversations', [ConversationController::class, 'index']);
+    Route::get('conversations/counts', [ConversationController::class, 'counts']);
     Route::get('conversations/ads', ConversationAdController::class);
     Route::get('mail-intakes', [MailIntakeController::class, 'index']);
     Route::get('mail-intakes/count', [MailIntakeController::class, 'count']);
@@ -744,6 +745,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('pipeline-stages/reorder', [PipelineStageController::class, 'reorder']);
     Route::apiResource('pipeline-stages', PipelineStageController::class);
     Route::get('opportunities/summary', [OpportunityController::class, 'summary']);
+    Route::get('opportunities/board', [OpportunityController::class, 'board']);
+    Route::get('opportunities/board/column', [OpportunityController::class, 'boardColumn']);
     Route::apiResource('opportunities', OpportunityController::class);
     Route::patch('opportunities/{id}/stage', [OpportunityController::class, 'updateStage']);
     Route::patch('conversations/{id}/stage', [ConversationController::class, 'updateStage']);

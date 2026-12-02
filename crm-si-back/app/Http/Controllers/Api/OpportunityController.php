@@ -9,6 +9,7 @@ use App\Models\Opportunity;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
 use App\Models\User;
+use App\Services\OpportunityBoard;
 use App\Support\BranchRuleResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -240,6 +241,69 @@ class OpportunityController extends Controller
             'won_value' => round($wonValue, 2),
             'won_count' => $wonCount,
         ]);
+    }
+
+    /** Columnas del tablero con su total real y las primeras tarjetas de cada una. */
+    public function board(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Opportunity::class);
+
+        $columns = $this->boardFor($request)->columns($request->integer('per_column', 25));
+
+        return response()->json(['data' => [
+            'columns' => $columns,
+            'summary' => [
+                'total' => array_sum(array_column($columns, 'total')),
+                'value_sum' => round(array_sum(array_column($columns, 'value_sum')), 2),
+            ],
+        ]]);
+    }
+
+    /** Las tarjetas siguientes de una columna (0 = "Sin asignar"). */
+    public function boardColumn(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Opportunity::class);
+
+        $validated = $request->validate([
+            'stage_id' => ['required', 'integer', 'min:0'],
+            'offset' => ['required', 'integer', 'min:0'],
+        ]);
+
+        $opportunities = $this->boardFor($request)
+            ->column((int) $validated['stage_id'], (int) $validated['offset'], $request->integer('per_column', 25));
+
+        return response()->json(['data' => $opportunities]);
+    }
+
+    private function boardFor(Request $request): OpportunityBoard
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'pipeline_id' => ['required', 'integer', Rule::exists('pipelines', 'id')->where(fn ($query) => $query->where('tenant_id', $user->tenant_id))],
+            'per_column' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'channel' => ['sometimes', Rule::in(['all', 'whatsapp', 'instagram', 'facebook', 'manual'])],
+            'assignee' => ['sometimes', 'string', 'regex:/^(all|none|\d+)$/'],
+            'status' => ['sometimes', Rule::in(['all', 'open', 'won', 'lost', 'archived'])],
+            'value' => ['sometimes', Rule::in(['all', 'low', 'medium', 'high'])],
+            'period' => ['sometimes', Rule::in(['all', 'today', 'week', 'month'])],
+        ]);
+
+        $pipelineId = (int) $validated['pipeline_id'];
+        $base = Opportunity::query()
+            ->with(self::EAGER_LOAD)
+            ->visibleTo($user)
+            ->where('opportunities.pipeline_id', $pipelineId);
+
+        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
+            $base->where('opportunities.branch_id', (int) $request->query('branch_id'));
+        }
+
+        OpportunityBoard::applyFilters($base, $validated);
+
+        $stageIds = PipelineStage::where('pipeline_id', $pipelineId)->orderBy('sort_order')->pluck('id');
+
+        return new OpportunityBoard($base, $stageIds);
     }
 
     private function rules(Request $request, ?Opportunity $opportunity = null): array

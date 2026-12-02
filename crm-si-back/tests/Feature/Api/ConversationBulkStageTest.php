@@ -74,8 +74,9 @@ class ConversationBulkStageTest extends TestCase
             'ids' => [$withOpportunity->id, $withoutOpportunity->id, $group->id],
             'pipeline_stage_id' => $target->id,
         ])->assertOk()
-            ->assertJsonPath('updated', 3)
-            ->assertJsonPath('failed', 0);
+            ->assertJsonPath('updated', 2)
+            ->assertJsonPath('failed', 1)
+            ->assertJsonPath('failures.0.id', $group->id);
 
         $this->assertSame($target->id, $opportunity->fresh()->pipeline_stage_id);
         $this->assertSame($target->id, $withOpportunity->fresh()->pipeline_stage_id);
@@ -84,7 +85,7 @@ class ConversationBulkStageTest extends TestCase
         $this->assertSame($target->id, $withoutOpportunity->fresh()->pipeline_stage_id);
         $this->assertSame(1, Opportunity::where('conversation_id', $withoutOpportunity->id)->where('pipeline_stage_id', $target->id)->count());
 
-        $this->assertSame($target->id, $group->fresh()->pipeline_stage_id);
+        $this->assertSame($stages[0]->id, $group->fresh()->pipeline_stage_id);
         $this->assertDatabaseMissing('opportunities', ['conversation_id' => $group->id]);
     }
 

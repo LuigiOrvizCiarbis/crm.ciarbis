@@ -183,7 +183,7 @@ export function ChatQuickBar({
     currentChatIdRef.current = chatId
   }, [chatId])
 
-  // Avisa a la bandeja las etapas actuales: su filtro por etapa lee de ahí.
+  // Avisa a la bandeja las etapas actuales: su filtro por etapa lee de ahí. Las archivadas no ubican al chat.
   const onOpportunityStagesChangeRef = useRef(onOpportunityStagesChange)
   useEffect(() => {
     onOpportunityStagesChangeRef.current = onOpportunityStagesChange
@@ -193,7 +193,7 @@ export function ChatQuickBar({
     : ""
   useEffect(() => {
     if (!loadedOpportunities) return
-    const stageIds = loadedOpportunities.items.flatMap((item) => item.pipeline_stage_id ? [item.pipeline_stage_id] : [])
+    const stageIds = loadedOpportunities.items.flatMap((item) => item.pipeline_stage_id && item.status !== "archived" ? [item.pipeline_stage_id] : [])
     onOpportunityStagesChangeRef.current?.(loadedOpportunities.chatId, [...new Set(stageIds)])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sólo cuando cambian las etapas
   }, [opportunityStagesKey])
@@ -491,9 +491,9 @@ export function ChatQuickBar({
       const selectedAssigneeName = effectiveTeam.find((m) => String(m.id) === String(selectedAssigneeId))?.name || t("chats.select")
       const selectedStageName = pipelineStages.find((s) => s.id === value.stageId)?.name || t("chats.select")
       const chatStageColor = pipelineStages.find((s) => s.id === value.stageId)?.color
-      // Con una oportunidad en el pipeline predeterminado, la etapa del chat
-      // la sigue y el riel ya la muestra: el selector sobra.
-      const showChatStage = !opportunities.some((item) => item.pipeline?.is_default)
+      // La etapa es de la oportunidad: un grupo (sin contacto) no tiene. Con una oportunidad en el
+      // pipeline predeterminado, la etapa del chat la sigue y el riel ya la muestra: el selector sobra.
+      const showChatStage = Boolean(contact) && !opportunities.some((item) => item.pipeline?.is_default)
       const hasOpportunities = Boolean(contact) && opportunities.length > 0
       // Una ficha sola entra en la fila sólo si reemplaza a la etapa del chat; si no, el riel baja a una
       // fila propia en vez de empujar las propiedades a un segundo renglón suelto.

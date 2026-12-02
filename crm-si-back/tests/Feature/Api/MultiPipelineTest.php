@@ -190,7 +190,7 @@ class MultiPipelineTest extends TestCase
         $this->assertSame('conversation', $board[0]['source_type']);
     }
 
-    public function test_assigning_group_chat_stage_does_not_create_opportunity(): void
+    public function test_group_chats_have_no_stage(): void
     {
         $stages = $this->defaultPipeline()->stages()->orderBy('sort_order')->get();
         $group = Conversation::create([
@@ -201,9 +201,9 @@ class MultiPipelineTest extends TestCase
             'pipeline_stage_id' => $stages[0]->id,
         ]);
 
-        $this->patchJson("/api/conversations/{$group->id}/stage", ['pipeline_stage_id' => $stages[1]->id])->assertOk();
+        $this->patchJson("/api/conversations/{$group->id}/stage", ['pipeline_stage_id' => $stages[1]->id])->assertStatus(422);
 
-        $this->assertSame($stages[1]->id, $group->fresh()->pipeline_stage_id);
+        $this->assertSame($stages[0]->id, $group->fresh()->pipeline_stage_id);
         $this->assertDatabaseMissing('opportunities', ['conversation_id' => $group->id]);
     }
 
