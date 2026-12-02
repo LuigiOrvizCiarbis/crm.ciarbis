@@ -248,7 +248,14 @@
       "thisQuarter": "Este trimestre",
       "thisYear": "Este año"
     },
+    "layout": {
+      "moveSection": "Mover sección {{name}}",
+      "target": "la posición de {{name}}",
+      "reset": "Restablecer orden",
+      "saveFailed": "No se pudo guardar el orden del Panel."
+    },
     "kpis": {
+      "title": "Resumen",
       "totalConversations": "Total de conversaciones",
       "totalRevenue": "Ingresos totales",
       "globalConversion": "Tasa de conversión global",

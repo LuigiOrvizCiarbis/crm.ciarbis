@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { DashboardModuleHandle } from "@/components/dashboard/DashboardModuleHandle"
 import { cn } from "@/lib/utils"
 
 interface PanelSectionProps {
@@ -27,9 +28,12 @@ export function PanelSection({ id, title, description, aside, prominent = false,
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 id={`${id}-title`} className={cn("font-semibold tracking-tight text-balance", prominent ? "text-lg" : "text-base")}>
-            {title}
-          </h2>
+          <div className="flex items-center gap-1.5">
+            <DashboardModuleHandle />
+            <h2 id={`${id}-title`} className={cn("font-semibold tracking-tight text-balance", prominent ? "text-lg" : "text-base")}>
+              {title}
+            </h2>
+          </div>
           {description && <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{description}</p>}
         </div>
         {aside && <div className="shrink-0 text-sm">{aside}</div>}
