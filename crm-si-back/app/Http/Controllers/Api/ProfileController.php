@@ -111,6 +111,31 @@ class ProfileController extends Controller
         return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
     }
 
+    /**
+     * Orden de las secciones del Panel. Sin lista cerrada de ids: el front es
+     * el dueño de las secciones y las nuevas no deben requerir tocar el back;
+     * el regex y los max acotan lo que se guarda. null vuelve al orden de fábrica.
+     */
+    public function updateDashboardOrder(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'order' => ['present', 'nullable', 'array', 'max:30'],
+            'order.*' => ['string', 'distinct', 'max:40', 'regex:/^[a-z][a-z0-9-]*$/'],
+        ]);
+
+        $preferences = $user->preferences ?? [];
+        if ($validated['order'] === null) {
+            unset($preferences['dashboard_order']);
+        } else {
+            $preferences['dashboard_order'] = array_values($validated['order']);
+        }
+        $user->forceFill(['preferences' => $preferences])->save();
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
     public function uploadAvatar(Request $request): JsonResponse
     {
         $user = $request->user();
