@@ -1,4 +1,4 @@
-import { AiFeedbackRating, Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
+import { AiFeedbackRating, AiInterventionReason, Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
 import { throwApiError } from "./api-error";
 import { audioExtensionForMime } from "@/lib/audio";
 import { AssetForbiddenError, AssetMissingError } from "./media-assets";
@@ -256,6 +256,23 @@ export async function sendAiMessageFeedback(messageId: number, rating: AiFeedbac
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     throwApiError(res.status, payload, "No se pudo guardar la calificación");
+  }
+}
+
+/** Motivo por el que el operador tomó la conversación, sobre la última respuesta de la IA. */
+export async function sendAiInterventionReason(messageId: number, reason: AiInterventionReason, comment?: string): Promise<void> {
+  const res = await fetch(`/api/messages/${messageId}/ai-intervention-reason`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ reason, comment }),
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throwApiError(res.status, payload, "No se pudo guardar el motivo");
   }
 }
 

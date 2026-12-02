@@ -490,6 +490,9 @@ export interface WhatsAppCheckoutSummary {
 /** Calificación del operador sobre una respuesta de la IA: 👍 = 1, 👎 = -1. */
 export type AiFeedbackRating = 1 | -1
 
+/** Por qué el operador tomó una conversación que atendía la IA (categorías del score en Langfuse). */
+export type AiInterventionReason = "wrong_answer" | "missing_info" | "customer_asked_human" | "other"
+
 export interface Message {
   /** True si el mensaje lo generó la IA y tiene trace en Langfuse. */
   ai_traced?: boolean

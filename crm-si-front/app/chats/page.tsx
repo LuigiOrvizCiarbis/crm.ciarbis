@@ -30,7 +30,7 @@ const NewGroupDialog = dynamic(
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
 import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error"
-import { AiFeedbackRating, FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType, filterTypeToChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -83,7 +83,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
-import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, sendAiMessageFeedback, type SendMailMessageInput } from "@/lib/api/messages"
+import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, sendAiMessageFeedback, sendAiInterventionReason, type SendMailMessageInput } from "@/lib/api/messages"
 import { sendFlowMessage, type SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ConversationHeader } from "@/components/chat/ConversationHeader"
 import { PendingAiBookingsBanner } from "@/components/chat/PendingAiBookingsBanner"
@@ -95,6 +95,8 @@ import { applyReactionToggle } from "@/components/chat/messageThreadUtils"
 import { MessageInput } from "@/components/chat/MessageInput"
 import { toReplyPreview } from "@/components/chat/QuotedMessage"
 import { MailMessageInput } from "@/components/chat/MailMessageInput"
+import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
+import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
 import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
 import { ChannelsList } from "@/components/chat/ChannelsList"
@@ -413,6 +415,7 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
 
   const hotkeyExpansionContext = useMemo(() => ({
     contactName: (currentConversation ?? activeConversation)?.contact?.name ?? null,
@@ -1793,6 +1796,20 @@ export default function ChatsPage() {
     }
   }, [addToast, t, setAiRatingPending]);
 
+  const handleExplainAiIntervention = useCallback(async (reason: AiInterventionReason, comment?: string) => {
+    if (aiInterventionReplyId === null) return;
+    dismissAiIntervention();
+    try {
+      await sendAiInterventionReason(aiInterventionReplyId, reason, comment);
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+    }
+  }, [aiInterventionReplyId, dismissAiIntervention, addToast, t]);
+
   const handleDeleteMessage = useCallback(async (msg: Message) => {
     try {
       await deleteMessage(msg.id);
@@ -2891,6 +2908,13 @@ export default function ChatsPage() {
                 <div role="status" aria-label={t("chats.loading")} className="flex-1 overflow-y-auto p-4">
                   <SkeletonList count={4} />
                 </div>
+              )}
+              {aiInterventionReplyId !== null && (
+                <AiInterventionPrompt
+                  key={aiInterventionReplyId}
+                  onSubmit={handleExplainAiIntervention}
+                  onDismiss={dismissAiIntervention}
+                />
               )}
               {activeConversation?.channel?.type === ChannelType.MAIL ? (
                 <MailMessageInput

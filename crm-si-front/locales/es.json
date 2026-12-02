@@ -1407,6 +1407,20 @@
       "pending": "Pendiente de aprobación",
       "resolveError": "No se pudo resolver el turno"
     },
+    "aiIntervention": {
+      "title": "¿Por qué tomaste la conversación?",
+      "hint": "Tu respuesta ayuda a mejorar las respuestas de la IA.",
+      "reasons": {
+        "wrong_answer": "Respondió mal",
+        "missing_info": "Le faltaba información",
+        "customer_asked_human": "El cliente pidió una persona",
+        "other": "Otro"
+      },
+      "otherPlaceholder": "Contanos qué pasó (opcional)",
+      "send": "Enviar",
+      "close": "Cerrar",
+      "error": "No se pudo guardar el motivo"
+    },
     "views": {
       "label": "Vistas de conversaciones",
       "inbox": "Bandeja",

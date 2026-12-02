@@ -42,4 +42,7 @@ final class LangfuseNames
     public const BOT_DISABLED = 'bot_disabled';
 
     public const CONVERSATION_OUTCOME = 'conversation_outcome';
+
+    /** Motivo que eligió el operador al intervenir (categórico, AiInterventionReason). */
+    public const INTERVENTION_REASON = 'intervention_reason';
 }

@@ -172,6 +172,50 @@ class AiQualitySignalsTest extends TestCase
         Queue::assertNotPushed(SendAiSignalScoreJob::class);
     }
 
+    public function test_operator_explains_why_they_took_over(): void
+    {
+        $reply = $this->aiReply();
+        Sanctum::actingAs($this->user);
+
+        $this->putJson("/api/messages/{$reply->id}/ai-intervention-reason", ['reason' => 'other', 'comment' => 'Ofreció un envío que no hacemos.'])
+            ->assertNoContent();
+
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::INTERVENTION_REASON
+            && $job->value === 'other'
+            && $job->comment === 'Ofreció un envío que no hacemos.'
+            && $job->scoreId() === "crm-production-ai-msg-{$reply->id}-intervention_reason");
+    }
+
+    public function test_intervention_reason_must_be_a_known_one(): void
+    {
+        $reply = $this->aiReply();
+        Sanctum::actingAs($this->user);
+
+        $this->putJson("/api/messages/{$reply->id}/ai-intervention-reason", ['reason' => 'bored'])->assertUnprocessable();
+
+        Queue::assertNotPushed(SendAiSignalScoreJob::class);
+    }
+
+    public function test_intervention_reason_only_applies_to_ai_replies(): void
+    {
+        $message = $this->operatorMessage();
+        Sanctum::actingAs($this->user);
+
+        $this->putJson("/api/messages/{$message->id}/ai-intervention-reason", ['reason' => 'wrong_answer'])->assertUnprocessable();
+    }
+
+    public function test_user_from_other_tenant_cannot_explain_an_intervention(): void
+    {
+        $reply = $this->aiReply();
+        $outsider = User::factory()->create(['tenant_id' => $this->createTenantWithRoles('Otra')->id, 'role' => UserRole::ADMIN]);
+        $outsider->assignRole('Owner');
+        Sanctum::actingAs($outsider);
+
+        $this->putJson("/api/messages/{$reply->id}/ai-intervention-reason", ['reason' => 'wrong_answer'])->assertForbidden();
+
+        Queue::assertNotPushed(SendAiSignalScoreJob::class);
+    }
+
     private function aiReply(): Message
     {
         return Message::create([

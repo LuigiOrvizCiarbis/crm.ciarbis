@@ -2,6 +2,7 @@
 
 namespace App\Services\Observability\Langfuse;
 
+use App\Enums\AiInterventionReason;
 use App\Enums\MessageDirection;
 use App\Enums\SenderType;
 use App\Jobs\SendAiSignalScoreJob;
@@ -95,6 +96,17 @@ final class AiQualitySignals
         }
     }
 
+    /**
+     * Por qué intervino el operador, según él mismo: lo elige en el chat al
+     * tomar la conversación. Elegir de nuevo sobrescribe la respuesta anterior.
+     */
+    public function interventionReason(Message $reply, AiInterventionReason $reason, ?string $comment): void
+    {
+        if ($this->enabled()) {
+            $this->dispatchForReply($reply, LangfuseNames::INTERVENTION_REASON, $reason->value, comment: $comment);
+        }
+    }
+
     private function enabled(): bool
     {
         return (bool) config('langfuse.enabled');
@@ -127,7 +139,7 @@ final class AiQualitySignals
             ->exists();
     }
 
-    private function dispatchForReply(Message $reply, string $name, bool|string $value, ?string $subject = null): void
+    private function dispatchForReply(Message $reply, string $name, bool|string $value, ?string $subject = null, ?string $comment = null): void
     {
         SendAiSignalScoreJob::dispatch(
             'ai-msg-'.$reply->id.'-'.($subject ? $subject.'-' : '').$name,
@@ -135,6 +147,7 @@ final class AiQualitySignals
             $name,
             $value,
             $reply->created_at,
+            $comment,
         );
     }
 }
