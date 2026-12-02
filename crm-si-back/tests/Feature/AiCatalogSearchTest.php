@@ -278,6 +278,29 @@ class AiCatalogSearchTest extends TestCase
         }
     }
 
+    /**
+     * El texto automático del anuncio no nombra productos: se busca por el
+     * anuncio. Si el cliente nombra algo, manda lo que pidió.
+     */
+    public function test_without_searchable_words_the_search_uses_the_ad(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Conjunto bebé fútbol Boca', 'price' => 24300]);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Buzo River adulto', 'price' => 50000]);
+        $search = app(CatalogProductSearch::class);
+        $ad = 'Ropa Urbana de Futbol Vestí a tu bebé de campeón! Ropa para bebés Bosteros | Boca Juniors';
+
+        $withoutAd = $search->search($tenant->id, $this->messages('¡Hola! Me gustaría conseguir más información sobre esto.'), 12);
+        $fromAd = $search->search($tenant->id, $this->messages('¡Hola! Quiero más información'), 12, $ad);
+        $named = $search->search($tenant->id, $this->messages('¿Tenés el buzo de River?'), 12, $ad);
+
+        $this->assertSame([[], false], [$withoutAd['terms'], $withoutAd['from_ad']]);
+        $this->assertTrue($fromAd['from_ad']);
+        $this->assertSame('Conjunto bebé fútbol Boca', $fromAd['products'][0]->name);
+        $this->assertFalse($named['from_ad']);
+        $this->assertSame(['Buzo River adulto'], array_map(fn (Product $product) => $product->name, $named['products']));
+    }
+
     public function test_products_from_earlier_messages_stay_in_context_when_the_latest_names_none(): void
     {
         $tenant = Tenant::create(['name' => 'Taquito']);

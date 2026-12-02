@@ -624,7 +624,7 @@ class AiReplyService
             self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
             $this->adSection($ad),
-            $this->catalogSection($tenantId, $messages),
+            $this->catalogSection($tenantId, $messages, $ad),
             $toolset?->promptSection() ?? '',
             $voiceNoteRule?->text ?? '',
             $handoffRule?->text ?? '',
@@ -737,17 +737,19 @@ class AiReplyService
 
     /**
      * Selección de productos relevantes para el turno actual. El job de cola
-     * corre sin Auth: la búsqueda filtra explícitamente por tenant.
+     * corre sin Auth: la búsqueda filtra explícitamente por tenant. Si el
+     * cliente no nombró nada buscable, se busca por el anuncio por el que entró.
      */
-    private function catalogSection(int $tenantId, array $messages): string
+    private function catalogSection(int $tenantId, array $messages, ?AdReferral $ad = null): string
     {
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
         $maxChars = (int) config('services.ai.catalog_max_chars', 12000);
         $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever);
-        $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts);
+        $adText = trim($ad?->headline.' '.$ad?->body);
+        $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts, $adText);
         // Lo que se buscó de verdad: sin la nota interna ni los avisos de imagen, audio o archivo.
-        $span->input(['query' => $result['query'], 'terms' => $result['terms']])->output([
+        $span->input(['query' => $result['query'], 'terms' => $result['terms'], 'from_ad' => $result['from_ad']])->output([
             'active' => $result['active'],
             'matches' => $result['matches'],
             'broad' => $result['broad'],
