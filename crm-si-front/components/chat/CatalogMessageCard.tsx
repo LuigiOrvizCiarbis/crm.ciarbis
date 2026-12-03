@@ -17,13 +17,13 @@ export function isCatalogInteractive(interactive: MessageInteractive | null | un
 
 interface CatalogMessageCardProps {
   interactive: CatalogInteractive
-  isUser: boolean
+  onAccent: boolean
   /** Texto del mensaje (cuerpo del interactivo). */
   children: ReactNode
 }
 
 /** Catálogo o fichas de productos de WhatsApp: el chat muestra qué le llegó al cliente, no sólo el texto. */
-export function CatalogMessageCard({ interactive, isUser, children }: CatalogMessageCardProps) {
+export function CatalogMessageCard({ interactive, onAccent, children }: CatalogMessageCardProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const items = interactive.kind === "products" ? interactive.items ?? [] : []
@@ -41,7 +41,7 @@ export function CatalogMessageCard({ interactive, isUser, children }: CatalogMes
       {interactive.kind === "catalog" ? (
         <span
           aria-disabled="true"
-          className={`block rounded-full border px-3 py-1 text-center text-sm font-medium opacity-80 ${isUser ? "border-current/30" : "border-border"}`}
+          className={`block rounded-full border px-3 py-1 text-center text-sm font-medium opacity-80 ${onAccent ? "border-current/30" : "border-border"}`}
         >
           {t("chats.catalog.view")}
         </span>
