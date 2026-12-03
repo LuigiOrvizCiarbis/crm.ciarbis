@@ -1,15 +1,11 @@
 "use client"
 
-import { useId, useState, type FormEvent } from "react"
+import { useId } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { AiInterventionReason } from "@/data/types"
-
-const QUICK_REASONS: AiInterventionReason[] = ["wrong_answer", "missing_info", "customer_asked_human"]
-
-const COMMENT_MAX_LENGTH = 500
+import { AiReasonPicker } from "./AiReasonPicker"
 
 interface AiInterventionPromptProps {
   onSubmit: (reason: AiInterventionReason, comment?: string) => void
@@ -24,13 +20,6 @@ interface AiInterventionPromptProps {
 export function AiInterventionPrompt({ onSubmit, onDismiss }: AiInterventionPromptProps) {
   const { t } = useTranslation()
   const titleId = useId()
-  const [writingOther, setWritingOther] = useState(false)
-  const [comment, setComment] = useState("")
-
-  const submitOther = (event: FormEvent) => {
-    event.preventDefault()
-    onSubmit("other", comment.trim() || undefined)
-  }
 
   return (
     <div className="relative h-0">
@@ -50,31 +39,7 @@ export function AiInterventionPrompt({ onSubmit, onDismiss }: AiInterventionProm
             <X className="h-4 w-4" />
           </Button>
         </div>
-
-        {writingOther ? (
-          <form onSubmit={submitOther} className="mt-2 flex gap-2">
-            <Input
-              autoFocus
-              value={comment}
-              maxLength={COMMENT_MAX_LENGTH}
-              onChange={(event) => setComment(event.target.value)}
-              placeholder={t("chats.aiIntervention.otherPlaceholder")}
-              aria-label={t("chats.aiIntervention.otherPlaceholder")}
-            />
-            <Button type="submit" size="sm" className="h-9">{t("chats.aiIntervention.send")}</Button>
-          </form>
-        ) : (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {QUICK_REASONS.map((reason) => (
-              <Button key={reason} type="button" variant="outline" size="sm" onClick={() => onSubmit(reason)}>
-                {t(`chats.aiIntervention.reasons.${reason}`)}
-              </Button>
-            ))}
-            <Button type="button" variant="outline" size="sm" onClick={() => setWritingOther(true)}>
-              {t("chats.aiIntervention.reasons.other")}
-            </Button>
-          </div>
-        )}
+        <AiReasonPicker onSubmit={onSubmit} />
       </section>
     </div>
   )

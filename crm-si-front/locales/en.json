@@ -893,6 +893,10 @@
     "aiFeedbackUp": "Good response",
     "aiFeedbackDown": "Bad response",
     "aiFeedbackError": "Could not save the rating",
+    "aiFeedbackReason": {
+      "title": "What went wrong?",
+      "hint": "Optional: it helps improve the AI's replies."
+    },
     "searchNoResults": "No results",
     "searchPrev": "Previous",
     "searchNext": "Next",

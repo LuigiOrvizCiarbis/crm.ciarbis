@@ -242,15 +242,22 @@ export async function reactToMessage(messageId: number, emoji: string): Promise<
   return payload.data ?? [];
 }
 
-/** Califica una respuesta de la IA; el backend la envía como score a Langfuse. */
-export async function sendAiMessageFeedback(messageId: number, rating: AiFeedbackRating): Promise<void> {
+/**
+ * Califica una respuesta de la IA; el backend la envía como score a Langfuse.
+ * Un 👎 puede llevar qué salió mal, que va como un score aparte.
+ */
+export async function sendAiMessageFeedback(
+  messageId: number,
+  rating: AiFeedbackRating,
+  explanation?: { reason: AiInterventionReason; comment?: string },
+): Promise<void> {
   const res = await fetch(`/api/messages/${messageId}/ai-feedback`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ rating }),
+    body: JSON.stringify({ rating, ...explanation }),
   });
 
   if (!res.ok) {

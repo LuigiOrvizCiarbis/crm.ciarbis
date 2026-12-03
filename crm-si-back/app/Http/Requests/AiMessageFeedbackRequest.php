@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\AiInterventionReason;
 use App\Models\AiMessageFeedback;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -18,6 +19,9 @@ class AiMessageFeedbackRequest extends FormRequest
     {
         return [
             'rating' => ['required', 'integer', Rule::in([AiMessageFeedback::UP, AiMessageFeedback::DOWN])],
+            // Qué salió mal: sólo acompaña a un 👎.
+            'reason' => ['nullable', 'prohibited_unless:rating,'.AiMessageFeedback::DOWN, Rule::enum(AiInterventionReason::class)],
+            'comment' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

@@ -45,4 +45,7 @@ final class LangfuseNames
 
     /** Motivo que eligió el operador al intervenir (categórico, AiInterventionReason). */
     public const INTERVENTION_REASON = 'intervention_reason';
+
+    /** Qué salió mal según el operador que calificó la respuesta con 👎 (categórico, AiInterventionReason). */
+    public const FEEDBACK_REASON = 'feedback_reason';
 }

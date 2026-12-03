@@ -1,4 +1,4 @@
-import { AiFeedbackRating, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Message, TranslationLanguage } from "@/data/types"
 import { MessageBubble } from "./MessageBubble"
 import { WhatsAppFormattingContext } from "./MessageText"
 import { getDayLabel, isSameDay, parseTemplateContent } from "./messageThreadUtils"
@@ -55,6 +55,8 @@ interface MessageListProps {
   onReactMessage?: (message: Message, emoji: string) => void
   /** Califica una respuesta de la IA (👍/👎). */
   onRateAi?: (message: Message, rating: AiFeedbackRating) => void
+  /** Qué salió mal en una respuesta calificada con 👎. */
+  onExplainAiRating?: (message: Message, reason: AiInterventionReason, comment?: string) => void
   /** Mensajes con una calificación en vuelo: sus botones quedan deshabilitados. */
   pendingAiRatingIds?: ReadonlySet<number>
   onReplyMessage?: (message: Message) => void
@@ -187,6 +189,7 @@ export const MessageList = memo(function MessageList({
   onDeleteMessage,
   onReactMessage,
   onRateAi,
+  onExplainAiRating,
   pendingAiRatingIds,
   onReplyMessage,
   contactName,
@@ -709,6 +712,7 @@ export const MessageList = memo(function MessageList({
                   onDelete={setDeleteTarget}
                   onReact={onReactMessage}
                   onRateAi={onRateAi}
+                  onExplainAiRating={onExplainAiRating}
                   aiRating={msg.ai_feedback?.[0]?.rating ?? null}
                   aiRatingPending={pendingAiRatingIds?.has(msg.id) ?? false}
                   onSaveContact={onSaveContact}

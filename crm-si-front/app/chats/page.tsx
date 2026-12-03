@@ -1796,6 +1796,19 @@ export default function ChatsPage() {
     }
   }, [addToast, t, setAiRatingPending]);
 
+  // El 👎 ya se guardó al marcarlo: esto reenvía el mismo voto con el motivo.
+  const handleExplainAiRating = useCallback(async (msg: Message, reason: AiInterventionReason, comment?: string) => {
+    try {
+      await sendAiMessageFeedback(msg.id, -1, { reason, comment });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+    }
+  }, [addToast, t]);
+
   const handleExplainAiIntervention = useCallback(async (reason: AiInterventionReason, comment?: string) => {
     if (aiInterventionReplyId === null) return;
     dismissAiIntervention();
@@ -2890,6 +2903,7 @@ export default function ChatsPage() {
                   onDeleteMessage={handleDeleteMessage}
                   onReactMessage={handleReactToMessage}
                   onRateAi={handleRateAiMessage}
+                  onExplainAiRating={handleExplainAiRating}
                   pendingAiRatingIds={pendingAiRatingIds}
                   onReplyMessage={handleReplyMessage}
                   contactName={activeConversation.contact?.name}

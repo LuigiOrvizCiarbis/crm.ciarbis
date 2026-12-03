@@ -893,6 +893,10 @@
     "aiFeedbackUp": "Buena respuesta",
     "aiFeedbackDown": "Mala respuesta",
     "aiFeedbackError": "No se pudo guardar la calificación",
+    "aiFeedbackReason": {
+      "title": "¿Qué salió mal?",
+      "hint": "Opcional: ayuda a mejorar las respuestas de la IA."
+    },
     "searchNoResults": "Sin resultados",
     "searchPrev": "Anterior",
     "searchNext": "Siguiente",

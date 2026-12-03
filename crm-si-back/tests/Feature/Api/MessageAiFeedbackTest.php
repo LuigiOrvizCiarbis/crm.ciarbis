@@ -7,6 +7,7 @@ use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Enums\UserRole;
+use App\Jobs\SendAiSignalScoreJob;
 use App\Jobs\SendLangfuseScoreJob;
 use App\Models\AiMessageFeedback;
 use App\Models\Channel;
@@ -14,6 +15,7 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Services\Observability\Langfuse\LangfuseNames;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -86,6 +88,53 @@ class MessageAiFeedbackTest extends TestCase
             && $job->observationId === str_repeat('b', 16)
             && $job->feedback->rating === -1
             && $job->scoreId() === 'crm-'.config('langfuse.environment').'-ai-msg-'.$message->id.'-u'.$user->id);
+    }
+
+    public function test_thumbs_down_can_say_what_went_wrong(): void
+    {
+        Queue::fake();
+        config(['langfuse.enabled' => true]);
+        [$user, $message] = $this->createAiMessage(str_repeat('a', 32));
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/messages/{$message->id}/ai-feedback", ['rating' => -1, 'reason' => 'other', 'comment' => 'Inventó un precio.'])
+            ->assertNoContent();
+
+        Queue::assertPushed(SendLangfuseScoreJob::class);
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::FEEDBACK_REASON
+            && $job->value === 'other'
+            && $job->comment === 'Inventó un precio.'
+            && $job->trace->traceId === str_repeat('a', 32)
+            && $job->trace->observationId === str_repeat('b', 16));
+    }
+
+    public function test_thumbs_down_without_reason_sends_only_the_rating(): void
+    {
+        Queue::fake();
+        config(['langfuse.enabled' => true]);
+        [$user, $message] = $this->createAiMessage(str_repeat('a', 32));
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/messages/{$message->id}/ai-feedback", ['rating' => -1])->assertNoContent();
+
+        Queue::assertPushed(SendLangfuseScoreJob::class);
+        Queue::assertNotPushed(SendAiSignalScoreJob::class);
+    }
+
+    public function test_reason_only_goes_with_a_thumbs_down(): void
+    {
+        Queue::fake();
+        [$user, $message] = $this->createAiMessage(str_repeat('a', 32));
+        Sanctum::actingAs($user);
+
+        $this->putJson("/api/messages/{$message->id}/ai-feedback", ['rating' => 1, 'reason' => 'wrong_answer'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+        $this->putJson("/api/messages/{$message->id}/ai-feedback", ['rating' => -1, 'reason' => 'bored'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+
+        Queue::assertNothingPushed();
     }
 
     public function test_changing_vote_updates_the_same_row(): void

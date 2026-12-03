@@ -1,12 +1,13 @@
 "use client"
 
-import { AiFeedbackRating, Message, TranslationLanguage, SharedContact } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Message, TranslationLanguage, SharedContact } from "@/data/types"
 import { MessageStatus } from "./MessageStatus"
 import { MessageReactions } from "./MessageReactions"
 import { ReactionPicker } from "./ReactionPicker"
 import { EmojiPicker } from "./EmojiPicker"
 import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp } from "lucide-react"
 import { RatingButton } from "@/components/RatingButton"
+import { AiReasonPicker } from "./AiReasonPicker"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useLongPress } from "@/hooks/useLongPress"
 import { useSwipeToReply, SWIPE_REPLY_THRESHOLD } from "@/hooks/useSwipeToReply"
@@ -82,6 +83,8 @@ interface MessageBubbleProps {
   onRateAi?: (message: Message, rating: AiFeedbackRating) => void
   /** Hay una calificación en vuelo: los botones se deshabilitan hasta que responda. */
   aiRatingPending?: boolean
+  /** Qué salió mal en una respuesta calificada con 👎; se pregunta al marcarlo. */
+  onExplainAiRating?: (message: Message, reason: AiInterventionReason, comment?: string) => void
 }
 
 /**
@@ -116,9 +119,11 @@ export const MessageBubble = memo(function MessageBubble({
   aiRating = null,
   onRateAi,
   aiRatingPending = false,
+  onExplainAiRating,
 }: MessageBubbleProps) {
   const { t, language } = useTranslation()
   const [showOriginal, setShowOriginal] = useState(false)
+  const [askingAiReason, setAskingAiReason] = useState(false)
 
   const isUser = msg.sender_type === "user"
   const isBot = msg.sender_type === "system" && msg.direction === "outbound"
@@ -663,13 +668,33 @@ export const MessageBubble = memo(function MessageBubble({
               onClick={() => onRateAi(msg, 1)}
               icon={ThumbsUp}
             />
-            <RatingButton
-              label={t("chats.aiFeedbackDown")}
-              active={aiRating === -1}
-              disabled={aiRatingPending}
-              onClick={() => onRateAi(msg, -1)}
-              icon={ThumbsDown}
-            />
+            <Popover open={askingAiReason} onOpenChange={setAskingAiReason}>
+              <PopoverAnchor asChild>
+                <span className="inline-flex">
+                  <RatingButton
+                    label={t("chats.aiFeedbackDown")}
+                    active={aiRating === -1}
+                    disabled={aiRatingPending}
+                    onClick={() => {
+                      // Se pregunta sólo al marcar el 👎, no al volver a tocarlo.
+                      if (aiRating !== -1 && onExplainAiRating) setAskingAiReason(true)
+                      onRateAi(msg, -1)
+                    }}
+                    icon={ThumbsDown}
+                  />
+                </span>
+              </PopoverAnchor>
+              <PopoverContent side="top" align="start" className="w-80 p-3">
+                <p className="text-sm font-medium">{t("chats.aiFeedbackReason.title")}</p>
+                <p className="text-xs text-muted-foreground">{t("chats.aiFeedbackReason.hint")}</p>
+                <AiReasonPicker
+                  onSubmit={(reason, comment) => {
+                    setAskingAiReason(false)
+                    onExplainAiRating?.(msg, reason, comment)
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
           </div>
         )}
 

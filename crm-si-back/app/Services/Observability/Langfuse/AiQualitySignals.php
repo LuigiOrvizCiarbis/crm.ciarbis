@@ -107,6 +107,18 @@ final class AiQualitySignals
         }
     }
 
+    /**
+     * Qué salió mal en una respuesta que el operador calificó con 👎, según él
+     * mismo. Mismas categorías que al intervenir, en un score aparte: un 👎
+     * no implica que haya tomado la conversación.
+     */
+    public function feedbackReason(Message $reply, AiInterventionReason $reason, ?string $comment): void
+    {
+        if ($this->enabled()) {
+            $this->dispatchForReply($reply, LangfuseNames::FEEDBACK_REASON, $reason->value, comment: $comment);
+        }
+    }
+
     private function enabled(): bool
     {
         return (bool) config('langfuse.enabled');
