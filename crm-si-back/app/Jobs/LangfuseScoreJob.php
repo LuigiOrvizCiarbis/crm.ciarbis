@@ -4,11 +4,13 @@ namespace App\Jobs;
 
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * Envía un score a Langfuse.
+ * Deja en Langfuse el score que corresponde al estado actual: lo crea o, si
+ * ya no corresponde (payload null), lo borra.
  *
  * El id del score es determinístico: Langfuse actualiza un score cuando
  * llegan el mismo id y el mismo timestamp, así un reintento o un reenvío lo
@@ -36,23 +38,22 @@ abstract class LangfuseScoreJob implements ShouldQueue
             return;
         }
 
-        $response = Http::withBasicAuth($publicKey, $secretKey)
+        $request = Http::withBasicAuth($publicKey, $secretKey)
             ->timeout((float) config('langfuse.timeout'))
-            ->acceptJson()
-            ->post(config('langfuse.host').'/api/public/scores', [$this->payload()])
-            ->throw();
+            ->acceptJson();
 
-        if ((int) $response->json('rejected', 0) > 0) {
-            $this->fail(new RuntimeException('Langfuse rechazó el score: '.json_encode($response->json('errors'))));
-        }
+        $payload = $this->payload();
+        $payload === null ? $this->delete($request) : $this->send($request, $payload);
     }
 
+    abstract public function scoreId(): string;
+
     /**
-     * El score con el formato de la API de Langfuse.
+     * El score con el formato de la API de Langfuse, o null si no tiene que existir.
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    abstract protected function payload(): array;
+    abstract protected function payload(): ?array;
 
     /**
      * Incluye el entorno: si staging y producción comparten proyecto de
@@ -61,5 +62,25 @@ abstract class LangfuseScoreJob implements ShouldQueue
     protected static function environmentScoreId(string $suffix): string
     {
         return 'crm-'.config('langfuse.environment').'-'.$suffix;
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function send(PendingRequest $request, array $payload): void
+    {
+        $response = $request->post(config('langfuse.host').'/api/public/scores', [$payload])->throw();
+
+        if ((int) $response->json('rejected', 0) > 0) {
+            $this->fail(new RuntimeException('Langfuse rechazó el score: '.json_encode($response->json('errors'))));
+        }
+    }
+
+    /** Un 404 es que el score ya no existe (o nunca llegó a crearse): lo buscado. */
+    private function delete(PendingRequest $request): void
+    {
+        $response = $request->delete(config('langfuse.host').'/api/public/scores/'.rawurlencode($this->scoreId()));
+
+        if ($response->status() !== 404) {
+            $response->throw();
+        }
     }
 }

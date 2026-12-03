@@ -12,7 +12,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { useLongPress } from "@/hooks/useLongPress"
 import { useSwipeToReply, SWIPE_REPLY_THRESHOLD } from "@/hooks/useSwipeToReply"
 import { QuotedMessage } from "./QuotedMessage"
-import { memo, useState } from "react"
+import { memo, useId, useRef, useState } from "react"
 import {
   Sheet,
   SheetContent,
@@ -124,6 +124,11 @@ export const MessageBubble = memo(function MessageBubble({
   const { t, language } = useTranslation()
   const [showOriginal, setShowOriginal] = useState(false)
   const [askingAiReason, setAskingAiReason] = useState(false)
+  const aiReasonTitleId = useId()
+  const thumbsDownRef = useRef<HTMLSpanElement>(null)
+  // Como Radix con un PopoverTrigger: al cerrar, el foco vuelve al 👎 salvo
+  // que el operador haya hecho clic en otro lado.
+  const aiReasonDismissedOutside = useRef(false)
 
   const isUser = msg.sender_type === "user"
   const isBot = msg.sender_type === "system" && msg.direction === "outbound"
@@ -668,24 +673,46 @@ export const MessageBubble = memo(function MessageBubble({
               onClick={() => onRateAi(msg, 1)}
               icon={ThumbsUp}
             />
-            <Popover open={askingAiReason} onOpenChange={setAskingAiReason}>
+            {/* Si el 👎 falla y vuelve atrás, la pregunta se cierra: no hay voto que explicar. */}
+            <Popover
+              open={askingAiReason && aiRating === -1}
+              onOpenChange={(open) => {
+                if (open) aiReasonDismissedOutside.current = false
+                setAskingAiReason(open)
+              }}
+            >
               <PopoverAnchor asChild>
-                <span className="inline-flex">
+                <span ref={thumbsDownRef} className="inline-flex">
                   <RatingButton
                     label={t("chats.aiFeedbackDown")}
                     active={aiRating === -1}
                     disabled={aiRatingPending}
                     onClick={() => {
                       // Se pregunta sólo al marcar el 👎, no al volver a tocarlo.
-                      if (aiRating !== -1 && onExplainAiRating) setAskingAiReason(true)
+                      if (aiRating !== -1 && onExplainAiRating) {
+                        aiReasonDismissedOutside.current = false
+                        setAskingAiReason(true)
+                      }
                       onRateAi(msg, -1)
                     }}
                     icon={ThumbsDown}
                   />
                 </span>
               </PopoverAnchor>
-              <PopoverContent side="top" align="start" className="w-80 p-3">
-                <p className="text-sm font-medium">{t("chats.aiFeedbackReason.title")}</p>
+              <PopoverContent
+                side="top"
+                align="start"
+                className="w-80 p-3"
+                aria-labelledby={aiReasonTitleId}
+                onInteractOutside={() => {
+                  aiReasonDismissedOutside.current = true
+                }}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault()
+                  if (!aiReasonDismissedOutside.current) thumbsDownRef.current?.querySelector("button")?.focus()
+                }}
+              >
+                <p id={aiReasonTitleId} className="text-sm font-medium">{t("chats.aiFeedbackReason.title")}</p>
                 <p className="text-xs text-muted-foreground">{t("chats.aiFeedbackReason.hint")}</p>
                 <AiReasonPicker
                   onSubmit={(reason, comment) => {

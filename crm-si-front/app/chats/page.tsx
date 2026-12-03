@@ -1750,6 +1750,8 @@ export default function ChatsPage() {
   // dentro del mismo render; el estado deshabilita los botones.
   const aiRatingsInFlightRef = useRef(new Set<number>());
   const [pendingAiRatingIds, setPendingAiRatingIds] = useState<ReadonlySet<number>>(() => new Set());
+  // Último voto pedido por mensaje y si se guardó: el motivo del 👎 espera a ese voto.
+  const lastAiRatingRef = useRef(new Map<number, { rating: AiFeedbackRating; saved: Promise<boolean> }>());
 
   const setAiRatingPending = useCallback((messageId: number, pending: boolean) => {
     if (pending) aiRatingsInFlightRef.current.add(messageId);
@@ -1773,9 +1775,7 @@ export default function ChatsPage() {
       };
     });
 
-    try {
-      await sendAiMessageFeedback(msg.id, rating);
-    } catch (error) {
+    const saved = sendAiMessageFeedback(msg.id, rating).then(() => true, (error: unknown) => {
       // Rollback sólo si nadie pisó la proyección optimista mientras el PUT estaba en vuelo.
       setCurrentConversation((prev) => {
         if (!prev) return prev;
@@ -1791,13 +1791,22 @@ export default function ChatsPage() {
         title: t("chats.aiFeedbackError"),
         description: error instanceof Error ? error.message : t("chats.unknownError"),
       });
-    } finally {
-      setAiRatingPending(msg.id, false);
-    }
+      return false;
+    });
+    lastAiRatingRef.current.set(msg.id, { rating, saved });
+    await saved;
+    setAiRatingPending(msg.id, false);
   }, [addToast, t, setAiRatingPending]);
 
-  // El 👎 ya se guardó al marcarlo: esto reenvía el mismo voto con el motivo.
+  // Reenvía el 👎 con el motivo. Va después del 👎 que abrió la pregunta, y
+  // sólo si ese sigue siendo el último voto y se guardó: si no, el motivo
+  // pisaría un 👍 posterior o guardaría un 👎 que la pantalla dio por fallido.
   const handleExplainAiRating = useCallback(async (msg: Message, reason: AiInterventionReason, comment?: string) => {
+    const vote = lastAiRatingRef.current.get(msg.id);
+    if (!vote || vote.rating !== -1 || !(await vote.saved)) return;
+    if (lastAiRatingRef.current.get(msg.id) !== vote || aiRatingsInFlightRef.current.has(msg.id)) return;
+
+    setAiRatingPending(msg.id, true);
     try {
       await sendAiMessageFeedback(msg.id, -1, { reason, comment });
     } catch (error) {
@@ -1806,8 +1815,10 @@ export default function ChatsPage() {
         title: t("chats.aiIntervention.error"),
         description: error instanceof Error ? error.message : t("chats.unknownError"),
       });
+    } finally {
+      setAiRatingPending(msg.id, false);
     }
-  }, [addToast, t]);
+  }, [addToast, t, setAiRatingPending]);
 
   const handleExplainAiIntervention = useCallback(async (reason: AiInterventionReason, comment?: string) => {
     if (aiInterventionReplyId === null) return;
