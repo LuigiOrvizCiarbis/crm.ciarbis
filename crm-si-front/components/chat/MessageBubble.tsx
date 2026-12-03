@@ -13,6 +13,7 @@ import { useLongPress } from "@/hooks/useLongPress"
 import { useSwipeToReply, SWIPE_REPLY_THRESHOLD } from "@/hooks/useSwipeToReply"
 import { QuotedMessage } from "./QuotedMessage"
 import { memo, useId, useRef, useState } from "react"
+import { senderHueStyle, senderInk, senderTint } from "@/lib/senderColor"
 import {
   Sheet,
   SheetContent,
@@ -348,16 +349,28 @@ export const MessageBubble = memo(function MessageBubble({
       ? "rounded-2xl rounded-br-sm"
       : "rounded-2xl rounded-bl-sm"
 
+  // Varios agentes responden en el mismo canal: cada tanda dice quién la escribió.
+  // Sin sender_id es un optimista propio (algunos envíos no lo setean).
+  const isMine = isUser && (msg.sender_id == null || msg.sender_id === currentUserId)
+  const isOtherAgent = isUser && !isMine
+  const authorLabel = !isUser ? null : isMine ? t("chats.senderMe") : msg.sender?.name ?? null
+  // Color por autor: otros agentes (burbuja teñida y nombre) y participantes de un grupo (sólo el nombre).
+  const authorHueStyle =
+    msg.sender_id != null && (isOtherAgent || (isGroupConversation && !isOwn)) ? senderHueStyle(msg.sender_id) : undefined
+
+  // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color.
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
-    : isUser
+    : isMine
       ? "bg-primary text-primary-foreground"
-      : isBot
-        ? "border border-ai/30 bg-ai/10"
-        : "bg-muted"
-  const onAccent = isUser && !isDeleted
+      : isOtherAgent
+        ? senderTint
+        : isBot
+          ? "border border-ai/30 bg-ai/10"
+          : "bg-muted"
+  const onAccent = isMine && !isDeleted
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -416,7 +429,7 @@ export const MessageBubble = memo(function MessageBubble({
     </div>
   ) : isImage && mediaUrl ? (
     <div className="space-y-1">
-      <MessageBubbleImage mediaUrl={mediaUrl} isUser={isUser} />
+      <MessageBubbleImage mediaUrl={mediaUrl} onAccent={onAccent} />
       {msg.content && (
         <p className="mt-1 text-sm">
           <MessageText
@@ -467,7 +480,7 @@ export const MessageBubble = memo(function MessageBubble({
         messageId={msg.id}
         filename={msg.media_filename}
         mimeType={msg.media_mime_type}
-        isUser={isUser}
+        onAccent={onAccent}
       />
       {msg.content && (
         <p className="mt-1 text-sm">
@@ -494,9 +507,9 @@ export const MessageBubble = memo(function MessageBubble({
       ))}
     </div>
   ) : isFlow ? (
-    <FlowMessageCard message={msg} isUser={isUser} />
+    <FlowMessageCard message={msg} onAccent={onAccent} />
   ) : catalogInteractive ? (
-    <CatalogMessageCard interactive={catalogInteractive} isUser={isUser}>
+    <CatalogMessageCard interactive={catalogInteractive} onAccent={onAccent}>
       <MessageText
         content={msg.content || ""}
         query={normalizedQuery}
@@ -534,7 +547,7 @@ export const MessageBubble = memo(function MessageBubble({
           onAccent={onAccent}
         />
       </p>
-      {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} isUser={isUser} />}
+      {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} onAccent={onAccent} />}
     </div>
   )
 
@@ -574,6 +587,7 @@ export const MessageBubble = memo(function MessageBubble({
               ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background transition-shadow motion-reduce:transition-none"
               : ""
           }`}
+          style={authorHueStyle}
           {...bubbleTouchHandlers}
         >
           {isBot && (
@@ -583,8 +597,18 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           )}
 
+          {authorLabel && isFirstOfGroup && (
+            <div
+              className={`mb-0.5 text-[11px] font-semibold ${
+                isOtherAgent ? senderInk : onAccent ? "text-primary-foreground/80" : "text-muted-foreground"
+              }`}
+            >
+              {authorLabel}
+            </div>
+          )}
+
           {isGroupConversation && !isOwn && isFirstOfGroup && msg.sender?.name && (
-            <div className="mb-0.5 text-[11px] font-semibold text-primary">
+            <div className={`mb-0.5 text-[11px] font-semibold ${senderInk}`}>
               {msg.sender.name}
             </div>
           )}

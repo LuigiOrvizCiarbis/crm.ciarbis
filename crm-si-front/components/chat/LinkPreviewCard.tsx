@@ -10,13 +10,13 @@ import { Skeleton } from "@/components/ui/skeleton"
  * renderiza nada: el link ya quedó clickeable por el autolink de MessageText,
  * así que una preview rota no aporta y sólo ensucia la burbuja.
  */
-export function LinkPreviewCard({ preview, isUser }: { preview: LinkPreview; isUser: boolean }) {
+export function LinkPreviewCard({ preview, onAccent }: { preview: LinkPreview; onAccent: boolean }) {
   if (preview.status === "failed") return null
 
   if (preview.status === "pending") {
     return (
       <div
-        className={`mt-2 overflow-hidden rounded-lg border ${isUser ? "border-primary-foreground/20" : "border-current/15"}`}
+        className={`mt-2 overflow-hidden rounded-lg border ${onAccent ? "border-primary-foreground/20" : "border-current/15"}`}
       >
         <Skeleton className="h-24 w-full rounded-none" />
       </div>
@@ -30,7 +30,7 @@ export function LinkPreviewCard({ preview, isUser }: { preview: LinkPreview; isU
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       className={`mt-2 block overflow-hidden rounded-lg border transition-opacity hover:opacity-90 ${
-        isUser ? "border-primary-foreground/20" : "border-current/15"
+        onAccent ? "border-primary-foreground/20" : "border-current/15"
       }`}
     >
       {preview.image_url && (

@@ -40,8 +40,8 @@ const nextFrame = () =>
  * Identifica al emisor real para no mezclar, por ejemplo, un agente humano
  * con una respuesta automática del sistema aunque ambos sean salientes.
  */
-const getMessageGroupKey = (message: Message) =>
-  `${message.direction}:${message.sender_type}:${message.sender_id ?? "none"}`
+const getMessageGroupKey = (message: Message, currentUserId?: number) =>
+  `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}`
 
 interface MessageListProps {
   messages: Message[]
@@ -670,10 +670,10 @@ export const MessageList = memo(function MessageList({
             }
 
             const isOwn = msg.sender_type === "user" || (msg.sender_type === "system" && msg.direction === "outbound")
-            const messageGroupKey = getMessageGroupKey(msg)
-            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg) : null
+            const messageGroupKey = getMessageGroupKey(msg, currentUserId)
+            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg, currentUserId) : null
             const nextMsg = index < messages.length - 1 ? messages[index + 1] : null
-            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg) : null
+            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg, currentUserId) : null
             const nextTimestamp = nextMsg ? nextMsg.delivered_at || nextMsg.created_at : null
             const nextDate = nextTimestamp ? new Date(nextTimestamp) : null
 
