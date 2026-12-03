@@ -18,13 +18,13 @@ use App\Models\Opportunity;
 use App\Models\PipelineStage;
 use App\Models\User;
 use App\Models\WhatsAppTemplate;
+use App\Rules\TemplateHeaderMediaLinks;
 use App\Services\AiTypingIndicatorService;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
 use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\WhatsAppMessageService;
-use App\Support\TemplateHeaderMediaRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -858,9 +858,8 @@ class ConversationController extends Controller
             'ids' => ['required', 'array', 'min:1', 'max:5000'],
             'ids.*' => ['integer'],
             'template_id' => ['required', 'integer', 'exists:whatsapp_templates,id'],
-            'components' => ['nullable', 'array'],
-            ...TemplateHeaderMediaRules::rules(),
-        ], TemplateHeaderMediaRules::messages());
+            'components' => ['nullable', 'array', new TemplateHeaderMediaLinks],
+        ]);
 
         $conversations = Conversation::query()
             ->whereIn('id', $validated['ids'])

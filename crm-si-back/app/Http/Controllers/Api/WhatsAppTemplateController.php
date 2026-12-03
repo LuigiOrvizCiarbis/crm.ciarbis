@@ -11,6 +11,7 @@ use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\MediaAsset;
 use App\Models\WhatsAppTemplate;
+use App\Services\Templates\TemplateHeaderAssets;
 use App\Services\WhatsAppTemplateService;
 use App\Support\PublicUrlGuard;
 use App\Support\PublicUrlRejectedException;
@@ -19,22 +20,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class WhatsAppTemplateController extends Controller
 {
     public function __construct(
         public WhatsAppTemplateService $templateService,
         private PublicUrlGuard $urlGuard,
+        private TemplateHeaderAssets $headerAssets,
     ) {}
-
-    /** Tipos que Meta acepta en el encabezado de una plantilla, con su extensión. */
-    private const HEADER_EXTENSIONS = [
-        'image/jpeg' => 'jpg',
-        'image/png' => 'png',
-        'video/mp4' => 'mp4',
-        'application/pdf' => 'pdf',
-    ];
 
     /**
      * Listar templates aprobados de un canal.
@@ -148,33 +141,12 @@ class WhatsAppTemplateController extends Controller
             $headerHandle = $this->templateService->uploadTemplateHeaderContents($waConfig, $contents, $mimeType, $fileName);
             $assetId = $request->filled('media_asset_id')
                 ? $request->integer('media_asset_id')
-                : $this->storeHeaderCopy($request, $channel, $contents, $mimeType, $fileName);
+                : $this->headerAssets->store($channel->tenant_id, $request->user()->id, $contents, $mimeType, $fileName)->id;
 
             return response()->json(['header_handle' => $headerHandle, 'media_asset_id' => $assetId], 201);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
-    }
-
-    /**
-     * Copia en el espacio del archivo subido o descargado de la URL: la
-     * plantilla lo manda por defecto en el encabezado, porque Meta guarda el
-     * ejemplo solo para revisarla y pide el archivo en cada envío.
-     */
-    private function storeHeaderCopy(Request $request, Channel $channel, string $contents, string $mimeType, string $fileName): int
-    {
-        $path = 'media-assets/'.$channel->tenant_id.'/'.Str::random(40).'.'.self::HEADER_EXTENSIONS[$mimeType];
-        Storage::disk('public')->put($path, $contents);
-
-        return MediaAsset::create([
-            'tenant_id' => $channel->tenant_id,
-            'uploaded_by' => $request->user()->id,
-            'name' => $fileName,
-            'path' => $path,
-            'mime_type' => $mimeType,
-            'size' => strlen($contents),
-            'purpose' => MediaAsset::PURPOSE_TEMPLATE_HEADER,
-        ])->id;
     }
 
     /**
@@ -213,7 +185,7 @@ class WhatsAppTemplateController extends Controller
         }
         // Los únicos tipos que Meta acepta en un encabezado.
         $mimeType = strtolower(trim((string) strtok((string) $response->header('Content-Type'), ';')));
-        if (! isset(self::HEADER_EXTENSIONS[$mimeType])) {
+        if (! isset(TemplateHeaderAssets::EXTENSIONS[$mimeType])) {
             throw new \RuntimeException('La URL tiene que ser una imagen JPG o PNG, un video MP4 o un PDF.');
         }
 

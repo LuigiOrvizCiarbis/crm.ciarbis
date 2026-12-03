@@ -69,10 +69,35 @@ class WhatsAppTemplate extends Model
      */
     public function defaultHeaderAsset(): ?MediaAsset
     {
-        $format = $this->headerMediaFormat();
-        $asset = $format !== null ? $this->headerMediaAsset : null;
+        $asset = $this->headerMediaFormat() !== null ? $this->headerMediaAsset : null;
 
-        return $asset && str_starts_with((string) $asset->mime_type, self::HEADER_MIME_PREFIXES[$format]) ? $asset : null;
+        return $asset && $this->acceptsHeaderMime((string) $asset->mime_type) ? $asset : null;
+    }
+
+    /** Si un archivo de ese tipo sirve para el formato actual del encabezado. */
+    public function acceptsHeaderMime(string $mimeType): bool
+    {
+        $format = $this->headerMediaFormat();
+
+        return $format !== null && str_starts_with($mimeType, self::HEADER_MIME_PREFIXES[$format]);
+    }
+
+    /**
+     * URL del archivo de ejemplo que Meta devuelve al sincronizar un
+     * encabezado de media. Las plantillas recién creadas desde el CRM guardan
+     * en su lugar el handle de carga, que no es una URL.
+     */
+    public function headerExampleUrl(): ?string
+    {
+        if ($this->headerMediaFormat() === null) {
+            return null;
+        }
+
+        $header = collect($this->components ?? [])
+            ->first(fn ($component) => strtoupper($component['type'] ?? '') === 'HEADER');
+        $url = $header['example']['header_handle'][0] ?? null;
+
+        return is_string($url) && str_starts_with($url, 'https://') ? $url : null;
     }
 
     protected function defaultHeaderAssetId(): Attribute
