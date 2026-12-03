@@ -46,6 +46,7 @@ class AiReplyService
         private readonly CommerceToolsetFactory $commerceToolsets,
         private readonly LangfusePrompts $prompts,
         private readonly InboundAudioTranscriber $audioTranscriber,
+        private readonly PhoneLocationResolver $phoneLocations,
     ) {}
 
     /**
@@ -143,6 +144,22 @@ class AiReplyService
     private const AD_BODY_MAX_CHARS = 1000;
 
     /**
+     * Zona deducida de la característica del teléfono del cliente, para hablar
+     * de envíos sin preguntarle de dónde es. Es donde se dio de alta la línea,
+     * no donde vive hoy: por eso el modelo propone la localidad y la confirma.
+     * {{location}} se reemplaza por la zona; la versión editada en Langfuse
+     * tiene que conservarlo.
+     */
+    public const LOCATION_RULE = "## Ubicación probable del cliente\n"
+        .'Por la característica de su teléfono, el cliente probablemente es de {{location}}. Usalo para orientar lo que depende de '
+        .'dónde está (envíos, costo y plazo de entrega, sucursal o zona de cobertura) sin preguntarle de dónde es. Es donde '
+        .'se dio de alta su línea, no necesariamente donde vive: antes de cotizar o confirmar un envío, confirmá el destino '
+        .'proponiendo esa localidad (por ejemplo "¿El envío sería a Córdoba?"). Si el cliente dice otra ubicación, vale la suya. '
+        .'No le digas que la sacaste de su número.';
+
+    private const LOCATION_PLACEHOLDER = '{{location}}';
+
+    /**
      * Traduce el "derivá" de cualquier prompt de tenant a la herramienta: el
      * texto del modelo no deriva nada. Sin esto, un prompt como "si falta una
      * tarifa, derivá al equipo" hace que el modelo lo prometa sólo en texto y
@@ -184,7 +201,7 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation);
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation));
         // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
@@ -231,7 +248,7 @@ class AiReplyService
         // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation);
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation));
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
@@ -612,18 +629,20 @@ class AiReplyService
     }
 
     /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
-    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null): string
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null): string
     {
         $base = $this->basePrompt($config, $tenantId);
         $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
         $handoffRule = $offersHandoff ? $this->prompts->resolve(BotPrompt::HandoffRule) : null;
+        $locationRule = $location !== null ? $this->prompts->resolve(BotPrompt::LocationRule) : null;
         $historyRule = $this->prompts->resolve(BotPrompt::HistoryOverrideRule);
-        $this->tracePromptVersions($base, array_filter([$voiceNoteRule, $handoffRule, $historyRule]));
+        $this->tracePromptVersions($base, array_filter([$voiceNoteRule, $handoffRule, $locationRule, $historyRule]));
 
         $sections = array_filter([
             self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
             $this->adSection($ad),
+            $locationRule === null ? '' : str_replace(self::LOCATION_PLACEHOLDER, $location, $locationRule->text),
             $this->catalogSection($tenantId, $messages, $ad),
             $toolset?->promptSection() ?? '',
             $voiceNoteRule?->text ?? '',
@@ -716,6 +735,22 @@ class AiReplyService
         }
 
         return $ad;
+    }
+
+    /**
+     * Zona probable del cliente según su teléfono, o null si no tiene uno
+     * válido (Instagram y Messenger no lo traen).
+     */
+    private function leadLocation(Conversation $conversation): ?string
+    {
+        $location = $this->phoneLocations->locate($conversation->contact?->phone);
+
+        // En el trace: permite comparar respuestas por zona.
+        if ($location !== null) {
+            $this->tracer()->current()->metadata(['lead_location' => $location]);
+        }
+
+        return $location;
     }
 
     private function adSection(?AdReferral $ad): string
