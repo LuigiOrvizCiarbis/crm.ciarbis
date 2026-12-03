@@ -348,6 +348,10 @@ export const MessageBubble = memo(function MessageBubble({
         ? "border border-ai/30 bg-ai/10"
         : "bg-muted"
   const onAccent = isUser && !isDeleted
+  // Varios agentes responden en el mismo canal: cada tanda dice quién la escribió.
+  // Sin sender_id es un optimista propio (algunos envíos no lo setean).
+  const isMine = isUser && (msg.sender_id == null || msg.sender_id === currentUserId)
+  const authorLabel = !isUser ? null : isMine ? t("chats.senderMe") : msg.sender?.name ?? null
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -570,6 +574,12 @@ export const MessageBubble = memo(function MessageBubble({
             <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-ai">
               <Bot className="h-3 w-3" />
               {t("chats.aiBadge")}
+            </div>
+          )}
+
+          {authorLabel && isFirstOfGroup && (
+            <div className={`mb-0.5 text-[11px] font-semibold ${onAccent ? "text-primary-foreground/80" : "text-muted-foreground"}`}>
+              {authorLabel}
             </div>
           )}
 

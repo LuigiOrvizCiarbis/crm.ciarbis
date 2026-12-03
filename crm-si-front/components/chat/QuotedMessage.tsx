@@ -2,6 +2,7 @@
 
 import type { Message, MessageReplyPreview } from "@/data/types"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useAuthStore } from "@/store/useAuthStore"
 import { parseTemplateContent } from "./messageThreadUtils"
 
 type TFunction = (key: string) => string
@@ -25,9 +26,16 @@ export function toReplyPreview(message: Message): MessageReplyPreview {
   }
 }
 
-function quoteAuthor(quoted: MessageReplyPreview, contactName: string | null | undefined, t: TFunction): string {
+function quoteAuthor(
+  quoted: MessageReplyPreview,
+  contactName: string | null | undefined,
+  currentUserId: number | undefined,
+  t: TFunction,
+): string {
   if (quoted.direction === "outbound") {
-    return quoted.sender_type === "system" ? t("chats.aiBadge") : t("chats.replyAuthorYou")
+    if (quoted.sender_type === "system") return t("chats.aiBadge")
+    const isMine = quoted.sender_id == null || quoted.sender_id === currentUserId
+    return isMine ? t("chats.replyAuthorYou") : quoted.sender?.name || t("chats.replyAuthorAgent")
   }
   return quoted.sender?.name || contactName || t("chats.replyAuthorContact")
 }
@@ -68,6 +76,7 @@ interface QuotedMessageProps {
 /** Cita estilo WhatsApp: autor + extracto, con miniatura si es imagen/sticker. */
 export function QuotedMessage({ quoted, contactName, onAccent = false, onClick, className }: QuotedMessageProps) {
   const { t } = useTranslation()
+  const currentUserId = useAuthStore((state) => state.user?.id)
   const thumbnail =
     (quoted.message_type === "image" || quoted.message_type === "sticker") && !quoted.deleted_at
       ? quoted.media_full_url || quoted.media_url
@@ -78,7 +87,7 @@ export function QuotedMessage({ quoted, contactName, onAccent = false, onClick, 
   const inner = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[11px] font-semibold">{quoteAuthor(quoted, contactName, t)}</span>
+        <span className="text-[11px] font-semibold">{quoteAuthor(quoted, contactName, currentUserId, t)}</span>
         <span className="text-xs opacity-80 line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
           {quoteSnippet(quoted, t)}
         </span>
