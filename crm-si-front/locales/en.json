@@ -1136,6 +1136,8 @@
     "replyMessage": "Reply",
     "cancelReply": "Cancel reply",
     "replyAuthorYou": "You",
+    "replyAuthorAgent": "Agent",
+    "senderMe": "Me",
     "replyAuthorContact": "Contact",
     "goToQuotedMessage": "Go to quoted message",
     "quotedMessageNotFound": "Couldn't find the quoted message",
