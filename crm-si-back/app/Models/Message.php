@@ -35,6 +35,7 @@ class Message extends Model
         'media_filename',
         'link_preview_id',
         'direction',
+        'sent_from_native_app',
         'external_id',
         'mail_message_id',
         'mail_parent_message_id',
@@ -59,6 +60,7 @@ class Message extends Model
         'sender_type',
         'sender_id',
         'direction',
+        'sent_from_native_app',
         'message_type',
         'deleted_at',
     ];
@@ -78,6 +80,7 @@ class Message extends Model
     protected $casts = [
         'sender_type' => SenderType::class,
         'direction' => MessageDirection::class,
+        'sent_from_native_app' => 'boolean',
         'message_type' => MessageType::class,
         'contacts' => 'array',
         'interactive' => 'array',

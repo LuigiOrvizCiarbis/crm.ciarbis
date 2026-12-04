@@ -13,6 +13,9 @@ import { useSwipeToReply, SWIPE_REPLY_THRESHOLD } from "@/hooks/useSwipeToReply"
 import { QuotedMessage } from "./QuotedMessage"
 import { memo, useState } from "react"
 import { senderHueStyle, senderInk, senderTint } from "@/lib/senderColor"
+import { channelKey, nativeAppStyle } from "@/lib/utils/channelHelpers"
+import type { ChannelType } from "@/data/enums"
+import { PlatformIcon } from "./PlatformIcon"
 import {
   Sheet,
   SheetContent,
@@ -77,6 +80,8 @@ interface MessageBubbleProps {
   currentUserId?: number
   /** Muestra el nombre de quien escribió sobre las burbujas inbound de un grupo. */
   isGroupConversation?: boolean
+  /** Canal del chat: etiqueta y color de los mensajes escritos en su app nativa. */
+  channelType?: ChannelType
   /** Calificación actual del operador sobre esta respuesta de la IA. */
   aiRating?: AiFeedbackRating | null
   /** Califica una respuesta de la IA (👍/👎); se envía como score a Langfuse. */
@@ -113,6 +118,7 @@ export const MessageBubble = memo(function MessageBubble({
   contactName,
   currentUserId,
   isGroupConversation = false,
+  channelType,
   onSaveContact,
   aiRating = null,
   onRateAi,
@@ -339,27 +345,33 @@ export const MessageBubble = memo(function MessageBubble({
       ? "rounded-2xl rounded-br-sm"
       : "rounded-2xl rounded-bl-sm"
 
+  // Escrito en la app nativa del canal: Meta no dice quién, así que muestra la app y no al dueño del canal.
+  const isNativeApp = isUser && !!msg.sent_from_native_app
+  const nativeApp = isNativeApp ? nativeAppStyle(channelType) : null
   // Varios agentes responden en el mismo canal: cada tanda dice quién la escribió.
   // Sin sender_id es un optimista propio (algunos envíos no lo setean).
-  const isMine = isUser && (msg.sender_id == null || msg.sender_id === currentUserId)
-  const isOtherAgent = isUser && !isMine
-  const authorLabel = !isUser ? null : isMine ? t("chats.senderMe") : msg.sender?.name ?? null
+  const isMine = isUser && !isNativeApp && (msg.sender_id == null || msg.sender_id === currentUserId)
+  const isOtherAgent = isUser && !isNativeApp && !isMine
+  const authorLabel = !isUser || isNativeApp ? null : isMine ? t("chats.senderMe") : msg.sender?.name ?? null
   // Color por autor: otros agentes (burbuja teñida y nombre) y participantes de un grupo (sólo el nombre).
   const authorHueStyle =
     msg.sender_id != null && (isOtherAgent || (isGroupConversation && !isOwn)) ? senderHueStyle(msg.sender_id) : undefined
 
-  // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color.
+  // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color; lo de la app
+  // nativa, sin relleno y con borde del canal, para no confundirse nunca con un agente.
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
-    : isMine
-      ? "bg-primary text-primary-foreground"
-      : isOtherAgent
-        ? senderTint
-        : isBot
-          ? "border border-ai/30 bg-ai/10"
-          : "bg-muted"
+    : nativeApp
+      ? `border ${nativeApp.outline}`
+      : isMine
+        ? "bg-primary text-primary-foreground"
+        : isOtherAgent
+          ? senderTint
+          : isBot
+            ? "border border-ai/30 bg-ai/10"
+            : "bg-muted"
   const onAccent = isMine && !isDeleted
 
   const timestamp = msg.delivered_at || msg.created_at
@@ -597,6 +609,13 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           )}
 
+          {nativeApp && (
+            <div className={`mb-0.5 flex items-center gap-1 text-[11px] font-semibold ${nativeApp.text}`}>
+              <PlatformIcon type={channelKey(channelType)} className="h-3 w-3" aria-hidden="true" />
+              {t(nativeApp.labelKey)}
+            </div>
+          )}
+
           {isGroupConversation && !isOwn && isFirstOfGroup && msg.sender?.name && (
             <div className={`mb-0.5 text-[11px] font-semibold ${senderInk}`}>
               {msg.sender.name}
@@ -607,6 +626,7 @@ export const MessageBubble = memo(function MessageBubble({
             <QuotedMessage
               quoted={msg.reply_to}
               contactName={contactName}
+              channelType={channelType}
               onAccent={onAccent}
               className="mb-1"
               onClick={onJumpToMessage ? () => onJumpToMessage(msg.reply_to!.id) : undefined}
