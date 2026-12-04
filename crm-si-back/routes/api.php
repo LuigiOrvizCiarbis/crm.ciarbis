@@ -43,6 +43,7 @@ use App\Http\Controllers\Api\MercadoLibreConnectionController;
 use App\Http\Controllers\Api\MercadoPagoConfigController;
 use App\Http\Controllers\Api\MercadoPagoWebhookController;
 use App\Http\Controllers\Api\MessageAiFeedbackController;
+use App\Http\Controllers\Api\MessageAiInterventionReasonController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MessageHotkeyController;
 use App\Http\Controllers\Api\MessageMediaController;
@@ -685,6 +686,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('messages/{message}/translation', [MessageTranslationController::class, 'store']);
     Route::post('messages/{message}/reaction', [MessageReactionController::class, 'store']);
     Route::put('messages/{message}/ai-feedback', MessageAiFeedbackController::class);
+    Route::put('messages/{message}/ai-intervention-reason', MessageAiInterventionReasonController::class);
     Route::get('messages/{message}/media', [MessageMediaController::class, 'show']);
     Route::post('messages/{message}/link-preview', [LinkPreviewController::class, 'store'])->middleware('throttle:link-preview');
 

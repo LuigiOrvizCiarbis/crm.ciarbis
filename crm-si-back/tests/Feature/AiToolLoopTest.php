@@ -344,7 +344,7 @@ class AiToolLoopTest extends TestCase
         $this->assertSame("whatsapp-bot/testing/tenant-{$tenant->id}", $generation->get('langfuse.observation.prompt.name'));
         $this->assertSame(7, $generation->get('langfuse.observation.prompt.version'));
         $this->assertSame(
-            ['whatsapp-bot/handoff-rule' => 5, 'whatsapp-bot/history-override-rule' => 1],
+            ['whatsapp-bot/handoff-rule' => 5, 'whatsapp-bot/location-rule' => 1, 'whatsapp-bot/history-override-rule' => 1],
             json_decode($spans['test-root']->getAttributes()->get('langfuse.observation.metadata.rule_prompt_versions'), true),
         );
     }

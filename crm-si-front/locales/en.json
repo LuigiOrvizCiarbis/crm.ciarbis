@@ -893,6 +893,10 @@
     "aiFeedbackUp": "Good response",
     "aiFeedbackDown": "Bad response",
     "aiFeedbackError": "Could not save the rating",
+    "aiFeedbackReason": {
+      "title": "What went wrong?",
+      "hint": "Optional: it helps improve the AI's replies."
+    },
     "searchNoResults": "No results",
     "searchPrev": "Previous",
     "searchNext": "Next",
@@ -1408,6 +1412,20 @@
       "rescheduleRequested": "Change requested: {{when}}",
       "pending": "Pending approval",
       "resolveError": "Could not resolve the appointment"
+    },
+    "aiIntervention": {
+      "title": "Why did you take over the conversation?",
+      "hint": "Your answer helps improve the AI's replies.",
+      "reasons": {
+        "wrong_answer": "Wrong answer",
+        "missing_info": "Missing information",
+        "customer_asked_human": "Customer asked for a person",
+        "other": "Other"
+      },
+      "otherPlaceholder": "Tell us what happened (optional)",
+      "send": "Send",
+      "close": "Close",
+      "error": "Could not save the reason"
     },
     "views": {
       "label": "Conversation views",

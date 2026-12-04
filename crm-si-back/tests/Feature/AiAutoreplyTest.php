@@ -10,6 +10,7 @@ use App\Enums\TemplateCategory;
 use App\Enums\TemplateStatus;
 use App\Enums\UserRole;
 use App\Jobs\GenerateAiReplyJob;
+use App\Jobs\SendAiSignalScoreJob;
 use App\Models\AiConfig;
 use App\Models\Channel;
 use App\Models\Contact;
@@ -417,6 +418,50 @@ class AiAutoreplyTest extends TestCase
         });
 
         $this->runJob($conversation);
+    }
+
+    /** Cada respuesta que sale lleva si derivó o no: el promedio es la tasa de derivación. */
+    public function test_sent_reply_records_it_did_not_hand_off(): void
+    {
+        Queue::fake();
+        $exporter = $this->traceInMemory();
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()->andReturn(AiReplyDecision::reply('Hola, sí tenemos stock.')));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldReceive('sendSystemTextMessageFromCRM')->once());
+
+        $this->runJob($conversation);
+        app(LangfuseTracer::class)->flush();
+
+        $traceId = $exporter->getSpans()[0]->getContext()->getTraceId();
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::HANDOFF
+            && $job->value === false
+            && $job->trace->traceId === $traceId);
+    }
+
+    public function test_handoff_records_it_handed_off(): void
+    {
+        Queue::fake();
+        $this->traceInMemory();
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()->andReturn(AiReplyDecision::handoff(
+            ['reason' => 'customer_requested_human', 'summary' => 'Quiere hablar con ventas.', 'customer_locale' => 'es'],
+            'Dale, ya le aviso a alguien del equipo.',
+        )));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldReceive('sendSystemTextMessageFromCRM')->once());
+
+        $this->runJob($conversation);
+
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::HANDOFF && $job->value === true);
+    }
+
+    private function traceInMemory(): InMemoryExporter
+    {
+        $exporter = new InMemoryExporter;
+        $this->app->instance(LangfuseTracer::class, LangfuseTracer::withExporter($exporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+
+        return $exporter;
     }
 
     /**

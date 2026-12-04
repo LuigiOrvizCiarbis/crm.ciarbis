@@ -30,7 +30,7 @@ const NewGroupDialog = dynamic(
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
 import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error"
-import { AiFeedbackRating, FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType, filterTypeToChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -83,7 +83,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
-import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, sendAiMessageFeedback, type SendMailMessageInput } from "@/lib/api/messages"
+import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, sendAiMessageFeedback, sendAiInterventionReason, type SendMailMessageInput } from "@/lib/api/messages"
 import { sendFlowMessage, type SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ConversationHeader } from "@/components/chat/ConversationHeader"
 import { PendingAiBookingsBanner } from "@/components/chat/PendingAiBookingsBanner"
@@ -95,6 +95,8 @@ import { applyReactionToggle } from "@/components/chat/messageThreadUtils"
 import { MessageInput } from "@/components/chat/MessageInput"
 import { toReplyPreview } from "@/components/chat/QuotedMessage"
 import { MailMessageInput } from "@/components/chat/MailMessageInput"
+import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
+import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
 import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
 import { ChannelsList } from "@/components/chat/ChannelsList"
@@ -413,6 +415,7 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
 
   const hotkeyExpansionContext = useMemo(() => ({
     contactName: (currentConversation ?? activeConversation)?.contact?.name ?? null,
@@ -1747,6 +1750,8 @@ export default function ChatsPage() {
   // dentro del mismo render; el estado deshabilita los botones.
   const aiRatingsInFlightRef = useRef(new Set<number>());
   const [pendingAiRatingIds, setPendingAiRatingIds] = useState<ReadonlySet<number>>(() => new Set());
+  // Último voto pedido por mensaje y si se guardó: el motivo del 👎 espera a ese voto.
+  const lastAiRatingRef = useRef(new Map<number, { rating: AiFeedbackRating; saved: Promise<boolean> }>());
 
   const setAiRatingPending = useCallback((messageId: number, pending: boolean) => {
     if (pending) aiRatingsInFlightRef.current.add(messageId);
@@ -1770,9 +1775,7 @@ export default function ChatsPage() {
       };
     });
 
-    try {
-      await sendAiMessageFeedback(msg.id, rating);
-    } catch (error) {
+    const saved = sendAiMessageFeedback(msg.id, rating).then(() => true, (error: unknown) => {
       // Rollback sólo si nadie pisó la proyección optimista mientras el PUT estaba en vuelo.
       setCurrentConversation((prev) => {
         if (!prev) return prev;
@@ -1788,10 +1791,48 @@ export default function ChatsPage() {
         title: t("chats.aiFeedbackError"),
         description: error instanceof Error ? error.message : t("chats.unknownError"),
       });
+      return false;
+    });
+    lastAiRatingRef.current.set(msg.id, { rating, saved });
+    await saved;
+    setAiRatingPending(msg.id, false);
+  }, [addToast, t, setAiRatingPending]);
+
+  // Reenvía el 👎 con el motivo. Va después del 👎 que abrió la pregunta, y
+  // sólo si ese sigue siendo el último voto y se guardó: si no, el motivo
+  // pisaría un 👍 posterior o guardaría un 👎 que la pantalla dio por fallido.
+  const handleExplainAiRating = useCallback(async (msg: Message, reason: AiInterventionReason, comment?: string) => {
+    const vote = lastAiRatingRef.current.get(msg.id);
+    if (!vote || vote.rating !== -1 || !(await vote.saved)) return;
+    if (lastAiRatingRef.current.get(msg.id) !== vote || aiRatingsInFlightRef.current.has(msg.id)) return;
+
+    setAiRatingPending(msg.id, true);
+    try {
+      await sendAiMessageFeedback(msg.id, -1, { reason, comment });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
     } finally {
       setAiRatingPending(msg.id, false);
     }
   }, [addToast, t, setAiRatingPending]);
+
+  const handleExplainAiIntervention = useCallback(async (reason: AiInterventionReason, comment?: string) => {
+    if (aiInterventionReplyId === null) return;
+    dismissAiIntervention();
+    try {
+      await sendAiInterventionReason(aiInterventionReplyId, reason, comment);
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+    }
+  }, [aiInterventionReplyId, dismissAiIntervention, addToast, t]);
 
   const handleDeleteMessage = useCallback(async (msg: Message) => {
     try {
@@ -2873,6 +2914,7 @@ export default function ChatsPage() {
                   onDeleteMessage={handleDeleteMessage}
                   onReactMessage={handleReactToMessage}
                   onRateAi={handleRateAiMessage}
+                  onExplainAiRating={handleExplainAiRating}
                   pendingAiRatingIds={pendingAiRatingIds}
                   onReplyMessage={handleReplyMessage}
                   contactName={activeConversation.contact?.name}
@@ -2891,6 +2933,13 @@ export default function ChatsPage() {
                 <div role="status" aria-label={t("chats.loading")} className="flex-1 overflow-y-auto p-4">
                   <SkeletonList count={4} />
                 </div>
+              )}
+              {aiInterventionReplyId !== null && (
+                <AiInterventionPrompt
+                  key={aiInterventionReplyId}
+                  onSubmit={handleExplainAiIntervention}
+                  onDismiss={dismissAiIntervention}
+                />
               )}
               {activeConversation?.channel?.type === ChannelType.MAIL ? (
                 <MailMessageInput
