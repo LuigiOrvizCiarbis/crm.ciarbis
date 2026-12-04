@@ -341,6 +341,7 @@ class AiAutoreplyTest extends TestCase
         ]);
 
         $this->assertFalse($conversation->fresh()->ai_autoreply_enabled);
+        $this->assertTrue(Message::where('content', 'Respuesta desde la app')->firstOrFail()->sent_from_native_app);
     }
 
     public function test_job_sends_system_message_with_ai_reply(): void

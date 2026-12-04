@@ -90,6 +90,7 @@ class MessengerWebhookTest extends TestCase
         $this->assertSame('hola', $message->content);
         $this->assertSame(MessageDirection::INBOUND, $message->direction);
         $this->assertSame('mid_1', $message->external_id);
+        $this->assertFalse($message->sent_from_native_app);
 
         Event::assertDispatched(MessageSent::class);
         Event::assertDispatched(TenantMessageReceived::class);
@@ -270,6 +271,8 @@ class MessengerWebhookTest extends TestCase
         // El echo lo escribió la página: se muestra como mensaje propio.
         $this->assertSame(SenderType::USER, $message->sender_type);
         $this->assertSame($channel->user_id, $message->sender_id);
+        // Pero se escribió en la app de Messenger, no en el CRM.
+        $this->assertTrue($message->sent_from_native_app);
 
         // Handoff: intervino un humano desde la app de Messenger.
         $this->assertFalse((bool) Conversation::first()->ai_autoreply_enabled);

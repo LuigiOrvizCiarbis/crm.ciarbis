@@ -41,7 +41,7 @@ const nextFrame = () =>
  * con una respuesta automática del sistema aunque ambos sean salientes.
  */
 const getMessageGroupKey = (message: Message, currentUserId?: number) =>
-  `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}`
+  `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
 interface MessageListProps {
   messages: Message[]
@@ -727,6 +727,7 @@ export const MessageList = memo(function MessageList({
                   contactName={contactName}
                   currentUserId={currentUserId}
                   isGroupConversation={isGroupConversation}
+                  channelType={channelType}
                 />
               </Fragment>
             )

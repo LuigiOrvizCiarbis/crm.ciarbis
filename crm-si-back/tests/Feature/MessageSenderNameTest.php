@@ -85,6 +85,28 @@ class MessageSenderNameTest extends TestCase
         $this->assertSame('Agente B', (new MessageSent($message))->broadcastWith()['sender']['name']);
     }
 
+    public function test_native_app_origin_is_exposed_in_messages_quotes_and_broadcast(): void
+    {
+        [$owner, $conversation] = $this->context();
+
+        $fromApp = $this->message($conversation, SenderType::USER, $owner->id, MessageDirection::OUTBOUND, [
+            'sent_from_native_app' => true,
+        ]);
+        $reply = $this->message($conversation, SenderType::USER, $owner->id, MessageDirection::OUTBOUND, [
+            'reply_to_message_id' => $fromApp->id,
+        ]);
+
+        Sanctum::actingAs($owner);
+        $messages = collect($this->getJson("/api/conversations/{$conversation->id}/messages")->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertTrue($messages[$fromApp->id]['sent_from_native_app']);
+        $this->assertFalse($messages[$reply->id]['sent_from_native_app']);
+        $this->assertTrue($messages[$reply->id]['reply_to']['sent_from_native_app']);
+
+        $reply->loadReplyPreview();
+        $this->assertTrue((new MessageSent($reply))->broadcastWith()['reply_to']['sent_from_native_app']);
+    }
+
     private function agent(int $tenantId): User
     {
         return User::factory()->create(['tenant_id' => $tenantId, 'name' => 'Agente B', 'role' => UserRole::ADMIN]);
