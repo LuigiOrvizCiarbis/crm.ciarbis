@@ -15,6 +15,7 @@ enum BotPrompt: string
     case HistoryOverrideRule = 'whatsapp-bot/history-override-rule';
     case HandoffRule = 'whatsapp-bot/handoff-rule';
     case VoiceNoteRule = 'whatsapp-bot/voice-note-rule';
+    case LocationRule = 'whatsapp-bot/location-rule';
 
     /**
      * Texto del código: se usa mientras Langfuse no tenga una versión
@@ -27,6 +28,7 @@ enum BotPrompt: string
             self::HistoryOverrideRule => AiReplyService::HISTORY_OVERRIDE_RULE,
             self::HandoffRule => AiReplyService::HANDOFF_RULE,
             self::VoiceNoteRule => AiReplyService::VOICE_NOTE_RULE,
+            self::LocationRule => AiReplyService::LOCATION_RULE,
         };
     }
 }

@@ -21,6 +21,7 @@ use App\Services\AiTypingIndicatorService;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
+use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\WhatsAppMessageService;
 use App\Support\MessageSenderNames;
 use Illuminate\Database\Eloquent\Builder;
@@ -610,6 +611,7 @@ class ConversationController extends Controller
         Request $request,
         HumanHandoffService $handoffService,
         AiTypingIndicatorService $typingIndicatorService,
+        AiQualitySignals $qualitySignals,
         $id,
     ): JsonResponse {
         $conversation = Conversation::where('id', $id)->firstOrFail();
@@ -623,6 +625,11 @@ class ConversationController extends Controller
 
         if (! $validated['enabled']) {
             $typingIndicatorService->stop($conversation->id);
+        }
+
+        // Apagarlo de a una es una decisión sobre esta conversación; el apagado masivo no dice nada de una respuesta.
+        if (! $validated['enabled'] && $conversation->wasChanged('ai_autoreply_enabled')) {
+            $qualitySignals->botDisabled($conversation);
         }
 
         if ($validated['enabled']) {
