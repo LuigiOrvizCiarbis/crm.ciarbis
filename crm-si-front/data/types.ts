@@ -516,6 +516,9 @@ export interface Message {
   // batch y se adjunta al serializar.
   sender?: { id: number; name: string } | null
   direction: "inbound" | "outbound"
+  // Saliente escrito en la app nativa del canal (WhatsApp Business, Instagram,
+  // Messenger) y no en el CRM: Meta no dice quién, sender_id es el dueño del canal.
+  sent_from_native_app?: boolean
   // wamid de WhatsApp. Lo necesita canReact: sin esto, Meta no sabe a qué
   // mensaje reaccionar.
   external_id?: string | null
@@ -547,6 +550,7 @@ export interface MessageReplyPreview {
   sender_id?: number | null
   sender?: { id: number; name: string } | null
   direction: Message["direction"]
+  sent_from_native_app?: boolean
   media_url?: string | null
   media_full_url?: string | null
   media_mime_type?: string | null

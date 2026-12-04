@@ -134,6 +134,8 @@ class MessengerMessageService
                 'media_mime_type' => $extracted['media_mime_type'],
                 'media_filename' => $extracted['media_filename'],
                 'direction' => $isEcho ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+                // Los echoes de lo enviado por API ya existen por mid: el que llega acá se escribió en la app.
+                'sent_from_native_app' => $isEcho,
                 'external_id' => $mid,
                 'delivered_at' => now(),
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->getKey(), $message['reply_to']['mid'] ?? null),
