@@ -32,6 +32,11 @@ final class LangfuseNames
 
     public const GENERATE_ASSISTANT_REPLY = 'generate-assistant-reply';
 
+    /** "Optimizar prompt": el agente que propone cambios al prompt de un tenant. */
+    public const PROMPT_OPTIMIZATION = 'prompt-optimization';
+
+    public const GENERATE_PROMPT_SUGGESTIONS = 'generate-prompt-suggestions';
+
     public const USER_FEEDBACK = 'user_feedback';
 
     /** Señales automáticas sobre una respuesta de la IA (AiQualitySignals). */
