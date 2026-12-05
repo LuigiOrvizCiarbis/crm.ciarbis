@@ -54,11 +54,29 @@ class AssistantProviderResolver
     private function tenant(int $tenantId): ResolvedAssistantProvider
     {
         [$config, $key] = $this->tenantConfig($tenantId);
+
+        return $this->withTenantKey($config, $key, (string) config("services.ai.assistant.tenant_models.{$config->provider->value}"));
+    }
+
+    /**
+     * La key BYOK del workspace con el modelo de su bot, sin importar
+     * services.ai.assistant.source: para trabajo sobre el bot del tenant
+     * (p. ej. optimizar su prompt) que debe pagar el tenant con su modelo.
+     */
+    public function resolveTenantBot(int $tenantId): ResolvedAssistantProvider
+    {
+        [$config, $key] = $this->tenantConfig($tenantId);
+
+        return $this->withTenantKey($config, $key, $config->model ?: $config->provider->defaultModel());
+    }
+
+    private function withTenantKey(AiConfig $config, string $key, string $model): ResolvedAssistantProvider
+    {
         $driver = $config->provider === AiProvider::CLAUDE ? 'anthropic' : 'openai';
 
         return new ResolvedAssistantProvider(
             config: $this->withoutOpenAiRetention($driver, ['driver' => $driver, 'key' => $key]),
-            model: (string) config("services.ai.assistant.tenant_models.{$config->provider->value}"),
+            model: $model,
             metered: false,
         );
     }
