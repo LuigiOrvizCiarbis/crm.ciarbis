@@ -95,10 +95,8 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
   const [estimating, setEstimating] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [includeWithoutConsent, setIncludeWithoutConsent] = useState(false)
-  const [acknowledgeConsentRisk, setAcknowledgeConsentRisk] = useState(false)
   const [acknowledgeAudienceSize, setAcknowledgeAudienceSize] = useState(false)
   const [acknowledgeMessagingLimit, setAcknowledgeMessagingLimit] = useState(false)
-  const [consentRisks, setConsentRisks] = useState<string[] | null>(null)
   const [audienceSizeConfirmationRequired, setAudienceSizeConfirmationRequired] = useState(false)
 
   const selectedTemplate = approvedTemplates.find((template) => template.id === templateId) ?? null
@@ -132,10 +130,8 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     setMediaFile(null)
     setMediaUrl("")
     setIncludeWithoutConsent(false)
-    setAcknowledgeConsentRisk(false)
     setAcknowledgeAudienceSize(false)
     setAcknowledgeMessagingLimit(false)
-    setConsentRisks(null)
   }, [approvedTemplates, initialTemplateId, open])
 
   useEffect(() => {
@@ -164,10 +160,20 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     launch,
     ...(launch === "scheduled" && scheduledAt ? { scheduled_at: new Date(scheduledAt).toISOString() } : {}),
     interval_seconds: intervalSeconds,
+    // La decisión se toma en el resumen, con la cantidad a la vista: incluirlos
+    // ya es reconocer el riesgo, así que no se pregunta dos veces.
     include_without_consent: includeWithoutConsent,
-    acknowledge_consent_risk: acknowledgeConsentRisk,
+    acknowledge_consent_risk: includeWithoutConsent,
     acknowledge_audience_size: acknowledgeAudienceSize,
     acknowledge_messaging_limit: acknowledgeMessagingLimit,
+  })
+
+  const requestEstimate = (include: boolean) => estimateBroadcast({
+    ...basePayload(),
+    include_without_consent: include,
+    acknowledge_consent_risk: include,
+    launch: "now",
+    scheduled_at: undefined,
   })
 
   const templateReady = selectedTemplate
@@ -187,7 +193,7 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     if (step === 1 && audienceReady) {
       setEstimating(true)
       try {
-        const result = await estimateBroadcast({ ...basePayload(), launch: "now", scheduled_at: undefined })
+        const result = await requestEstimate(includeWithoutConsent)
         setEstimate(result)
         setStep(2)
       } catch (error) {
@@ -221,15 +227,12 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
       })
       await onCreated()
     } catch (error) {
-      // El back pide tres confirmaciones distintas (consentimiento, messaging
-      // limit, volumen) y las devuelve en cascada: cada una que el usuario ya
-      // marcó viaja en el payload del reintento, así que un solo click más
-      // adelante no reabre las anteriores.
+      // El back pide dos confirmaciones distintas (messaging limit, volumen)
+      // y las devuelve en cascada: cada una que el usuario ya marcó viaja en
+      // el payload del reintento, así que un solo click más adelante no
+      // reabre las anteriores.
       if (error instanceof BroadcastConfirmationRequiredError) {
-        if (error.consentWarning) {
-          setConsentRisks(error.consentWarning.risks)
-          addToast({ type: "error", title: "Confirmá el riesgo de enviar sin consentimiento", description: error.message })
-        } else if (error.messagingLimit) {
+        if (error.messagingLimit) {
           addToast({ type: "error", title: "Supera el límite de mensajería de Meta", description: error.message })
         } else {
           setAudienceSizeConfirmationRequired(true)
@@ -256,11 +259,21 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     return field?.type === "date" || field?.type === "number" ? field.type : null
   }
 
-  const toggleIncludeWithoutConsent = (checked: boolean) => {
-    setIncludeWithoutConsent(checked)
-    setAcknowledgeConsentRisk(false)
-    setConsentRisks(null)
-    setEstimate(null)
+  // Cambia audiencia, costo y messaging limit: se re-estima sin salir del
+  // resumen y se piden de nuevo las confirmaciones que dependen del volumen.
+  const toggleIncludeWithoutConsent = async (include: boolean) => {
+    setIncludeWithoutConsent(include)
+    setAcknowledgeAudienceSize(false)
+    setAcknowledgeMessagingLimit(false)
+    setEstimating(true)
+    try {
+      setEstimate(await requestEstimate(include))
+    } catch (error) {
+      setIncludeWithoutConsent(!include)
+      addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo recalcular la audiencia" })
+    } finally {
+      setEstimating(false)
+    }
   }
 
   const toggleIncludedTag = (tagId: number) => {
@@ -512,19 +525,6 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
                 })}
                 {customFilters.length === 0 && <p className="py-3 text-center text-sm text-muted-foreground">Sin filtros de campo: se usará toda la audiencia con consentimiento del CRM.</p>}
               </div>
-
-              {selectedTemplate?.category === "MARKETING" && (
-                <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4">
-                  <Checkbox id="include-without-consent" checked={includeWithoutConsent} onCheckedChange={(checked) => toggleIncludeWithoutConsent(checked === true)} className="mt-0.5" />
-                  <div className="space-y-1">
-                    <Label htmlFor="include-without-consent" className="cursor-pointer font-medium text-warning">Incluir contactos sin consentimiento registrado</Label>
-                    <p className="text-xs leading-5 text-warning">
-                      Meta exige que el contacto haya dado su consentimiento antes de recibir mensajes de marketing.
-                      Sin él, tus números arriesgan bloqueos temporales o permanentes. Vas a tener que confirmarlo explícitamente en el siguiente paso.
-                    </p>
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
@@ -555,7 +555,11 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
                 {estimate.audience_count === 0 && (
                   <div role="alert" className="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs leading-5 text-foreground">
                     <p className="flex items-center gap-2 text-sm font-medium text-warning"><AlertTriangle className="h-4 w-4 shrink-0" />Ningún contacto cumple estos filtros</p>
-                    <p className="mt-1.5">Volvé a Audiencia y ampliá los filtros para poder enviar.</p>
+                    <p className="mt-1.5">
+                      {estimate.without_consent_count > 0 && !includeWithoutConsent
+                        ? "Podés incluir a los contactos sin consentimiento registrado o volver a Audiencia y ampliar los filtros."
+                        : "Volvé a Audiencia y ampliá los filtros para poder enviar."}
+                    </p>
                   </div>
                 )}
 
@@ -580,22 +584,18 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
                 )}
 
                 {estimate.without_consent_count > 0 && (
-                  <div className="mt-3 rounded-lg border border-warning/30 bg-warning/10 p-4">
-                    <p className="flex items-center gap-2 text-sm font-medium text-warning">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      {estimate.without_consent_count.toLocaleString("es-AR")} sin consentimiento registrado
+                  <div className={cn("mt-3 rounded-lg border p-4", includeWithoutConsent ? "border-warning/30 bg-warning/10" : "bg-card")}>
+                    <p className={cn("flex items-center gap-2 text-sm font-medium", includeWithoutConsent && "text-warning")}>
+                      {includeWithoutConsent ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <Info className="h-4 w-4 shrink-0" />}
+                      {estimate.without_consent_count.toLocaleString("es-AR")} {estimate.without_consent_count === 1 ? "contacto" : "contactos"} sin consentimiento {includeWithoutConsent ? (estimate.without_consent_count === 1 ? "incluido" : "incluidos") : (estimate.without_consent_count === 1 ? "queda fuera" : "quedan fuera")}
                     </p>
-                    <p className="mt-1.5 text-xs leading-5 text-foreground">
-                      Se incluyeron porque marcaste &ldquo;incluir contactos sin consentimiento&rdquo;. Confirmá el riesgo para poder enviar.
+                    <p className={cn("mt-1.5 text-xs leading-5", includeWithoutConsent ? "text-foreground" : "text-muted-foreground")}>
+                      Meta exige consentimiento para recibir marketing. Sin él puede bloquear tus plantillas por días y, si se repite, toda la cuenta.
+                      El daño de calidad afecta a todos los números de la cartera.
                     </p>
-                    {consentRisks && (
-                      <ul className="mt-2 space-y-1 text-xs leading-5 text-foreground">
-                        {consentRisks.map((risk) => <li key={risk} className="flex gap-1.5"><span className="text-warning">·</span>{risk}</li>)}
-                      </ul>
-                    )}
                     <label className="mt-3 flex items-start gap-2 text-xs font-medium text-foreground">
-                      <Checkbox checked={acknowledgeConsentRisk} onCheckedChange={(checked) => setAcknowledgeConsentRisk(checked === true)} className="mt-0.5" />
-                      Entiendo el riesgo y quiero enviarles igual.
+                      <Checkbox checked={includeWithoutConsent} disabled={estimating} onCheckedChange={(checked) => toggleIncludeWithoutConsent(checked === true)} className="mt-0.5" />
+                      Incluirlos igual: entiendo el riesgo de bloqueo.
                     </label>
                   </div>
                 )}
@@ -698,7 +698,7 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
                 !estimate?.audience_count
                 || !launchReady
                 || submitting
-                || (Boolean(estimate?.without_consent_count) && !acknowledgeConsentRisk)
+                || estimating
                 || (Boolean(estimate?.messaging_limit.exceeded) && !acknowledgeMessagingLimit)
                 || (audienceSizeConfirmationRequired && !acknowledgeAudienceSize)
               }
