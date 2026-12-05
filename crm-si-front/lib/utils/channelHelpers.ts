@@ -139,6 +139,26 @@ const CHANNEL_ICON_CLASS: Record<string, string> = {
   mail: "text-orange-600 dark:text-orange-400",
 };
 
+// Saliente escrito en la app nativa del canal (echo): borde y etiqueta en el color del canal.
+// La etiqueta usa el tono 700 y no el 600 del ícono: a 11px necesita ≥ 4.5:1 sobre el fondo.
+interface NativeAppStyle {
+  labelKey: string;
+  outline: string;
+  text: string;
+}
+
+const NATIVE_APP_STYLE: Record<string, NativeAppStyle> = {
+  whatsapp: { labelKey: "chats.nativeAppWhatsapp", outline: "border-green-600/70 dark:border-green-400/60", text: "text-green-700 dark:text-green-400" },
+  instagram: { labelKey: "chats.nativeAppInstagram", outline: "border-pink-600/70 dark:border-pink-400/60", text: "text-pink-700 dark:text-pink-400" },
+  facebook: { labelKey: "chats.nativeAppMessenger", outline: "border-blue-600/70 dark:border-blue-400/60", text: "text-blue-700 dark:text-blue-400" },
+};
+
+const NATIVE_APP_FALLBACK: NativeAppStyle = { labelKey: "chats.nativeAppOther", outline: "border-border", text: "text-muted-foreground" };
+
+export function nativeAppStyle(type: number | string | null | undefined): NativeAppStyle {
+  return NATIVE_APP_STYLE[channelKey(type)] ?? NATIVE_APP_FALLBACK;
+}
+
 const NEUTRAL_CHIP_CLASS = "border-border bg-muted text-muted-foreground";
 
 /** Chip de categoría por canal (manual/desconocido → neutro). */

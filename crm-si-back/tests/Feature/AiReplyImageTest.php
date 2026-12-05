@@ -341,4 +341,93 @@ class AiReplyImageTest extends TestCase
         $this->assertNotNull($textBlock);
         $this->assertStringContainsString(AiReplyService::HISTORY_OVERRIDE_NOTE, $textBlock['text']);
     }
+
+    /** El bot sabe que llegó un archivo y cómo se llama, y que no puede ver su contenido. */
+    public function test_inbound_document_becomes_a_file_notice_with_its_caption(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Hola');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, '¿En qué te ayudo?');
+        $this->addDocument($conversation, MessageDirection::INBOUND, 'productos.xlsx', 'Te paso el listado');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame('user', end($history)['role']);
+        $this->assertStringStartsWith(
+            sprintf(AiReplyService::FILE_NOTICE, 'productos.xlsx')."\nTe paso el listado",
+            end($history)['content'],
+        );
+    }
+
+    public function test_outbound_document_is_noted_as_sent_by_the_team(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Me mandás la lista de precios?');
+        $this->addDocument($conversation, MessageDirection::OUTBOUND, 'precios.pdf', '');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Gracias');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame(['role' => 'assistant', 'content' => '[Se envió un archivo al cliente: precios.pdf]'], $history[1]);
+    }
+
+    public function test_inbound_video_becomes_a_notice_with_its_caption(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Video, MessageDirection::INBOUND, 'así me queda el buzo', '/storage/messages/video.mp4', 'video/mp4');
+
+        $this->assertSame(
+            [['role' => 'user', 'content' => AiReplyService::VIDEO_NOTICE."\nasí me queda el buzo"]],
+            $this->buildHistory($conversation),
+        );
+    }
+
+    /** Cada tarjeta compartida llega con nombre y teléfono, p. ej. alguien que el cliente recomienda. */
+    public function test_shared_contacts_reach_the_model_with_name_and_phone(): void
+    {
+        $conversation = $this->makeConversation();
+        $message = $this->addMessage($conversation, MessageType::Contacts, MessageDirection::INBOUND, '2 contactos compartidos');
+        $message->forceFill(['contacts' => [
+            ['name' => ['formatted_name' => 'Juan Pérez'], 'phones' => [['phone' => '+54 9 11 5555-1234']]],
+            ['name' => ['formatted_name' => 'Ana [trabajo]']],
+        ]])->save();
+
+        $this->assertSame(
+            [['role' => 'user', 'content' => sprintf(AiReplyService::CONTACT_NOTICE, 'Juan Pérez (+54 9 11 5555-1234); Ana trabajo')]],
+            $this->buildHistory($conversation),
+        );
+    }
+
+    /**
+     * El modelo ve qué fichas y qué catálogo ya salieron: solo con el texto
+     * ("Te mando opciones…") dudaba de haberlas enviado y las volvía a mandar.
+     */
+    public function test_sent_product_cards_and_catalog_are_noted_in_the_history(): void
+    {
+        $conversation = $this->makeConversation();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Algo de Boca para bebé');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Te mando opciones de Boca para bebé.')
+            ->forceFill(['interactive' => ['kind' => 'products', 'retailer_ids' => ['3983', '3984', '3990'], 'items' => [
+                ['retailer_id' => '3983', 'name' => 'Conjunto bebé Boca', 'variant' => 'Talle: 2'],
+                ['retailer_id' => '3984', 'name' => 'Conjunto bebé Boca', 'variant' => 'Talle: 3'],
+                ['retailer_id' => '3990', 'name' => 'Body Boca [manga larga]', 'variant' => null],
+            ]]])->save();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, '¿Y todo lo demás?');
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::OUTBOUND, 'Acá tenés todo.')
+            ->forceFill(['interactive' => ['kind' => 'catalog', 'retailer_ids' => []]])->save();
+        $this->addMessage($conversation, MessageType::Text, MessageDirection::INBOUND, 'Gracias');
+
+        $history = $this->buildHistory($conversation);
+
+        $this->assertSame("Te mando opciones de Boca para bebé.\n[Se enviaron las fichas: Conjunto bebé Boca, Body Boca manga larga]", $history[1]['content']);
+        $this->assertSame("Acá tenés todo.\n[Se envió el catálogo completo]", $history[3]['content']);
+    }
+
+    private function addDocument(Conversation $conversation, MessageDirection $direction, string $filename, string $caption): Message
+    {
+        $message = $this->addMessage($conversation, MessageType::Document, $direction, $caption, '/storage/messages/doc.bin', 'application/pdf');
+        $message->forceFill(['media_filename' => $filename])->save();
+
+        return $message;
+    }
 }

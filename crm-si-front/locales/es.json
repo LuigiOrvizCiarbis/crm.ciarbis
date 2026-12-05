@@ -248,7 +248,14 @@
       "thisQuarter": "Este trimestre",
       "thisYear": "Este año"
     },
+    "layout": {
+      "moveSection": "Mover sección {{name}}",
+      "target": "la posición de {{name}}",
+      "reset": "Restablecer orden",
+      "saveFailed": "No se pudo guardar el orden del Panel."
+    },
     "kpis": {
+      "title": "Resumen",
       "totalConversations": "Total de conversaciones",
       "totalRevenue": "Ingresos totales",
       "globalConversion": "Tasa de conversión global",
@@ -886,6 +893,10 @@
     "aiFeedbackUp": "Buena respuesta",
     "aiFeedbackDown": "Mala respuesta",
     "aiFeedbackError": "No se pudo guardar la calificación",
+    "aiFeedbackReason": {
+      "title": "¿Qué salió mal?",
+      "hint": "Opcional: ayuda a mejorar las respuestas de la IA."
+    },
     "searchNoResults": "Sin resultados",
     "searchPrev": "Anterior",
     "searchNext": "Siguiente",
@@ -1129,7 +1140,13 @@
     "replyMessage": "Responder",
     "cancelReply": "Cancelar respuesta",
     "replyAuthorYou": "Vos",
+    "replyAuthorAgent": "Agente",
+    "senderMe": "Yo",
     "replyAuthorContact": "Contacto",
+    "nativeAppWhatsapp": "WhatsApp Business",
+    "nativeAppInstagram": "Instagram",
+    "nativeAppMessenger": "Messenger",
+    "nativeAppOther": "App del canal",
     "goToQuotedMessage": "Ir al mensaje citado",
     "quotedMessageNotFound": "No se encontró el mensaje citado",
     "quotedImage": "Foto",
@@ -1399,6 +1416,20 @@
       "rescheduleRequested": "Cambio pedido: {{when}}",
       "pending": "Pendiente de aprobación",
       "resolveError": "No se pudo resolver el turno"
+    },
+    "aiIntervention": {
+      "title": "¿Por qué tomaste la conversación?",
+      "hint": "Tu respuesta ayuda a mejorar las respuestas de la IA.",
+      "reasons": {
+        "wrong_answer": "Respondió mal",
+        "missing_info": "Le faltaba información",
+        "customer_asked_human": "El cliente pidió una persona",
+        "other": "Otro"
+      },
+      "otherPlaceholder": "Contanos qué pasó (opcional)",
+      "send": "Enviar",
+      "close": "Cerrar",
+      "error": "No se pudo guardar el motivo"
     },
     "views": {
       "label": "Vistas de conversaciones",

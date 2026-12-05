@@ -14,6 +14,9 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @property ?string $transcript Texto de un audio entrante para la IA; vacío si no se pudo transcribir.
+ */
 class Message extends Model
 {
     use SoftDeletes;
@@ -32,6 +35,7 @@ class Message extends Model
         'media_filename',
         'link_preview_id',
         'direction',
+        'sent_from_native_app',
         'external_id',
         'mail_message_id',
         'mail_parent_message_id',
@@ -56,6 +60,7 @@ class Message extends Model
         'sender_type',
         'sender_id',
         'direction',
+        'sent_from_native_app',
         'message_type',
         'deleted_at',
     ];
@@ -75,6 +80,7 @@ class Message extends Model
     protected $casts = [
         'sender_type' => SenderType::class,
         'direction' => MessageDirection::class,
+        'sent_from_native_app' => 'boolean',
         'message_type' => MessageType::class,
         'contacts' => 'array',
         'interactive' => 'array',
@@ -106,6 +112,17 @@ class Message extends Model
         }
 
         return rtrim(config('app.url'), '/').$this->media_url;
+    }
+
+    /**
+     * Path dentro del disco 'public' de la media guardada por el CRM
+     * (media_url "/storage/messages/..."), o null si está en otro host.
+     */
+    public function publicDiskPath(): ?string
+    {
+        $url = (string) $this->media_url;
+
+        return str_starts_with($url, '/storage/') ? substr($url, strlen('/storage/')) : null;
     }
 
     /**
@@ -367,7 +384,7 @@ class Message extends Model
             MessageType::Sticker => '🏷️ Sticker',
             MessageType::Video => '🎥 '.($this->content ?: 'Video'),
             MessageType::Audio => '🎵 Audio',
-            MessageType::Document => '📄 '.($this->content ?: 'Documento'),
+            MessageType::Document => '📄 '.($this->content ?: $this->media_filename ?: 'Documento'),
             MessageType::Contacts => '👤 '.($this->content ?: 'Contactos compartidos'),
             default => $this->content ?? '',
         };

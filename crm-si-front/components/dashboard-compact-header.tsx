@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useIsOwner, usePermission } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -28,11 +29,14 @@ interface DashboardCompactHeaderProps {
   onPipelineChange: (value: string) => void
   sucursal: string
   onSucursalChange: (value: string) => void
+  /** El usuario tiene un orden propio de secciones: ofrece volver al de fábrica. */
+  customized: boolean
+  onResetOrder: () => void
 }
 
 const triggerClass = "h-9 w-full text-sm sm:w-auto sm:min-w-[9.5rem]"
 
-export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCanalChange, owner, onOwnerChange, pipeline, onPipelineChange, sucursal, onSucursalChange }: DashboardCompactHeaderProps) {
+export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCanalChange, owner, onOwnerChange, pipeline, onPipelineChange, sucursal, onSucursalChange, customized, onResetOrder }: DashboardCompactHeaderProps) {
   const { t } = useTranslation()
   const canViewTeam = usePermission("analytics.view_team")
   const isOwner = useIsOwner()
@@ -83,7 +87,14 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   return (
     <header className="border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
+          {customized && (
+            <Button variant="ghost" size="sm" onClick={onResetOrder}>
+              {t("dashboard.layout.reset")}
+            </Button>
+          )}
+        </div>
 
         {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor. */}
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">

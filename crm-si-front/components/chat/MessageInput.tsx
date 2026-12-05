@@ -620,7 +620,7 @@ export function MessageInput({
       {replyingTo && !isEditing && (
         <div className="px-4 pt-3 flex items-start gap-2">
           <Reply className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <QuotedMessage quoted={toReplyPreview(replyingTo)} contactName={contactName} className="flex-1 min-w-0" />
+          <QuotedMessage quoted={toReplyPreview(replyingTo)} contactName={contactName} channelType={channelType} className="flex-1 min-w-0" />
           <button
             onClick={onCancelReply}
             className="mt-1 shrink-0 text-muted-foreground hover:text-foreground transition-colors"

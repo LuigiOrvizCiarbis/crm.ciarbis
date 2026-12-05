@@ -48,6 +48,8 @@ export interface UserPreferences {
   timezone: string
   date_format: string
   notifications?: NotificationPreferences
+  /** Orden de las secciones del Panel elegido por el usuario; sin clave, el de fábrica. */
+  dashboard_order?: string[]
 }
 
 export interface User {

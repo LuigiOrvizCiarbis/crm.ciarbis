@@ -21,6 +21,9 @@ final class LangfuseNames
 
     public const SEARCH_CATALOG = 'search-catalog';
 
+    /** Transcripción de un audio del cliente antes de responderle. */
+    public const TRANSCRIBE_AUDIO = 'transcribe-audio';
+
     public const DOCUMENT_EXTRACTION = 'document-extraction';
 
     public const EXTRACT_DOCUMENT_FIELDS = 'extract-document-fields';
@@ -30,4 +33,19 @@ final class LangfuseNames
     public const GENERATE_ASSISTANT_REPLY = 'generate-assistant-reply';
 
     public const USER_FEEDBACK = 'user_feedback';
+
+    /** Señales automáticas sobre una respuesta de la IA (AiQualitySignals). */
+    public const HANDOFF = 'handoff';
+
+    public const OPERATOR_INTERVENED = 'operator_intervened';
+
+    public const BOT_DISABLED = 'bot_disabled';
+
+    public const CONVERSATION_OUTCOME = 'conversation_outcome';
+
+    /** Motivo que eligió el operador al intervenir (categórico, AiInterventionReason). */
+    public const INTERVENTION_REASON = 'intervention_reason';
+
+    /** Qué salió mal según el operador que calificó la respuesta con 👎 (categórico, AiInterventionReason). */
+    public const FEEDBACK_REASON = 'feedback_reason';
 }

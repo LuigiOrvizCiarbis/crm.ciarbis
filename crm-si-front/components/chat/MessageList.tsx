@@ -1,4 +1,4 @@
-import { AiFeedbackRating, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Message, TranslationLanguage } from "@/data/types"
 import { MessageBubble } from "./MessageBubble"
 import { WhatsAppFormattingContext } from "./MessageText"
 import { getDayLabel, isSameDay, parseTemplateContent } from "./messageThreadUtils"
@@ -40,8 +40,8 @@ const nextFrame = () =>
  * Identifica al emisor real para no mezclar, por ejemplo, un agente humano
  * con una respuesta automática del sistema aunque ambos sean salientes.
  */
-const getMessageGroupKey = (message: Message) =>
-  `${message.direction}:${message.sender_type}:${message.sender_id ?? "none"}`
+const getMessageGroupKey = (message: Message, currentUserId?: number) =>
+  `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
 interface MessageListProps {
   messages: Message[]
@@ -55,6 +55,8 @@ interface MessageListProps {
   onReactMessage?: (message: Message, emoji: string) => void
   /** Califica una respuesta de la IA (👍/👎). */
   onRateAi?: (message: Message, rating: AiFeedbackRating) => void
+  /** Qué salió mal en una respuesta calificada con 👎. */
+  onExplainAiRating?: (message: Message, reason: AiInterventionReason, comment?: string) => void
   /** Mensajes con una calificación en vuelo: sus botones quedan deshabilitados. */
   pendingAiRatingIds?: ReadonlySet<number>
   onReplyMessage?: (message: Message) => void
@@ -187,6 +189,7 @@ export const MessageList = memo(function MessageList({
   onDeleteMessage,
   onReactMessage,
   onRateAi,
+  onExplainAiRating,
   pendingAiRatingIds,
   onReplyMessage,
   contactName,
@@ -667,10 +670,10 @@ export const MessageList = memo(function MessageList({
             }
 
             const isOwn = msg.sender_type === "user" || (msg.sender_type === "system" && msg.direction === "outbound")
-            const messageGroupKey = getMessageGroupKey(msg)
-            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg) : null
+            const messageGroupKey = getMessageGroupKey(msg, currentUserId)
+            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg, currentUserId) : null
             const nextMsg = index < messages.length - 1 ? messages[index + 1] : null
-            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg) : null
+            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg, currentUserId) : null
             const nextTimestamp = nextMsg ? nextMsg.delivered_at || nextMsg.created_at : null
             const nextDate = nextTimestamp ? new Date(nextTimestamp) : null
 
@@ -709,6 +712,7 @@ export const MessageList = memo(function MessageList({
                   onDelete={setDeleteTarget}
                   onReact={onReactMessage}
                   onRateAi={onRateAi}
+                  onExplainAiRating={onExplainAiRating}
                   aiRating={msg.ai_feedback?.[0]?.rating ?? null}
                   aiRatingPending={pendingAiRatingIds?.has(msg.id) ?? false}
                   onSaveContact={onSaveContact}
@@ -723,6 +727,7 @@ export const MessageList = memo(function MessageList({
                   contactName={contactName}
                   currentUserId={currentUserId}
                   isGroupConversation={isGroupConversation}
+                  channelType={channelType}
                 />
               </Fragment>
             )

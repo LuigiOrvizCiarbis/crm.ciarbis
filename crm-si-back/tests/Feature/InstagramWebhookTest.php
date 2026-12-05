@@ -100,6 +100,7 @@ class InstagramWebhookTest extends TestCase
         $this->assertSame('hola', $message->content);
         $this->assertSame(MessageDirection::INBOUND, $message->direction);
         $this->assertSame('mid_1', $message->external_id);
+        $this->assertFalse($message->sent_from_native_app);
 
         Event::assertDispatched(MessageSent::class);
         Event::assertDispatched(TenantMessageReceived::class);
@@ -339,6 +340,34 @@ class InstagramWebhookTest extends TestCase
         // El echo lo escribió el negocio: se muestra como mensaje propio.
         $this->assertSame(SenderType::USER, $message->sender_type);
         $this->assertSame($channel->user_id, $message->sender_id);
+        // Pero se escribió en la app de Instagram, no en el CRM.
+        $this->assertTrue($message->sent_from_native_app);
+    }
+
+    public function test_echo_of_a_crm_sent_message_is_not_marked_as_native_app(): void
+    {
+        Event::fake();
+        Http::fake();
+
+        [$channel] = $this->createChannel();
+        $this->postWebhook($this->messagingPayload($channel->external_id, 'IGSID_1', 'hola', 'mid_in'))->assertOk();
+        $conversation = Conversation::first();
+
+        // Lo envió el CRM: el mid ya está guardado cuando Meta devuelve el echo.
+        Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $channel->user_id,
+            'content' => 'desde el CRM',
+            'message_type' => 'text',
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => 'mid_crm',
+        ]);
+        $this->postWebhook($this->messagingPayload('IGSID_1', $channel->external_id, 'desde el CRM', 'mid_crm', isEcho: true))->assertOk();
+
+        $this->assertSame(1, Message::where('external_id', 'mid_crm')->count());
+        $this->assertFalse(Message::where('external_id', 'mid_crm')->first()->sent_from_native_app);
     }
 
     public function test_duplicate_mid_is_deduped(): void

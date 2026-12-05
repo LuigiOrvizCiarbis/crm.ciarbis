@@ -3,14 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\MessageDirection;
-use App\Enums\SenderType;
 use App\Events\ManualAiDraftUpdated;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdReferralResource;
 use App\Jobs\SendBroadcastMessageJob;
 use App\Models\AdReferral;
 use App\Models\Channel;
-use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\ManualAiDraft;
 use App\Models\Message;
@@ -23,7 +21,9 @@ use App\Services\AiTypingIndicatorService;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
+use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\WhatsAppMessageService;
+use App\Support\MessageSenderNames;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -221,9 +221,7 @@ class ConversationController extends Controller
             ->get();
 
         $conversation->setRelation('messages', $messages->sortBy('created_at')->values());
-        if ($conversation->isGroup()) {
-            $this->attachSenderNames($conversation->messages);
-        }
+        $this->attachSenderNames($conversation->messages, $conversation->isGroup());
 
         // Agregar assigned_to explícitamente
         $data = $conversation->toArray();
@@ -251,35 +249,14 @@ class ConversationController extends Controller
     }
 
     /**
-     * Adjunta `sender: {id, name}` a cada mensaje inbound de una conversación
-     * de grupo, y a los mensajes que citan. Message::sender() es un morphTo sin
-     * morph map registrado (el valor guardado es el string plano 'contact', no
-     * una clase), así que no se puede hacer ->load('sender'): se resuelve a
-     * mano en batch por sender_id contra Contact.
+     * Adjunta `sender: {id, name}` a los mensajes de agentes siempre y, en
+     * grupos, también a los de contactos, junto con los mensajes que citan.
      *
      * @param  Collection<int, Message>  $messages
      */
-    private function attachSenderNames(Collection $messages): void
+    private function attachSenderNames(Collection $messages, bool $includeContacts): void
     {
-        $targets = $messages->concat($messages->pluck('replyTo')->filter());
-
-        $contactIds = $targets
-            ->where('sender_type', SenderType::CONTACT)
-            ->pluck('sender_id')
-            ->filter()
-            ->unique();
-
-        if ($contactIds->isEmpty()) {
-            return;
-        }
-
-        $names = Contact::whereIn('id', $contactIds)->pluck('name', 'id');
-
-        $targets->each(function ($message) use ($names) {
-            if ($message->sender_type === SenderType::CONTACT && $names->has($message->sender_id)) {
-                $message->setAttribute('sender', ['id' => $message->sender_id, 'name' => $names->get($message->sender_id)]);
-            }
-        });
+        MessageSenderNames::attach($messages->concat($messages->pluck('replyTo')->filter()), $includeContacts);
     }
 
     /** Restringe el eager load de aiFeedback a la calificación del usuario actual. */
@@ -304,9 +281,7 @@ class ConversationController extends Controller
             ->orderBy('created_at', 'desc')
             ->paginate($perPage);
 
-        if ($conversation->isGroup()) {
-            $this->attachSenderNames($messages->getCollection());
-        }
+        $this->attachSenderNames($messages->getCollection(), $conversation->isGroup());
 
         return response()->json($messages);
     }
@@ -636,6 +611,7 @@ class ConversationController extends Controller
         Request $request,
         HumanHandoffService $handoffService,
         AiTypingIndicatorService $typingIndicatorService,
+        AiQualitySignals $qualitySignals,
         $id,
     ): JsonResponse {
         $conversation = Conversation::where('id', $id)->firstOrFail();
@@ -649,6 +625,11 @@ class ConversationController extends Controller
 
         if (! $validated['enabled']) {
             $typingIndicatorService->stop($conversation->id);
+        }
+
+        // Apagarlo de a una es una decisión sobre esta conversación; el apagado masivo no dice nada de una respuesta.
+        if (! $validated['enabled'] && $conversation->wasChanged('ai_autoreply_enabled')) {
+            $qualitySignals->botDisabled($conversation);
         }
 
         if ($validated['enabled']) {

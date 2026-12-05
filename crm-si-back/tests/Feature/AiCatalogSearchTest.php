@@ -246,6 +246,61 @@ class AiCatalogSearchTest extends TestCase
         $this->assertSame(0, $result['matches']);
     }
 
+    /** Un archivo sin texto no reutiliza la consulta anterior; con texto, busca por el texto. */
+    public function test_a_file_notice_is_not_part_of_the_product_query(): void
+    {
+        $tenant = Tenant::create(['name' => 'Petplus']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Fawna Cachorro', 'price' => 100]);
+        $notice = sprintf(AiReplyService::FILE_NOTICE, 'lista.pdf');
+        $search = app(CatalogProductSearch::class);
+
+        $onlyFile = $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12);
+        $withCaption = $search->search($tenant->id, $this->messages($notice."\nprecio del Fawna Cachorro"), 12);
+
+        $this->assertSame(0, $onlyFile['matches']);
+        $this->assertSame(1, $withCaption['matches']);
+        // La consulta que queda en el trace (search-catalog) es la que se buscó, sin el aviso.
+        $this->assertSame(['', []], [$onlyFile['query'], $onlyFile['terms']]);
+        $this->assertSame('precio del Fawna Cachorro', $withCaption['query']);
+    }
+
+    /** Un video o un contacto sin texto tampoco reutilizan la consulta anterior. */
+    public function test_video_and_contact_notices_are_not_part_of_the_product_query(): void
+    {
+        $tenant = Tenant::create(['name' => 'Petplus']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Fawna Cachorro', 'price' => 100]);
+        $search = app(CatalogProductSearch::class);
+
+        foreach ([AiReplyService::VIDEO_NOTICE, sprintf(AiReplyService::CONTACT_NOTICE, 'Juan Pérez (+54 9 11 5555-1234)')] as $notice) {
+            $result = $search->search($tenant->id, $this->messages($notice, 'Fawna Cachorro'), 12);
+
+            $this->assertSame([0, ''], [$result['matches'], $result['query']]);
+        }
+    }
+
+    /**
+     * El texto automático del anuncio no nombra productos: se busca por el
+     * anuncio. Si el cliente nombra algo, manda lo que pidió.
+     */
+    public function test_without_searchable_words_the_search_uses_the_ad(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Conjunto bebé fútbol Boca', 'price' => 24300]);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Buzo River adulto', 'price' => 50000]);
+        $search = app(CatalogProductSearch::class);
+        $ad = 'Ropa Urbana de Futbol Vestí a tu bebé de campeón! Ropa para bebés Bosteros | Boca Juniors';
+
+        $withoutAd = $search->search($tenant->id, $this->messages('¡Hola! Me gustaría conseguir más información sobre esto.'), 12);
+        $fromAd = $search->search($tenant->id, $this->messages('¡Hola! Quiero más información'), 12, $ad);
+        $named = $search->search($tenant->id, $this->messages('¿Tenés el buzo de River?'), 12, $ad);
+
+        $this->assertSame([[], false], [$withoutAd['terms'], $withoutAd['from_ad']]);
+        $this->assertTrue($fromAd['from_ad']);
+        $this->assertSame('Conjunto bebé fútbol Boca', $fromAd['products'][0]->name);
+        $this->assertFalse($named['from_ad']);
+        $this->assertSame(['Buzo River adulto'], array_map(fn (Product $product) => $product->name, $named['products']));
+    }
+
     public function test_products_from_earlier_messages_stay_in_context_when_the_latest_names_none(): void
     {
         $tenant = Tenant::create(['name' => 'Taquito']);

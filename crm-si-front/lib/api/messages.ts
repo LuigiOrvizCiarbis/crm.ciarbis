@@ -1,4 +1,4 @@
-import { AiFeedbackRating, Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
+import { AiFeedbackRating, AiInterventionReason, Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
 import { throwApiError } from "./api-error";
 import { audioExtensionForMime } from "@/lib/audio";
 import { AssetForbiddenError, AssetMissingError } from "./media-assets";
@@ -242,20 +242,44 @@ export async function reactToMessage(messageId: number, emoji: string): Promise<
   return payload.data ?? [];
 }
 
-/** Califica una respuesta de la IA; el backend la envía como score a Langfuse. */
-export async function sendAiMessageFeedback(messageId: number, rating: AiFeedbackRating): Promise<void> {
+/**
+ * Califica una respuesta de la IA; el backend la envía como score a Langfuse.
+ * Un 👎 puede llevar qué salió mal, que va como un score aparte.
+ */
+export async function sendAiMessageFeedback(
+  messageId: number,
+  rating: AiFeedbackRating,
+  explanation?: { reason: AiInterventionReason; comment?: string },
+): Promise<void> {
   const res = await fetch(`/api/messages/${messageId}/ai-feedback`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ rating }),
+    body: JSON.stringify({ rating, ...explanation }),
   });
 
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     throwApiError(res.status, payload, "No se pudo guardar la calificación");
+  }
+}
+
+/** Motivo por el que el operador tomó la conversación, sobre la última respuesta de la IA. */
+export async function sendAiInterventionReason(messageId: number, reason: AiInterventionReason, comment?: string): Promise<void> {
+  const res = await fetch(`/api/messages/${messageId}/ai-intervention-reason`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ reason, comment }),
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throwApiError(res.status, payload, "No se pudo guardar el motivo");
   }
 }
 

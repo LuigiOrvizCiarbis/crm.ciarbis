@@ -228,7 +228,7 @@ class WhatsAppMessageService
                 'contacts' => $extracted['contacts'] ?? null,
                 'media_url' => $mediaFields['url'] ?? null,
                 'media_mime_type' => $mediaFields['mime_type'] ?? null,
-                'media_filename' => $mediaFields['filename'] ?? null,
+                'media_filename' => $extracted['filename'] ?? $mediaFields['filename'] ?? null,
                 'direction' => MessageDirection::INBOUND,
                 'external_id' => $messageData['id'] ?? null,
                 'delivered_at' => $this->parseWebhookTimestamp($messageData['timestamp'] ?? null),
@@ -1123,7 +1123,11 @@ class WhatsAppMessageService
     }
 
     /**
-     * @return array{content: string, type: string, media_id: string|null}
+     * Un documento guarda su caption como contenido y el nombre original como
+     * filename (igual que los archivos que se suben desde el CRM). Antes el
+     * nombre iba en el contenido y el caption se perdía.
+     *
+     * @return array{content: string, type: string, media_id: string|null, filename: string|null}
      */
     private function extractMessageData(array $messageData): array
     {
@@ -1138,7 +1142,7 @@ class WhatsAppMessageService
                 ?? '',
             'image' => $messageData['image']['caption'] ?? '',
             'sticker' => '',
-            'document' => $messageData['document']['filename'] ?? 'Documento',
+            'document' => $messageData['document']['caption'] ?? '',
             'audio' => '',
             'video' => $messageData['video']['caption'] ?? '',
             'location' => 'Ubicación compartida',
@@ -1172,6 +1176,7 @@ class WhatsAppMessageService
             'type' => $mappedType,
             'media_id' => $mediaId,
             'contacts' => ($type === 'contacts' && is_array($messageData['contacts'] ?? null)) ? $messageData['contacts'] : null,
+            'filename' => $type === 'document' ? ($messageData['document']['filename'] ?? null) : null,
         ];
     }
 
@@ -1192,7 +1197,9 @@ class WhatsAppMessageService
         }
 
         $mediaUrl = $metaResponse->json('url');
-        $mimeType = $metaResponse->json('mime_type', 'application/octet-stream');
+        // Sin parámetros, como en Instagram y Messenger: las notas de voz llegan
+        // como "audio/ogg; codecs=opus" y con eso se guardaban como .bin.
+        $mimeType = trim(explode(';', (string) $metaResponse->json('mime_type', 'application/octet-stream'))[0]);
 
         $fileResponse = Http::withToken($accessToken)->timeout(30)->get($mediaUrl);
 
@@ -1363,7 +1370,7 @@ class WhatsAppMessageService
                 'sticker' => '🏷️ Sticker',
                 'video' => '🎥 '.($messageData['content'] ?: 'Video'),
                 'audio' => '🎵 Audio',
-                'document' => '📄 '.($messageData['content'] ?: 'Documento'),
+                'document' => '📄 '.($messageData['content'] ?: ($messageData['media_filename'] ?? null) ?: 'Documento'),
                 'contacts' => '👤 '.($messageData['content'] ?: 'Contactos compartidos'),
                 default => $messageData['content'] ?? '',
             };
@@ -1503,7 +1510,7 @@ class WhatsAppMessageService
 
     /**
      * Despacha la generación de respuesta automática de IA si corresponde:
-     * mensaje entrante de texto del contacto, conversación con auto-respuesta
+     * mensaje entrante que la IA lee (MessageType::readByAi) del contacto, conversación con auto-respuesta
      * activa y tenant con config de IA habilitada. El job revalida y aplica el
      * gate BYOK (key propia) antes de responder.
      *
@@ -1514,7 +1521,7 @@ class WhatsAppMessageService
     {
         if ($message->direction !== MessageDirection::INBOUND
             || $message->sender_type !== SenderType::CONTACT
-            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image], true)) {
+            || ! in_array($message->message_type, MessageType::readByAi(), true)) {
             return;
         }
 
@@ -1786,8 +1793,9 @@ class WhatsAppMessageService
                 'message_type' => $extracted['type'],
                 'media_url' => $mediaFields['url'] ?? null,
                 'media_mime_type' => $mediaFields['mime_type'] ?? null,
-                'media_filename' => $mediaFields['filename'] ?? null,
+                'media_filename' => $extracted['filename'] ?? $mediaFields['filename'] ?? null,
                 'direction' => MessageDirection::OUTBOUND,
+                'sent_from_native_app' => true,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($echo['timestamp'] ?? null),
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->id, $echo['context']['id'] ?? null),
@@ -1938,6 +1946,7 @@ class WhatsAppMessageService
                 'content' => 'Multimedia no disponible',
                 'message_type' => MessageType::Text,
                 'direction' => $isOutbound ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+                'sent_from_native_app' => $isOutbound,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
             ]);
@@ -1955,7 +1964,10 @@ class WhatsAppMessageService
             'sender_id' => $isOutbound ? $channel->user_id : $contact->id,
             'content' => $extracted['content'],
             'message_type' => $extracted['type'],
+            'media_filename' => $extracted['filename'],
             'direction' => $isOutbound ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+            // El historial de coexistence es lo que el negocio escribió en la app.
+            'sent_from_native_app' => $isOutbound,
             'external_id' => $externalId,
             'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
             'read_at' => $status === 'READ' ? $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null) : null,

@@ -13,6 +13,7 @@ use App\Services\InstagramMessageService;
 use App\Services\MailMessageService;
 use App\Services\MessagingWindowService;
 use App\Services\MessengerMessageService;
+use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\Observability\Langfuse\LangfuseNames;
 use App\Services\Observability\Langfuse\LangfuseObservation;
 use App\Services\Observability\Langfuse\LangfuseTracer;
@@ -269,7 +270,8 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
     /**
      * Output del trace = lo que le llegó al cliente (lo que muestran la tabla
      * de traces y leen los evaluadores). El resultado y el motivo de la
-     * derivación van a metadata, para filtrar.
+     * derivación van a metadata, para filtrar. Las respuestas que salieron
+     * llevan además el score de derivación.
      *
      * @param  array<string, mixed>|null  $handoff
      */
@@ -283,6 +285,10 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             'handoff_reason' => $handoff['reason'] ?? null,
             'handoff_summary' => $handoff['summary'] ?? null,
         ]);
+
+        if (in_array($outcome, ['reply_sent', 'reply_sent_by_tool', 'handoff'], true)) {
+            app(AiQualitySignals::class)->replyHandedOff($root->reference(), $outcome === 'handoff');
+        }
     }
 
     private function handleHandoff(
