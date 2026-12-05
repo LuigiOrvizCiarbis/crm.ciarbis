@@ -628,13 +628,29 @@ class AiAutoreplyTest extends TestCase
 
         $this->getJson('/api/channels')
             ->assertOk()
-            ->assertJsonPath('data.0.ai_enabled', true);
+            ->assertJsonPath('data.0.ai_enabled', true)
+            ->assertJsonPath('meta.ai_status', 'active');
 
         $this->patchJson("/api/channels/{$channel->id}", ['ai_enabled' => false])
             ->assertOk()
             ->assertJsonPath('data.ai_enabled', false);
 
         $this->assertFalse($channel->fresh()->ai_enabled);
+    }
+
+    public function test_channel_list_reports_paused_and_unconfigured_ai(): void
+    {
+        [$user] = $this->createChannelSetup(aiDefault: true);
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $user->tenant_id)->firstOrFail();
+
+        Sanctum::actingAs($user);
+
+        $config->update(['enabled' => false]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'paused');
+
+        // Prendida pero sin API key propia (BYOK): no hay IA que mostrar.
+        $config->update(['enabled' => true, 'api_key' => null]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'unconfigured');
     }
 
     public function test_job_hands_off_to_a_human_when_the_messaging_window_is_closed(): void

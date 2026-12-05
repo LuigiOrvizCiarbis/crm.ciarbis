@@ -58,16 +58,11 @@ class AppointmentBookingService
             }
 
             // Último chequeo antes de persistir: un humano pudo tomar la
-            // conversación mientras el modelo generaba o se consultaba Google.
+            // conversación, o apagarse la IA del canal, mientras el modelo
+            // generaba o se consultaba Google.
             // Un formulario de WhatsApp lo completa el cliente, no la IA.
-            if (! $viaFlow) {
-                $autoreplyEnabled = Conversation::withoutGlobalScopes()
-                    ->whereKey($conversation->id)
-                    ->value('ai_autoreply_enabled');
-
-                if (! $autoreplyEnabled) {
-                    throw new AppointmentBookingException(AppointmentBookingException::HANDOFF);
-                }
+            if (! $viaFlow && ! Conversation::withoutGlobalScopes()->find($conversation->id)?->aiAutoreplyActive()) {
+                throw new AppointmentBookingException(AppointmentBookingException::HANDOFF);
             }
 
             $contact = $conversation->contact_id
@@ -141,11 +136,7 @@ class AppointmentBookingService
                 throw new AppointmentBookingException(AppointmentBookingException::BOOKING_CHANGED, $task);
             }
 
-            $autoreplyEnabled = Conversation::withoutGlobalScopes()
-                ->whereKey($conversation->id)
-                ->value('ai_autoreply_enabled');
-
-            if (! $autoreplyEnabled) {
+            if (! Conversation::withoutGlobalScopes()->find($conversation->id)?->aiAutoreplyActive()) {
                 throw new AppointmentBookingException(AppointmentBookingException::HANDOFF);
             }
 
