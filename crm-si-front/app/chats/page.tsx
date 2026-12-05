@@ -100,7 +100,7 @@ import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
 import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
 import { ChannelsList } from "@/components/chat/ChannelsList"
-import { getChannels, updateChannelName, updateChannelHandoffSettings, updateChannelAiEnabled, syncMailChannel, disconnectChannel, type ChannelHandoffSettings } from "@/lib/api/channels"
+import { getChannels, getChannelsWithAiStatus, updateChannelName, updateChannelHandoffSettings, updateChannelAiEnabled, syncMailChannel, disconnectChannel, type ChannelHandoffSettings, type TenantAiStatus } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
 import { updateWhatsAppGroup } from "@/lib/api/whatsapp-groups"
 import { isExpectedBusinessErrorMessage } from "@/lib/observability/sentry"
@@ -399,6 +399,8 @@ export default function ChatsPage() {
   // Escribe el borrador del composer sin suscribirse: tipear no re-renderiza la página.
   const setMessage = useComposerStore((state) => state.setDraft)
   const [channels, setChannels] = useState<Channel[]>([])
+  // "active" hasta que llegan los canales: mantiene los switches como estaban antes de saberlo.
+  const [tenantAiStatus, setTenantAiStatus] = useState<TenantAiStatus>("active")
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null)
   const [selectedConversationId, setSelectedConversationId] = useState<number | null>(chatIdNumber)
@@ -946,7 +948,10 @@ export default function ChatsPage() {
           const freshIds = new Set(fresh.map((conversation) => conversation.id))
           setConversations((current) => [...fresh, ...current.filter((conversation) => !freshIds.has(conversation.id))])
           // Puede ser un chat nuevo: el contador de cada canal cambia.
-          getChannels().then(setChannels).catch(() => {})
+          getChannelsWithAiStatus().then((result) => {
+            setChannels(result.channels)
+            setTenantAiStatus(result.aiStatus)
+          }).catch(() => {})
         })
         .catch(() => {})
     }, 1500)
@@ -1105,12 +1110,13 @@ export default function ChatsPage() {
       setIsChannelsLoading(true)
       setChannelsLoadFailed(false)
       const [channelsResult] = await Promise.allSettled([
-        getChannels(),
+        getChannelsWithAiStatus(),
       ])
       if (cancelled) return
 
       if (channelsResult.status === "fulfilled") {
-        setChannels(channelsResult.value)
+        setChannels(channelsResult.value.channels)
+        setTenantAiStatus(channelsResult.value.aiStatus)
       } else {
         setChannelsLoadFailed(true)
         addToast({ type: "error", title: t("chats.loadAccountsError"), description: t("chats.loadAccountsErrorDesc") })
@@ -2492,6 +2498,7 @@ export default function ChatsPage() {
           onDisconnectChannel={canDisconnectChannels ? handleDisconnectChannel : undefined}
           onSaveHandoffSettings={canUpdateChannels ? handleSaveHandoffSettings : undefined}
           onToggleChannelAi={canUpdateChannels ? handleToggleChannelAi : undefined}
+          tenantAiStatus={tenantAiStatus}
         />
       </div>
 
@@ -2609,6 +2616,7 @@ export default function ChatsPage() {
               compact
               conversations={listedConversations}
               channels={channels}
+              aiActive={tenantAiStatus === "active"}
               isLoading={isLoading && listedConversations.length === 0}
               selectedConversationId={selectedConversationId}
               onConversationClick={handleConversationClick}
@@ -2797,6 +2805,7 @@ export default function ChatsPage() {
               <ConversationList
                 conversations={listedConversations}
                 channels={channels}
+                aiActive={tenantAiStatus === "active"}
                 isLoading={isLoading}
                 selectedConversationId={selectedConversationId}
                 onConversationClick={handleConversationClick}
@@ -2848,8 +2857,11 @@ export default function ChatsPage() {
                 }}
                 onRenameContact={handleRenameContact}
                 onRenameGroup={handleRenameGroup}
-                onToggleAiAutoreply={handleToggleAiAutoreply}
-                channelAiEnabled={isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId))}
+                // Sin IA configurada en el tenant no hay switch; pausada en Configuración o apagada en el canal, queda deshabilitado.
+                onToggleAiAutoreply={tenantAiStatus === "unconfigured" ? undefined : handleToggleAiAutoreply}
+                aiBlockedBy={tenantAiStatus === "paused"
+                  ? "tenant"
+                  : isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId)) ? null : "channel"}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
                 onContactBlockedChange={handleContactBlockedChange}
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,

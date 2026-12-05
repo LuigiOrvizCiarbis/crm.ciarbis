@@ -310,7 +310,9 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             (string) ($decision->handoff['summary'] ?? 'El cliente pidió hablar con una persona.'),
             (string) ($decision->handoff['customer_locale'] ?? 'es'),
         );
-        if (! $handoff || $conversation->refresh()->ai_autoreply_enabled !== false) {
+        // Sin IA en el canal (apagada mientras generaba) la derivación queda,
+        // pero el aviso redactado por la IA no sale.
+        if (! $handoff || $conversation->refresh()->ai_autoreply_enabled !== false || ! $conversation->channelAiEnabled()) {
             $this->finishTrace($root, 'handoff', handoff: $decision->handoff);
 
             return;

@@ -1461,7 +1461,8 @@
       "toggle": "IA en {{name}}",
       "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
       "hintOff": "IA apagada en este canal: no responde en ningún chat.",
-      "conversationBlocked": "La IA está apagada en el canal. Prendela desde la lista de canales.",
+      "conversationBlocked": "La IA está apagada en el canal. Un administrador puede prenderla desde la lista de canales.",
+      "tenantPaused": "La IA está apagada en Configuración.",
       "enabled": "IA prendida en {{name}}",
       "disabled": "IA apagada en {{name}}",
       "error": "No se pudo cambiar la IA del canal"

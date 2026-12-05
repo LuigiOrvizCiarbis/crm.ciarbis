@@ -127,7 +127,18 @@ class Conversation extends Model
      */
     public function aiAutoreplyActive(): bool
     {
-        return $this->ai_autoreply_enabled && (bool) $this->channel?->ai_enabled;
+        return $this->ai_autoreply_enabled && $this->channelAiEnabled();
+    }
+
+    /**
+     * Lee el switch del canal fresco y sin scopes: el BranchScope del usuario
+     * puede ocultar el canal (la conversación puede quedar en otra sucursal
+     * que su canal) y los chequeos previos a enviar tienen que ver un apagado
+     * hecho mientras la IA generaba. channel_id es siempre del mismo tenant.
+     */
+    public function channelAiEnabled(): bool
+    {
+        return (bool) Channel::withoutGlobalScopes()->whereKey($this->channel_id)->value('ai_enabled');
     }
 
     /**

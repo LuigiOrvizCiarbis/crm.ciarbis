@@ -75,7 +75,14 @@ export async function syncMailChannel(channelId: number): Promise<void> {
   throw new ChannelError({ code: "channelErrorMailSync" });
 }
 
-export async function getChannels(): Promise<Channel[]> {
+/**
+ * Estado de la IA del tenant: `unconfigured` sin config o sin API key propia
+ * (los switches de IA se ocultan), `paused` apagada en Configuración (se
+ * deshabilitan) o `active`.
+ */
+export type TenantAiStatus = "unconfigured" | "paused" | "active";
+
+export async function getChannelsWithAiStatus(): Promise<{ channels: Channel[]; aiStatus: TenantAiStatus }> {
   const response = await fetch("/api/channels", {
     method: "GET",
     headers: {
@@ -91,7 +98,11 @@ export async function getChannels(): Promise<Channel[]> {
 
   const json = await response.json();
 
-  return json.data ?? [];
+  return { channels: json.data ?? [], aiStatus: json.meta?.ai_status ?? "active" };
+}
+
+export async function getChannels(): Promise<Channel[]> {
+  return (await getChannelsWithAiStatus()).channels;
 }
 
 export interface ChannelHandoffSettings {

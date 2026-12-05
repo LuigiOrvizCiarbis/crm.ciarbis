@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\AiBookingStatus;
 use App\Jobs\SyncTaskCalendarEventJob;
+use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\Task;
 use App\Models\Tenant;
@@ -153,6 +154,10 @@ class AppointmentRescheduleTest extends TestCase
         Conversation::withoutGlobalScopes()->whereKey($this->conversation->id)->update(['ai_autoreply_enabled' => false]);
         $this->assertStringContainsString('Un asesor tomó la conversación', $toolset->call(AppointmentToolset::RESCHEDULE, ['inicio' => '2026-07-21 10:00']));
         Conversation::withoutGlobalScopes()->whereKey($this->conversation->id)->update(['ai_autoreply_enabled' => true]);
+
+        Channel::withoutGlobalScopes()->whereKey($this->conversation->channel_id)->update(['ai_enabled' => false]);
+        $this->assertStringContainsString('Un asesor tomó la conversación', $toolset->call(AppointmentToolset::RESCHEDULE, ['inicio' => '2026-07-21 10:00']));
+        Channel::withoutGlobalScopes()->whereKey($this->conversation->channel_id)->update(['ai_enabled' => true]);
 
         // El turno quedó en el calendario de otro vendedor: no se mueve desde acá.
         $task->update(['assigned_to' => $this->makeUser($this->tenant)->id]);
