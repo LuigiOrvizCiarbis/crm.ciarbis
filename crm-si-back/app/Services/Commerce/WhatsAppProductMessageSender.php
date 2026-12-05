@@ -80,28 +80,33 @@ class WhatsAppProductMessageSender
     }
 
     /**
-     * Manda las fichas que Meta tenga habilitadas. Si rechaza un producto
-     * puntual, se recuerda, se saca de la lista y se reintenta con el resto.
+     * Manda una ficha por grupo: la primera que Meta tenga habilitada. Si rechaza
+     * un producto puntual, se recuerda y se reintenta con la siguiente del grupo.
      * El mensaje guarda las fichas que salieron para mostrarlas en el chat.
      *
-     * @param  array<int|string, array{name: string, variant: ?string, price: ?string, image_url: ?string}>  $cards  retailer id → ficha
+     * @param  list<array<int|string, array{name: string, variant: ?string, price: ?string, image_url: ?string}>>  $groups  retailer id → ficha, en orden de preferencia
      *
      * @throws CatalogItemsUnavailableException si ninguno de los productos está habilitado
      * @throws CatalogUnavailableException si Meta no encuentra el catálogo
      */
-    public function sendProducts(Conversation $conversation, string $body, array $cards, ?User $sender): Message
+    public function sendProducts(Conversation $conversation, string $body, array $groups, ?User $sender): Message
     {
         $catalogId = $this->catalogId($conversation);
-        $ids = array_slice(array_values(array_filter(array_map('strval', array_keys($cards)), 'filled')), 0, self::MAX_PRODUCTS);
+        $groups = array_slice(array_values(array_filter($groups)), 0, self::MAX_PRODUCTS);
 
-        if ($ids === []) {
+        if ($groups === []) {
             throw new InvalidArgumentException('No hay productos para enviar.');
         }
 
         $this->window->assertOpen($conversation);
-        $ids = $this->availability->withoutMissingProducts($conversation->tenant_id, $ids);
+        $cards = array_replace(...$groups);
+        $options = array_map(
+            fn (array $group) => $this->availability->withoutMissingProducts($conversation->tenant_id, array_map('strval', array_keys($group))),
+            $groups,
+        );
 
         for ($retries = 0; ; $retries++) {
+            $ids = array_values(array_filter(array_map(fn (array $group) => $group[0] ?? null, $options)));
             if ($ids === []) {
                 throw new CatalogItemsUnavailableException;
             }
@@ -119,7 +124,7 @@ class WhatsAppProductMessageSender
                 }
 
                 $this->availability->markProductMissing($conversation->tenant_id, $missing);
-                $ids = array_values(array_diff($ids, [$missing]));
+                $options = array_map(fn (array $group) => array_values(array_diff($group, [$missing])), $options);
 
                 continue;
             }

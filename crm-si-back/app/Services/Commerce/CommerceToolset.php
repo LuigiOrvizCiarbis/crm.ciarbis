@@ -94,7 +94,7 @@ class CommerceToolset implements AiToolset
                         'variant_ids' => [
                             'type' => 'array',
                             'items' => ['type' => 'integer'],
-                            'description' => 'ID de variantes (talles) puntuales. Si se omiten, se envían todos los talles con stock.',
+                            'description' => 'ID de variantes (talles) puntuales: va una ficha por cada una. Si se omiten, va una sola ficha por producto.',
                         ],
                         'mensaje' => $this->messageParameter('las fichas', WhatsAppProductMessageSender::PRODUCTS_BODY),
                     ],
@@ -235,12 +235,12 @@ class CommerceToolset implements AiToolset
                 ->where('source', WooCommerceCatalogWriter::SOURCE)
                 ->where('is_active', true)
                 ->whereIn('id', $productIds)
-                ->with(['variants' => fn ($query) => $query->withoutGlobalScopes()])
+                ->with(['variants' => fn ($query) => $query->withoutGlobalScopes()->orderBy('id')])
                 ->get()
                 ->keyBy('id');
 
-            // retailer id → ficha: para decirle al modelo qué fichas llegaron de verdad y mostrarlas en el chat.
-            $cards = [];
+            // Fichas por producto en orden de preferencia: de cada grupo sale la primera que Meta acepte.
+            $groups = [];
             $requested = [];
             foreach ($productIds as $productId) {
                 $product = $products->get($productId);
@@ -250,27 +250,37 @@ class CommerceToolset implements AiToolset
                 $requested[] = $product->name;
 
                 if ($product->variants->isEmpty()) {
-                    $cards[(string) $this->retailerIds->forProduct($product, null, $this->config)] = $this->card($product, null);
+                    $groups[] = $this->cards($product, [null]);
 
                     continue;
                 }
 
+                // Talles que pidió el modelo: una ficha por cada uno.
                 $chosen = $product->variants->whereIn('id', $variantIds);
-                if ($chosen->isEmpty()) {
-                    $chosen = $product->variants->filter(fn (ProductVariant $variant) => in_array($variant->stock_status, self::IN_STOCK, true));
+                if ($chosen->isNotEmpty()) {
+                    foreach ($chosen as $variant) {
+                        $groups[] = $this->cards($product, [$variant]);
+                    }
+
+                    continue;
                 }
 
-                foreach ($chosen as $variant) {
-                    $cards[(string) $this->retailerIds->forProduct($product, $variant, $this->config)] = $this->card($product, $variant);
-                }
+                // Sin talle elegido, una sola ficha: en el catálogo de Meta cada talle es un ítem
+                // aparte y el producto salía repetido una vez por talle. Los otros talles con
+                // stock quedan de reemplazo si Meta rechaza el primero.
+                $groups[] = $this->cards($product, $product->variants
+                    ->filter(fn (ProductVariant $variant) => in_array($variant->stock_status, self::IN_STOCK, true))
+                    ->all());
             }
 
-            unset($cards['']);
-            if ($cards === []) {
+            $groups = array_values(array_filter($groups));
+            if ($groups === []) {
                 return 'No se pudo enviar: no encontré esos productos con stock en el catálogo.';
             }
+            // retailer id → ficha: para decirle al modelo qué fichas llegaron de verdad.
+            $cards = array_replace(...$groups);
 
-            $message = $this->products->sendProducts($this->conversation, $body, $cards, null);
+            $message = $this->products->sendProducts($this->conversation, $body, $groups, null);
         } catch (CatalogUnavailableException|CatalogItemsUnavailableException) {
             return self::CARDS_UNAVAILABLE;
         } catch (Throwable $e) {
@@ -282,6 +292,25 @@ class CommerceToolset implements AiToolset
         $this->lastSuccess = self::SHOW_PRODUCTS;
 
         return $this->sentProductsSummary($requested, $cards, (array) ($message->interactive['retailer_ids'] ?? []), $products->count() < count($productIds), $body);
+    }
+
+    /**
+     * Fichas del producto por retailer id; sin retailer id no hay ficha.
+     *
+     * @param  array<?ProductVariant>  $variants
+     * @return array<int|string, array{name: string, variant: ?string, price: ?string, image_url: ?string}>
+     */
+    private function cards(Product $product, array $variants): array
+    {
+        $cards = [];
+        foreach ($variants as $variant) {
+            $retailerId = $this->retailerIds->forProduct($product, $variant, $this->config);
+            if ($retailerId !== null) {
+                $cards[$retailerId] = $this->card($product, $variant);
+            }
+        }
+
+        return $cards;
     }
 
     /** @return array{name: string, variant: ?string, price: ?string, image_url: ?string} */
