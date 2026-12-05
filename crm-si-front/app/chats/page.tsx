@@ -100,7 +100,7 @@ import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
 import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
 import { ChannelsList } from "@/components/chat/ChannelsList"
-import { getChannels, updateChannelName, updateChannelHandoffSettings, syncMailChannel, disconnectChannel, type ChannelHandoffSettings } from "@/lib/api/channels"
+import { getChannels, updateChannelName, updateChannelHandoffSettings, updateChannelAiEnabled, syncMailChannel, disconnectChannel, type ChannelHandoffSettings } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
 import { updateWhatsAppGroup } from "@/lib/api/whatsapp-groups"
 import { isExpectedBusinessErrorMessage } from "@/lib/observability/sentry"
@@ -158,7 +158,7 @@ import {
   X,
   Zap,
 } from "lucide-react"
-import { channelIconClass } from "@/lib/utils/channelHelpers"
+import { channelIconClass, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 /** Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones. */
 function matchesConversationView(conversation: Conversation, view: ConversationView): boolean {
@@ -1455,6 +1455,23 @@ export default function ChatsPage() {
     }
   }, [addToast, t])
 
+  // Optimista: el switch responde al toque y vuelve atrás si el backend falla.
+  const handleToggleChannelAi = useCallback(async (channelId: number, enabled: boolean) => {
+    const name = channels.find((c) => c.id === channelId)?.name ?? ""
+    setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, ai_enabled: enabled } : c)))
+    try {
+      await updateChannelAiEnabled(channelId, enabled)
+      addToast({ type: "success", title: t(enabled ? "chats.channelAi.enabled" : "chats.channelAi.disabled", { name }) })
+    } catch (err) {
+      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, ai_enabled: !enabled } : c)))
+      addToast({
+        type: "error",
+        title: t("chats.channelAi.error"),
+        description: err instanceof Error ? err.message : undefined,
+      })
+    }
+  }, [channels, addToast, t])
+
   // Sincronización manual de una casilla de email. El backend sólo encola el
   // job, así que confirmamos el pedido: los mensajes llegan por websocket.
   const handleSyncMailChannel = useCallback(async (channelId: number) => {
@@ -2474,6 +2491,7 @@ export default function ChatsPage() {
           onSyncMailChannel={canUpdateChannels ? handleSyncMailChannel : undefined}
           onDisconnectChannel={canDisconnectChannels ? handleDisconnectChannel : undefined}
           onSaveHandoffSettings={canUpdateChannels ? handleSaveHandoffSettings : undefined}
+          onToggleChannelAi={canUpdateChannels ? handleToggleChannelAi : undefined}
         />
       </div>
 
@@ -2831,6 +2849,7 @@ export default function ChatsPage() {
                 onRenameContact={handleRenameContact}
                 onRenameGroup={handleRenameGroup}
                 onToggleAiAutoreply={handleToggleAiAutoreply}
+                channelAiEnabled={isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId))}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
                 onContactBlockedChange={handleContactBlockedChange}
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,

@@ -85,6 +85,7 @@ class ChannelController extends Controller
             'name' => 'sometimes|required|string|max:255',
             'handoff_responsible_user_id' => ['sometimes', 'nullable', 'integer'],
             'handoff_whatsapp_alert_enabled' => ['sometimes', 'boolean'],
+            'ai_enabled' => ['sometimes', 'boolean'],
         ]);
 
         // El responsable de derivaciones tiene que poder atender el canal: su

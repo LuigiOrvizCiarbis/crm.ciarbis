@@ -3,10 +3,11 @@
 import { Badge } from '@/components/ui/badge'
 import { PlatformIcon } from '@/components/chat/PlatformIcon'
 import { EmptyState } from '@/components/EmptyState'
-import { MessageSquare, Wifi, WifiOff, Pencil, Check, X, RefreshCw, Unplug, Loader2, UserCog } from 'lucide-react'
+import { MessageSquare, Wifi, WifiOff, Pencil, Check, X, RefreshCw, Unplug, Loader2, UserCog, Bot, BotOff } from 'lucide-react'
 import { ChannelHandoffDialog } from '@/components/chat/ChannelHandoffDialog'
 import type { ChannelHandoffSettings } from '@/lib/api/channels'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +25,8 @@ import {
   isChannelConnected,
   getChannelConversationsCount,
   canSendMessages,
+  isChannelAiEnabled,
+  supportsAiAutoreply,
 } from '@/lib/utils/channelHelpers'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/hooks/useTranslation'
@@ -40,6 +43,8 @@ interface ChannelsListProps {
   onSyncMailChannel?: (channelId: number) => void | Promise<void>
   onDisconnectChannel?: (channelId: number) => void | Promise<void>
   onSaveHandoffSettings?: (channelId: number, settings: ChannelHandoffSettings) => Promise<void>
+  /** Prende o apaga el agente de IA del canal; sin permiso para editar canales, sólo se muestra el estado. */
+  onToggleChannelAi?: (channelId: number, enabled: boolean) => Promise<void>
 }
 
 export function ChannelsList({
@@ -54,6 +59,7 @@ export function ChannelsList({
   onSyncMailChannel,
   onDisconnectChannel,
   onSaveHandoffSettings,
+  onToggleChannelAi,
 }: ChannelsListProps) {
   const { t } = useTranslation()
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -62,6 +68,7 @@ export function ChannelsList({
   const [disconnectTarget, setDisconnectTarget] = useState<Channel | null>(null)
   const [disconnecting, setDisconnecting] = useState(false)
   const [handoffTarget, setHandoffTarget] = useState<Channel | null>(null)
+  const [aiPendingId, setAiPendingId] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   // Al cerrar la edición el input se desmonta y el foco caería en <body>:
   // lo devolvemos al botón del canal para no perder la posición del teclado.
@@ -82,6 +89,16 @@ export function ChannelsList({
       await onSyncMailChannel(channelId)
     } finally {
       setSyncingId(null)
+    }
+  }
+
+  const handleToggleAi = async (channelId: number, enabled: boolean) => {
+    if (!onToggleChannelAi || aiPendingId !== null) return
+    setAiPendingId(channelId)
+    try {
+      await onToggleChannelAi(channelId, enabled)
+    } finally {
+      setAiPendingId(null)
     }
   }
 
@@ -302,6 +319,32 @@ export function ChannelsList({
                           <Unplug className="h-4 w-4" />
                         </button>
                       )}
+                      {/* Al final de la fila y siempre visible: es estado del canal, no una acción
+                          de hover. Queda alineado en columna para leer de un vistazo qué canales tienen IA. */}
+                      {supportsAiAutoreply(channel.type) && (onToggleChannelAi ? (
+                        <label
+                          className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md pl-1.5 pr-1 sm:h-8 has-[:disabled]:cursor-not-allowed"
+                          title={t(isChannelAiEnabled(channel) ? "chats.channelAi.hintOn" : "chats.channelAi.hintOff")}
+                        >
+                          <Bot
+                            className={`h-4 w-4 transition-colors ${isChannelAiEnabled(channel) ? "text-ai" : "text-muted-foreground"}`}
+                            aria-hidden="true"
+                          />
+                          <Switch
+                            checked={isChannelAiEnabled(channel)}
+                            disabled={aiPendingId === channel.id}
+                            onCheckedChange={(checked) => void handleToggleAi(channel.id, checked)}
+                            aria-label={t("chats.channelAi.toggle", { name: channel.name })}
+                            className="data-[state=checked]:bg-ai"
+                          />
+                        </label>
+                      ) : !isChannelAiEnabled(channel) && (
+                        <span className="flex h-9 w-9 items-center justify-center sm:h-8 sm:w-8">
+                          <BotOff className="h-4 w-4 text-muted-foreground" role="img" aria-label={t("chats.channelAi.hintOff")}>
+                            <title>{t("chats.channelAi.hintOff")}</title>
+                          </BotOff>
+                        </span>
+                      ))}
                     </>
                   )}
                 </div>

@@ -11,7 +11,7 @@ import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
-import { formatPhoneNumber } from "@/lib/utils/channelHelpers"
+import { formatPhoneNumber, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 interface ConversationCardProps {
   conversation: Conversation
@@ -163,7 +163,7 @@ const ConversationCard = memo(function ConversationCard({
               <span className={`text-sm truncate min-w-0 ${isUnread ? 'font-semibold text-foreground' : 'font-medium'}`}>
                 {contactName}
               </span>
-              {conversation.aiAutoreplyEnabled && (
+              {conversation.aiAutoreplyEnabled && isChannelAiEnabled(channel) && (
                 <Bot className="size-3.5 shrink-0 text-ai" role="img" aria-label={t("chats.list.aiOn")}>
                   <title>{t("chats.list.aiOn")}</title>
                 </Bot>
@@ -320,7 +320,8 @@ function ConversationListbox({
         <ConversationCard
           key={conversation.id}
           conversation={conversation}
-          channel={conversation.channel || channelMap.get(conversation.channelId)}
+          // Primero el canal del estado de la página: refleja al toque cambios como apagar la IA.
+          channel={channelMap.get(conversation.channelId) ?? conversation.channel}
           isSelected={selectedConversationId === conversation.id}
           onClick={onConversationClick}
           tabIndex={conversation.id === tabStopId ? 0 : -1}

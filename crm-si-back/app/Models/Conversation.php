@@ -121,6 +121,16 @@ class Conversation extends Model
     }
 
     /**
+     * El agente de IA contesta sólo si está prendido en la conversación y en
+     * su canal. El switch del canal es un corte general (cualquier proveedor)
+     * que no pisa el flag de cada chat.
+     */
+    public function aiAutoreplyActive(): bool
+    {
+        return $this->ai_autoreply_enabled && (bool) $this->channel?->ai_enabled;
+    }
+
+    /**
      * Relación con usuario asignado (responsable principal)
      */
     public function assignedUser(): BelongsTo

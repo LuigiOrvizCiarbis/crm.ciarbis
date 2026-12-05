@@ -1457,6 +1457,15 @@
       "saved": "Handoff settings saved",
       "error": "Could not save handoff settings"
     },
+    "channelAi": {
+      "toggle": "AI on {{name}}",
+      "hintOn": "AI replies on this channel. Turn it off to stop it in every chat of the channel.",
+      "hintOff": "AI is off on this channel: it won't reply in any chat.",
+      "conversationBlocked": "AI is off for this channel. Turn it on from the channel list.",
+      "enabled": "AI turned on for {{name}}",
+      "disabled": "AI turned off for {{name}}",
+      "error": "Could not change the channel's AI"
+    },
     "handoff": {
       "title": "Human handoff",
       "defaultSummary": "The customer asked to talk to a person.",
