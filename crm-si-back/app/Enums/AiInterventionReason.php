@@ -13,4 +13,15 @@ enum AiInterventionReason: string
     case MissingInfo = 'missing_info';
     case CustomerAskedForHuman = 'customer_asked_human';
     case Other = 'other';
+
+    /** Cómo se le describe el motivo al optimizador de prompts. */
+    public function description(): string
+    {
+        return match ($this) {
+            self::WrongAnswer => 'respondió mal',
+            self::MissingInfo => 'le faltaba información',
+            self::CustomerAskedForHuman => 'el cliente pidió una persona',
+            self::Other => 'otro',
+        };
+    }
 }

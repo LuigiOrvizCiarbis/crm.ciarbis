@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AiConfigController;
+use App\Http\Controllers\Api\AiPromptOptimizationController;
 use App\Http\Controllers\Api\AiSchedulingConfigController;
 use App\Http\Controllers\Api\AiWebsiteContextController;
 use App\Http\Controllers\Api\AssistantChatController;
@@ -578,6 +579,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('ai-config', [AiConfigController::class, 'update']);
     // Borrador de "información del sitio" generado desde la URL del tenant.
     Route::post('ai-config/website-context', AiWebsiteContextController::class);
+    // "Optimizar prompt": sugerencias al prompt del tenant a partir de las señales de Langfuse.
+    Route::get('ai-config/prompt-optimization', [AiPromptOptimizationController::class, 'show']);
+    Route::post('ai-config/prompt-optimization', [AiPromptOptimizationController::class, 'store']);
+    Route::post('ai-config/prompt-optimization/{run}/apply', [AiPromptOptimizationController::class, 'apply']);
     // Agenda de turnos de la IA (horarios, modo de aprobación, calendario por defecto).
     Route::get('ai-config/scheduling', [AiSchedulingConfigController::class, 'show']);
     Route::put('ai-config/scheduling', [AiSchedulingConfigController::class, 'update']);

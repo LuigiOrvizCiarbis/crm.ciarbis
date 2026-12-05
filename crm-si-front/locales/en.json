@@ -2015,6 +2015,35 @@
         "clear": "Clear",
         "usage": "Website information limit usage"
       },
+      "optimizer": {
+        "title": "Optimize prompt",
+        "hint": "Analyzes the AI replies your team rated or corrected in the last {{days}} days and suggests changes to the instructions. You decide which ones to apply. Uses your API key.",
+        "start": "Suggest improvements",
+        "running": "Analyzing…",
+        "runningHint": "Analyzing {{count}} replies with signals. It can take a minute; you can keep using the CRM.",
+        "loading": "Loading suggestions…",
+        "progressLabel": "Replies with signals",
+        "notEnough": "{{count}} of {{min}} replies with signals in the last {{days}} days. Signals come from 👍/👎, the reasons your team picks, and when an agent steps in or the AI hands off.",
+        "noApiKey": "Add and save your API key to use this feature.",
+        "signalsUnavailable": "Could not read the reply ratings. Try again in a few minutes.",
+        "dailyLimit": "Available once a day. Next time: {{when}}.",
+        "reviewed": "Last review: you applied {{accepted}} of {{total}} suggested changes.",
+        "noSuggestions": "No clear patterns to improve the prompt were found. Try again when more replies are rated.",
+        "before": "Current text",
+        "after": "Suggested text",
+        "appended": "Added at the end of the instructions:",
+        "evidence": "Replies that show it: {{count}}",
+        "conversation": "Conversation {{n}}",
+        "kind": {
+          "missing_info": "Missing information",
+          "global_rule": "General rule"
+        },
+        "promptDirty": "You have unsaved changes in the instructions. Save them or reload the page before applying suggestions.",
+        "apply": "Apply selected ({{count}})",
+        "dismissAll": "Dismiss all",
+        "markReviewed": "Done",
+        "applied": "Suggestions applied: {{count}}. The instructions are already saved."
+      },
       "scheduling": {
         "title": "Appointment scheduling",
         "description": "Let the assistant offer free slots from Google Calendar and book meetings with customers.",
