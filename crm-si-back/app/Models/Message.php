@@ -215,18 +215,22 @@ class Message extends Model
 
     /**
      * Resuelve el id local del mensaje citado a partir del id externo del canal
-     * (wamid / mid). Acotar por conversación también acota por tenant; un
-     * destino que no está en el CRM devuelve null y no se muestra cita.
+     * (wamid / mid), o de una lista de alias del mismo mensaje. Acotar por
+     * conversación también acota por tenant; un destino que no está en el CRM
+     * devuelve null y no se muestra cita.
+     *
+     * @param  string|list<string>|null  $externalId
      */
-    public static function replyTargetIdByExternalId(int $conversationId, ?string $externalId): ?int
+    public static function replyTargetIdByExternalId(int $conversationId, string|array|null $externalId): ?int
     {
-        if ($externalId === null || $externalId === '') {
+        $ids = array_values(array_filter((array) $externalId, fn ($id) => is_string($id) && $id !== ''));
+        if ($ids === []) {
             return null;
         }
 
         return self::withTrashed()
             ->where('conversation_id', $conversationId)
-            ->where('external_id', $externalId)
+            ->whereIn('external_id', $ids)
             ->value('id');
     }
 
