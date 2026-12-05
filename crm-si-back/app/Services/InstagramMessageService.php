@@ -471,7 +471,7 @@ class InstagramMessageService
         }
 
         $conversation = Conversation::find($message->conversation_id);
-        if (! $conversation || ! $conversation->ai_autoreply_enabled) {
+        if (! $conversation || ! $conversation->aiAutoreplyActive()) {
             return;
         }
 

@@ -74,6 +74,8 @@ export interface Channel {
   phone?: string
   handoff_responsible_user_id?: number | null
   handoff_whatsapp_alert_enabled?: boolean
+  /** Corte general del agente de IA en el canal; ausente cuenta como prendido. */
+  ai_enabled?: boolean
   users?: Array<{ id: number; name: string; email: string }>
 }
 
