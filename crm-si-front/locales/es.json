@@ -1457,6 +1457,15 @@
       "saved": "Configuración de derivaciones guardada",
       "error": "No se pudo guardar la configuración de derivaciones"
     },
+    "channelAi": {
+      "toggle": "IA en {{name}}",
+      "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
+      "hintOff": "IA apagada en este canal: no responde en ningún chat.",
+      "conversationBlocked": "La IA está apagada en el canal. Prendela desde la lista de canales.",
+      "enabled": "IA prendida en {{name}}",
+      "disabled": "IA apagada en {{name}}",
+      "error": "No se pudo cambiar la IA del canal"
+    },
     "handoff": {
       "title": "Derivación a humano",
       "defaultSummary": "El cliente pidió hablar con una persona.",

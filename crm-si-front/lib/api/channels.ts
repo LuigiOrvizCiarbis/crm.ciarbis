@@ -115,6 +115,18 @@ export async function updateChannelHandoffSettings(id: number, settings: Channel
   return data.data ?? data;
 }
 
+/** Prende o apaga el agente de IA en todos los chats del canal, sea cual sea el proveedor. */
+export async function updateChannelAiEnabled(id: number, enabled: boolean): Promise<Channel> {
+  const response = await fetch(`/api/channels/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ai_enabled: enabled }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throwApiError(response.status, data, "Error al cambiar la IA del canal");
+  return data.data ?? data;
+}
+
 export type ContactSyncStatus =
   | "completed"
   | "syncing"
