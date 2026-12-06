@@ -1,0 +1,238 @@
+<?php
+
+namespace Tests\Feature\LeadQualification;
+
+use App\Enums\AiBookingStatus;
+use App\Enums\NotificationType;
+use App\Enums\TaskStatus;
+use App\Enums\TaskType;
+use App\Models\LeadQualification;
+use App\Models\Opportunity;
+use App\Models\Pipeline;
+use App\Models\PipelineStage;
+use App\Models\Task;
+use App\Models\UserNotification;
+use App\Services\Ai\AiExtractionResult;
+use App\Services\Ai\LeadQualification\LeadQualificationService;
+use App\Services\Ai\LeadQualification\QualificationPolicy;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\BuildsLeadQualifierScenario;
+use Tests\TestCase;
+
+class LeadQualificationServiceTest extends TestCase
+{
+    use BuildsLeadQualifierScenario;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpQualifierScenario();
+    }
+
+    public function test_moves_forward_on_its_own_with_a_verified_quote_and_keeps_the_reason(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Hola! ¿Cuánto sale el plan mensual? Me interesa para mi local.');
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), 'cuánto sale el plan mensual', 'contact', 'medium'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $opportunity->refresh();
+        $this->assertSame($this->stage('Interesado')->id, $opportunity->pipeline_stage_id);
+        $this->assertSame(Opportunity::STAGE_SET_BY_AI, $opportunity->stage_set_by);
+
+        $qualification = LeadQualification::withoutGlobalScopes()->sole();
+        $this->assertSame(LeadQualification::OUTCOME_MOVED, $qualification->outcome);
+        $this->assertSame('El cliente avanzó en la conversación.', $qualification->reason);
+        $this->assertSame('cuánto sale el plan mensual', $qualification->evidence);
+        $this->assertNull($qualification->suggestion_status);
+
+        // El modelo leyó las etapas con sus criterios y la conversación delimitada.
+        $this->assertStringContainsString('Mostró interés concreto', $this->provider->calls[0]['text']);
+        $this->assertStringContainsString('· Cliente] Hola! ¿Cuánto sale el plan mensual?', $this->provider->calls[0]['text']);
+    }
+
+    public function test_going_back_without_high_confidence_only_suggests_and_notifies(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Negociación'));
+        $this->say($conversation, 'contact', 'La verdad lo voy a pensar un tiempo más');
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), 'lo voy a pensar un tiempo más', 'contact', 'medium'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Negociación')->id, $opportunity->fresh()->pipeline_stage_id);
+        $qualification = LeadQualification::withoutGlobalScopes()->sole();
+        $this->assertSame(LeadQualification::OUTCOME_SUGGESTED, $qualification->outcome);
+        $this->assertSame(LeadQualification::SUGGESTION_PENDING, $qualification->suggestion_status);
+        $this->assertSame(QualificationPolicy::REASON_NEEDS_HIGH_CONFIDENCE, $qualification->suggest_reason);
+
+        $notification = UserNotification::withoutGlobalScopes()->where('user_id', $this->owner->id)->sole();
+        $this->assertSame(NotificationType::LEAD_STAGE_SUGGESTED->value, $notification->type instanceof NotificationType ? $notification->type->value : $notification->type);
+    }
+
+    public function test_never_moves_into_a_locked_stage_even_when_the_client_says_they_paid(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Cierre'));
+        $this->say($conversation, 'contact', 'Listo, ya te transferí la seña');
+        $this->provider->willReturn($this->decision($this->stage('Oferta/Adelanto/Reserva'), 'ya te transferí la seña', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Cierre')->id, $opportunity->fresh()->pipeline_stage_id);
+        $this->assertSame(QualificationPolicy::REASON_LOCKED, LeadQualification::withoutGlobalScopes()->sole()->suggest_reason);
+    }
+
+    public function test_suggest_mode_never_moves(): void
+    {
+        $this->pipeline->update(['ai_qualifier_mode' => Pipeline::QUALIFIER_SUGGEST]);
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero saber el precio del plan anual');
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), 'quiero saber el precio del plan anual', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Lead/Prospecto')->id, $opportunity->fresh()->pipeline_stage_id);
+        $this->assertSame(QualificationPolicy::REASON_MODE_SUGGEST, LeadQualification::withoutGlobalScopes()->sole()->suggest_reason);
+    }
+
+    public function test_respects_a_stage_set_by_a_person(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->actingAs($this->owner);
+        $opportunity->moveToStage($this->stage('1era Reunión'));
+        auth()->forgetGuards();
+        $this->assertSame(Opportunity::STAGE_SET_BY_USER, $opportunity->fresh()->stage_set_by);
+
+        $this->say($conversation, 'contact', 'Ya hicimos la reunión, mandame la propuesta');
+        $this->provider->willReturn($this->decision($this->stage('Negociación'), 'mandame la propuesta', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('1era Reunión')->id, $opportunity->fresh()->pipeline_stage_id);
+        $this->assertSame(QualificationPolicy::REASON_HUMAN_OWNED, LeadQualification::withoutGlobalScopes()->sole()->suggest_reason);
+    }
+
+    public function test_two_open_opportunities_in_the_same_pipeline_are_only_suggested(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $first = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $second = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'), ['title' => 'Otro producto']);
+        $this->say($conversation, 'contact', 'Me interesa el precio de los dos');
+        $this->provider
+            ->willReturn($this->decision($this->stage('Interesado'), 'me interesa el precio de los dos', 'contact'))
+            ->willReturn($this->decision($this->stage('Interesado'), 'me interesa el precio de los dos', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Lead/Prospecto')->id, $first->fresh()->pipeline_stage_id);
+        $this->assertSame($this->stage('Lead/Prospecto')->id, $second->fresh()->pipeline_stage_id);
+        $this->assertSame(
+            [QualificationPolicy::REASON_MULTIPLE_OPPORTUNITIES, QualificationPolicy::REASON_MULTIPLE_OPPORTUNITIES],
+            LeadQualification::withoutGlobalScopes()->orderBy('id')->pluck('suggest_reason')->all(),
+        );
+    }
+
+    public function test_an_invented_quote_or_one_only_the_bot_said_does_not_move(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $this->say($conversation, 'contact', 'Dale, gracias');
+        $this->say($conversation, 'bot', 'Perfecto, te agendé la reunión para el martes a las 10');
+        $this->provider
+            ->willReturn($this->decision($this->stage('1era Reunión'), 'te agendé la reunión para el martes', 'contact'))
+            ->willReturn($this->decision($this->stage('1era Reunión'), 'confirmo la reunión del martes', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact);
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Interesado')->id, $opportunity->fresh()->pipeline_stage_id);
+        $this->assertSame(
+            [QualificationPolicy::REASON_UNVERIFIED_EVIDENCE, QualificationPolicy::REASON_UNVERIFIED_EVIDENCE],
+            LeadQualification::withoutGlobalScopes()->orderBy('id')->pluck('suggest_reason')->all(),
+        );
+        // La sugerencia nueva reemplazó a la anterior.
+        $this->assertSame(1, LeadQualification::withoutGlobalScopes()->pending()->count());
+    }
+
+    public function test_a_confirmed_booking_is_valid_evidence(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $this->say($conversation, 'contact', 'Dale, agendame');
+        Task::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id,
+            'contact_id' => $contact->id,
+            'name' => 'Reunión con Juana',
+            'status' => TaskStatus::NEW,
+            'type' => TaskType::MEETING,
+            'starts_at' => now()->addDays(2),
+            'ends_at' => now()->addDays(2)->addHour(),
+            'ai_booking_status' => AiBookingStatus::CONFIRMED,
+        ]);
+        $this->provider->willReturn($this->decision($this->stage('1era Reunión'), '', 'fact', 'high', 'move', 'F1'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertStringContainsString('[F1] Turno confirmado', $this->provider->calls[0]['text']);
+        $this->assertSame($this->stage('1era Reunión')->id, $opportunity->fresh()->pipeline_stage_id);
+    }
+
+    public function test_reactivates_a_lost_lead_with_high_confidence_and_notifies(): void
+    {
+        $postventa = Pipeline::create(['tenant_id' => $this->tenant->id, 'name' => 'Postventa', 'is_default' => false, 'ai_qualifier_mode' => Pipeline::QUALIFIER_AUTO]);
+        $lost = PipelineStage::create(['tenant_id' => $this->tenant->id, 'pipeline_id' => $postventa->id, 'name' => 'Perdido', 'sort_order' => 2, 'outcome' => PipelineStage::OUTCOME_LOST, 'ai_criteria' => 'No le interesa.']);
+        $open = PipelineStage::create(['tenant_id' => $this->tenant->id, 'pipeline_id' => $postventa->id, 'name' => 'Seguimiento', 'sort_order' => 1, 'ai_criteria' => 'Quiere seguir comprando.']);
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $lost);
+        $this->assertSame('lost', $opportunity->fresh()->status);
+        $this->say($conversation, 'contact', 'Ahora sí, quiero volver a comprarles');
+        $this->provider->willReturn($this->decision($open, 'quiero volver a comprarles', 'contact', 'high'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $opportunity->refresh();
+        $this->assertSame($open->id, $opportunity->pipeline_stage_id);
+        $this->assertSame('open', $opportunity->status);
+        $type = UserNotification::withoutGlobalScopes()->where('user_id', $this->owner->id)->sole()->type;
+        $this->assertSame(NotificationType::LEAD_STAGE_CHANGED->value, $type instanceof NotificationType ? $type->value : $type);
+    }
+
+    public function test_low_confidence_and_invalid_output_are_recorded_without_touching_the_lead(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'hola');
+        $this->provider
+            ->willReturn($this->decision($this->stage('Interesado'), 'hola', 'contact', 'low'))
+            ->willReturn(['decision' => 'move', 'stage_id' => 999999, 'reason' => 'x', 'evidence' => '', 'evidence_source' => 'none', 'fact_id' => '', 'confidence' => 'high'])
+            ->willReturn(AiExtractionResult::failure('rate_limit', 'Too many requests'));
+
+        app(LeadQualificationService::class)->run($contact);
+        app(LeadQualificationService::class)->run($contact);
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertSame($this->stage('Lead/Prospecto')->id, $opportunity->fresh()->pipeline_stage_id);
+        $this->assertSame(
+            [[LeadQualification::OUTCOME_LOW_CONFIDENCE, null], [LeadQualification::OUTCOME_FAILED, 'invalid_output'], [LeadQualification::OUTCOME_FAILED, 'rate_limit']],
+            LeadQualification::withoutGlobalScopes()->orderBy('id')->get()->map(fn ($q) => [$q->outcome, $q->error_code])->all(),
+        );
+        $this->assertSame(0, LeadQualification::withoutGlobalScopes()->pending()->count());
+    }
+
+    public function test_pipelines_without_the_qualifier_are_ignored(): void
+    {
+        $this->pipeline->update(['ai_qualifier_mode' => null]);
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero el precio');
+
+        $this->assertSame([], app(LeadQualificationService::class)->run($contact));
+        $this->assertSame([], $this->provider->calls);
+    }
+}
