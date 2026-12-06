@@ -121,6 +121,27 @@ class Conversation extends Model
     }
 
     /**
+     * El agente de IA contesta sólo si está prendido en la conversación y en
+     * su canal. El switch del canal es un corte general (cualquier proveedor)
+     * que no pisa el flag de cada chat.
+     */
+    public function aiAutoreplyActive(): bool
+    {
+        return $this->ai_autoreply_enabled && $this->channelAiEnabled();
+    }
+
+    /**
+     * Lee el switch del canal fresco y sin scopes: el BranchScope del usuario
+     * puede ocultar el canal (la conversación puede quedar en otra sucursal
+     * que su canal) y los chequeos previos a enviar tienen que ver un apagado
+     * hecho mientras la IA generaba. channel_id es siempre del mismo tenant.
+     */
+    public function channelAiEnabled(): bool
+    {
+        return (bool) Channel::withoutGlobalScopes()->whereKey($this->channel_id)->value('ai_enabled');
+    }
+
+    /**
      * Relación con usuario asignado (responsable principal)
      */
     public function assignedUser(): BelongsTo

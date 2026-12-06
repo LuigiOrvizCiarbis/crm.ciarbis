@@ -79,6 +79,22 @@ export function canSendMessages(type: ChannelType): boolean {
 }
 
 /**
+ * Canales donde responde el agente de IA (los que despachan la respuesta
+ * automática en el backend).
+ */
+export function supportsAiAutoreply(type: ChannelType): boolean {
+  return type === ChannelType.WHATSAPP
+    || type === ChannelType.INSTAGRAM
+    || type === ChannelType.FACEBOOK
+    || type === ChannelType.MAIL;
+}
+
+/** El backend arranca los canales con la IA prendida; un canal viejo sin el campo cuenta como prendido. */
+export function isChannelAiEnabled(channel: Channel | undefined | null): boolean {
+  return channel?.ai_enabled !== false;
+}
+
+/**
  * Obtiene el texto del botón de conexión según el filtro activo
  */
 export function getConnectButtonLabel(filter: FilterType): string {

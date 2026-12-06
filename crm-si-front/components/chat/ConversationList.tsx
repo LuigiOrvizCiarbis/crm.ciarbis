@@ -11,11 +11,13 @@ import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
-import { formatPhoneNumber } from "@/lib/utils/channelHelpers"
+import { formatPhoneNumber, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 interface ConversationCardProps {
   conversation: Conversation
   channel?: Channel
+  /** El bot contesta este chat: prendido en el chat, en su canal y en el tenant. */
+  aiOn: boolean
   isSelected: boolean
   onClick: (id: number) => void
   /** Roving tabindex: solo la opción activa del listbox entra en el orden de tabulación. */
@@ -30,6 +32,7 @@ interface ConversationCardProps {
 const ConversationCard = memo(function ConversationCard({
   conversation,
   channel,
+  aiOn,
   isSelected,
   onClick,
   tabIndex,
@@ -163,7 +166,7 @@ const ConversationCard = memo(function ConversationCard({
               <span className={`text-sm truncate min-w-0 ${isUnread ? 'font-semibold text-foreground' : 'font-medium'}`}>
                 {contactName}
               </span>
-              {conversation.aiAutoreplyEnabled && (
+              {aiOn && (
                 <Bot className="size-3.5 shrink-0 text-ai" role="img" aria-label={t("chats.list.aiOn")}>
                   <title>{t("chats.list.aiOn")}</title>
                 </Bot>
@@ -239,6 +242,7 @@ interface ConversationListboxProps {
   label: string
   conversations: Conversation[]
   channelMap: Map<number, Channel>
+  aiActive: boolean
   selectedConversationId?: number | null
   onConversationClick: (conversationId: number) => void
   selectionMode?: boolean
@@ -258,6 +262,7 @@ function ConversationListbox({
   label,
   conversations,
   channelMap,
+  aiActive,
   selectedConversationId,
   onConversationClick,
   selectionMode = false,
@@ -316,11 +321,15 @@ function ConversationListbox({
       onKeyDown={handleKeyDown}
       className={className}
     >
-      {conversations.map((conversation) => (
+      {conversations.map((conversation) => {
+        // Primero el canal del estado de la página: refleja al toque cambios como apagar la IA.
+        const channel = channelMap.get(conversation.channelId) ?? conversation.channel
+        return (
         <ConversationCard
           key={conversation.id}
           conversation={conversation}
-          channel={conversation.channel || channelMap.get(conversation.channelId)}
+          channel={channel}
+          aiOn={aiActive && Boolean(conversation.aiAutoreplyEnabled) && isChannelAiEnabled(channel)}
           isSelected={selectedConversationId === conversation.id}
           onClick={onConversationClick}
           tabIndex={conversation.id === tabStopId ? 0 : -1}
@@ -330,7 +339,8 @@ function ConversationListbox({
           onToggleSelect={onToggleSelect}
           compact={compact}
         />
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -338,6 +348,8 @@ function ConversationListbox({
 interface ConversationListProps {
   conversations: Conversation[]
   channels: Channel[]
+  /** IA del tenant configurada y prendida; si no, ningún chat muestra el bot activo. */
+  aiActive?: boolean
   isLoading?: boolean
   selectedConversationId?: number | null
   onConversationClick: (conversationId: number) => void
@@ -364,6 +376,7 @@ interface ConversationListProps {
 export function ConversationList({
   conversations,
   channels,
+  aiActive = true,
   isLoading = false,
   selectedConversationId,
   onConversationClick,
@@ -473,6 +486,7 @@ export function ConversationList({
         label={t("chats.conversationListLabel")}
         conversations={uniqueConversations}
         channelMap={channelMap}
+        aiActive={aiActive}
         selectedConversationId={selectedConversationId}
         onConversationClick={onConversationClick}
         selectionMode={selectionMode}
@@ -498,6 +512,7 @@ export function ConversationList({
             label={t("chats.messageResults")}
             conversations={uniqueMessageResults}
             channelMap={channelMap}
+            aiActive={aiActive}
             selectedConversationId={selectedConversationId}
             onConversationClick={onConversationClick}
             compact={compact}

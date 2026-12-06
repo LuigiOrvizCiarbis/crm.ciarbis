@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\ChannelType;
+use App\Enums\MarketingConsentStatus;
 use App\Enums\MessageDirection;
 use App\Enums\SenderType;
 use App\Events\MessageStatusUpdated;
@@ -178,6 +179,46 @@ class WhatsAppStatusWebhookTest extends TestCase
         $message->refresh();
         $this->assertStringContainsString('[131047]', $message->error_message);
         $this->assertStringContainsString('enviá una plantilla', $message->error_message);
+    }
+
+    public function test_marketing_opt_out_error_denies_previously_granted_consent(): void
+    {
+        $message = $this->makeOutboundMessage('wamid.OPTOUT1');
+        $contact = $message->conversation->contact;
+        $contact->update([
+            'marketing_consent_status' => MarketingConsentStatus::Granted,
+            'marketing_consent_source' => 'inbound_message',
+            'marketing_consent_at' => now()->subMonth(),
+        ]);
+
+        $payload = $this->statusPayload('wamid.OPTOUT1', 'failed', [[
+            'code' => 131050,
+            'title' => 'Unable to deliver the message. This recipient has chosen to stop receiving marketing messages on WhatsApp from your business.',
+        ]]);
+        $payload['entry'][0]['changes'][0]['value']['statuses'][0]['timestamp'] = '1764000000';
+
+        $this->postJson('/api/whatsapp-webhook', $payload)->assertOk();
+
+        $contact->refresh();
+        $this->assertSame(MarketingConsentStatus::Denied, $contact->marketing_consent_status);
+        $this->assertSame('meta_131050', $contact->marketing_consent_source);
+        $this->assertSame(1764000000, $contact->marketing_consent_at->getTimestamp());
+        $this->assertStringContainsString('wamid.OPTOUT1', $contact->marketing_consent_evidence);
+    }
+
+    public function test_other_failures_leave_marketing_consent_untouched(): void
+    {
+        $message = $this->makeOutboundMessage('wamid.OTHERFAIL');
+        $contact = $message->conversation->contact;
+        $contact->update(['marketing_consent_status' => MarketingConsentStatus::Granted]);
+
+        $this->postJson('/api/whatsapp-webhook', $this->statusPayload(
+            'wamid.OTHERFAIL',
+            'failed',
+            [['code' => 131049, 'title' => 'This message was not delivered to maintain healthy ecosystem engagement.']],
+        ))->assertOk();
+
+        $this->assertSame(MarketingConsentStatus::Granted, $contact->refresh()->marketing_consent_status);
     }
 
     public function test_delivered_status_sets_delivered_at(): void

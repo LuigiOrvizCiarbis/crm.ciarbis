@@ -1457,6 +1457,16 @@
       "saved": "Handoff settings saved",
       "error": "Could not save handoff settings"
     },
+    "channelAi": {
+      "toggle": "AI on {{name}}",
+      "hintOn": "AI replies on this channel. Turn it off to stop it in every chat of the channel.",
+      "hintOff": "AI is off on this channel: it won't reply in any chat.",
+      "conversationBlocked": "AI is off for this channel. An admin can turn it back on from the channel list.",
+      "tenantPaused": "AI is turned off in Settings.",
+      "enabled": "AI turned on for {{name}}",
+      "disabled": "AI turned off for {{name}}",
+      "error": "Could not change the channel's AI"
+    },
     "handoff": {
       "title": "Human handoff",
       "defaultSummary": "The customer asked to talk to a person.",
@@ -2018,6 +2028,35 @@
         "overwriteConfirm": "Replace",
         "clear": "Clear",
         "usage": "Website information limit usage"
+      },
+      "optimizer": {
+        "title": "Optimize prompt",
+        "hint": "Analyzes the AI replies your team rated or corrected in the last {{days}} days and suggests changes to the instructions. You decide which ones to apply. Uses your API key.",
+        "start": "Suggest improvements",
+        "running": "Analyzing…",
+        "runningHint": "Analyzing {{count}} replies with signals. It can take a minute; you can keep using the CRM.",
+        "loading": "Loading suggestions…",
+        "progressLabel": "Replies with signals",
+        "notEnough": "{{count}} of {{min}} replies with signals in the last {{days}} days. Signals come from 👍/👎, the reasons your team picks, and when an agent steps in or the AI hands off.",
+        "noApiKey": "Add and save your API key to use this feature.",
+        "signalsUnavailable": "Could not read the reply ratings. Try again in a few minutes.",
+        "dailyLimit": "Available once a day. Next time: {{when}}.",
+        "reviewed": "Last review: you applied {{accepted}} of {{total}} suggested changes.",
+        "noSuggestions": "No clear patterns to improve the prompt were found. Try again when more replies are rated.",
+        "before": "Current text",
+        "after": "Suggested text",
+        "appended": "Added at the end of the instructions:",
+        "evidence": "Replies that show it: {{count}}",
+        "conversation": "Conversation {{n}}",
+        "kind": {
+          "missing_info": "Missing information",
+          "global_rule": "General rule"
+        },
+        "promptDirty": "You have unsaved changes in the instructions. Save them or reload the page before applying suggestions.",
+        "apply": "Apply selected ({{count}})",
+        "dismissAll": "Dismiss all",
+        "markReviewed": "Done",
+        "applied": "Suggestions applied: {{count}}. The instructions are already saved."
       },
       "scheduling": {
         "title": "Appointment scheduling",

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\AiBookingStatus;
 use App\Jobs\SyncTaskCalendarEventJob;
 use App\Models\AiSchedulingConfig;
+use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\Task;
 use App\Models\Tenant;
@@ -133,6 +134,20 @@ class AppointmentToolsetTest extends TestCase
         $this->assertStringContainsString('Un asesor tomó la conversación', $result);
         $this->assertSame(0, Task::withoutGlobalScopes()->count());
         $this->assertNull($toolset->fallbackMessage());
+        Queue::assertNotPushed(SyncTaskCalendarEventJob::class);
+    }
+
+    public function test_channel_ai_turned_off_before_booking_creates_nothing(): void
+    {
+        $this->mockGoogle([$this->googleEvents()]);
+        $toolset = $this->toolset(['mode' => 'auto']);
+        // Un admin apagó la IA del canal mientras el modelo generaba.
+        Channel::withoutGlobalScopes()->whereKey($this->conversation->channel_id)->update(['ai_enabled' => false]);
+
+        $result = $toolset->call(AppointmentToolset::BOOK, ['inicio' => '2026-07-20 11:00']);
+
+        $this->assertStringContainsString('Un asesor tomó la conversación', $result);
+        $this->assertSame(0, Task::withoutGlobalScopes()->count());
         Queue::assertNotPushed(SyncTaskCalendarEventJob::class);
     }
 

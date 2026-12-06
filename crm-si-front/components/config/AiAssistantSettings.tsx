@@ -33,6 +33,7 @@ import {
   testAiConfig,
   type AiProviderId,
 } from "@/lib/api/ai-config"
+import { AiPromptOptimizationCard } from "./AiPromptOptimizationCard"
 import { AiSchedulingSettings } from "./AiSchedulingSettings"
 import { AiWebsiteContextCard } from "./AiWebsiteContextCard"
 
@@ -60,6 +61,8 @@ export function AiAssistantSettings() {
   const [enabled, setEnabled] = useState(false)
   const [humanHandoffEnabled, setHumanHandoffEnabled] = useState(true)
   const [systemPrompt, setSystemPrompt] = useState("")
+  // Último guardado: las sugerencias se aplican sobre él, no sobre un borrador.
+  const [savedSystemPrompt, setSavedSystemPrompt] = useState("")
   const [websiteUrl, setWebsiteUrl] = useState("")
   const [websiteContext, setWebsiteContext] = useState("")
   const [apiKey, setApiKey] = useState("")
@@ -83,6 +86,7 @@ export function AiAssistantSettings() {
       setEnabled(config.enabled)
       setHumanHandoffEnabled(config.human_handoff_enabled ?? true)
       setSystemPrompt(config.system_prompt ?? "")
+      setSavedSystemPrompt(config.system_prompt ?? "")
       setWebsiteUrl(config.website_url ?? "")
       setWebsiteContext(config.website_context ?? "")
       setHasApiKey(config.has_api_key)
@@ -167,6 +171,7 @@ export function AiAssistantSettings() {
 
     if (result.data) {
       setHasApiKey(result.data.has_api_key)
+      setSavedSystemPrompt(result.data.system_prompt ?? "")
     }
     // El back avisa si el modelo guardado no procesa imágenes: se muestra como
     // banner persistente bajo el campo de modelo.
@@ -503,6 +508,14 @@ export function AiAssistantSettings() {
                 </div>
               </div>
             </div>
+
+            <AiPromptOptimizationCard
+              promptDirty={systemPrompt.trim() !== savedSystemPrompt.trim()}
+              onPromptApplied={(prompt) => {
+                setSystemPrompt(prompt)
+                setSavedSystemPrompt(prompt)
+              }}
+            />
 
             <AiWebsiteContextCard
               url={websiteUrl}

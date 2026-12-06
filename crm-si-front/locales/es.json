@@ -1457,6 +1457,16 @@
       "saved": "Configuración de derivaciones guardada",
       "error": "No se pudo guardar la configuración de derivaciones"
     },
+    "channelAi": {
+      "toggle": "IA en {{name}}",
+      "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
+      "hintOff": "IA apagada en este canal: no responde en ningún chat.",
+      "conversationBlocked": "La IA está apagada en el canal. Un administrador puede prenderla desde la lista de canales.",
+      "tenantPaused": "La IA está apagada en Configuración.",
+      "enabled": "IA prendida en {{name}}",
+      "disabled": "IA apagada en {{name}}",
+      "error": "No se pudo cambiar la IA del canal"
+    },
     "handoff": {
       "title": "Derivación a humano",
       "defaultSummary": "El cliente pidió hablar con una persona.",
@@ -2018,6 +2028,35 @@
         "overwriteConfirm": "Reemplazar",
         "clear": "Limpiar",
         "usage": "Uso del límite de información del sitio"
+      },
+      "optimizer": {
+        "title": "Optimizar prompt",
+        "hint": "Analiza las respuestas de la IA que tu equipo calificó o corrigió en los últimos {{days}} días y propone cambios a las instrucciones. Vos decidís cuáles aplicar. Usa tu API key.",
+        "start": "Sugerir mejoras",
+        "running": "Analizando…",
+        "runningHint": "Analizando {{count}} respuestas con señales. Puede tardar un minuto; podés seguir usando el CRM.",
+        "loading": "Cargando sugerencias…",
+        "progressLabel": "Respuestas con señales",
+        "notEnough": "{{count}} de {{min}} respuestas con señales en los últimos {{days}} días. Las señales salen de los 👍/👎, los motivos que elige el equipo y cuando un operador interviene o la IA deriva.",
+        "noApiKey": "Cargá y guardá tu API key para usar esta función.",
+        "signalsUnavailable": "No se pudieron leer las calificaciones de las respuestas. Probá de nuevo en unos minutos.",
+        "dailyLimit": "Se puede pedir una vez por día. Próxima vez: {{when}}.",
+        "reviewed": "Última revisión: aplicaste {{accepted}} de {{total}} cambios sugeridos.",
+        "noSuggestions": "No se encontraron patrones claros para mejorar el prompt. Volvé a probar cuando haya más respuestas calificadas.",
+        "before": "Texto actual",
+        "after": "Texto sugerido",
+        "appended": "Se agrega al final de las instrucciones:",
+        "evidence": "Respuestas que lo muestran: {{count}}",
+        "conversation": "Conversación {{n}}",
+        "kind": {
+          "missing_info": "Falta información",
+          "global_rule": "Regla general"
+        },
+        "promptDirty": "Tenés cambios sin guardar en las instrucciones. Guardalos o recargá la página antes de aplicar sugerencias.",
+        "apply": "Aplicar seleccionadas ({{count}})",
+        "dismissAll": "Descartar todas",
+        "markReviewed": "Listo",
+        "applied": "Sugerencias aplicadas: {{count}}. Las instrucciones ya están guardadas."
       },
       "scheduling": {
         "title": "Agenda de turnos",

@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
 
 class AiConfigController extends Controller
 {
-    private const SYSTEM_PROMPT_MAX_LENGTH = 20000;
+    public const SYSTEM_PROMPT_MAX_LENGTH = 20000;
 
     /** Tope de la información del sitio: viaja (cacheada) en cada respuesta. */
     public const WEBSITE_CONTEXT_MAX_LENGTH = 8000;
