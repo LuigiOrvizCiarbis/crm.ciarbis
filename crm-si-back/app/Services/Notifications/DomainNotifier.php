@@ -7,11 +7,14 @@ use App\Enums\NotificationType;
 use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\HumanHandoff;
+use App\Models\LeadQualification;
+use App\Models\Opportunity;
 use App\Models\ProductImport;
 use App\Models\ScheduledMessage;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\User;
+use Illuminate\Support\Collection;
 
 /**
  * Traduce eventos de negocio a notificaciones in-app. Concentra la forma de
@@ -165,5 +168,53 @@ class DomainNotifier
                 'url' => '/chats?chat='.$conversation->id,
             ],
         );
+    }
+
+    /** La IA propone mover un lead y necesita que alguien acepte o rechace. */
+    public function leadStageSuggested(LeadQualification $qualification, Opportunity $opportunity): void
+    {
+        $this->notifyLeadStage(NotificationType::LEAD_STAGE_SUGGESTED, $qualification, $opportunity);
+    }
+
+    /** La IA movió un lead hacia o desde una etapa de pérdida: el vendedor tiene que enterarse. */
+    public function leadStageChanged(LeadQualification $qualification, Opportunity $opportunity): void
+    {
+        $this->notifyLeadStage(NotificationType::LEAD_STAGE_CHANGED, $qualification, $opportunity);
+    }
+
+    private function notifyLeadStage(NotificationType $type, LeadQualification $qualification, Opportunity $opportunity): void
+    {
+        $qualification->loadMissing(['fromStage:id,name', 'toStage:id,name']);
+
+        $this->notifications->notify(
+            $this->leadRecipients($opportunity),
+            $opportunity->tenant_id,
+            $type,
+            [
+                'opportunity_id' => $opportunity->id,
+                'lead_qualification_id' => $qualification->id,
+                'contact_name' => $opportunity->contact?->name ?? $opportunity->contact?->phone,
+                'from_stage' => $qualification->fromStage?->name,
+                'to_stage' => $qualification->toStage?->name,
+                'reason' => $qualification->reason,
+                'url' => $opportunity->conversation_id ? '/chats?chat='.$opportunity->conversation_id : '/oportunidades',
+            ],
+            'lead-stage:'.$opportunity->id,
+        );
+    }
+
+    /** El dueño de la oportunidad; si no tiene, quien atiende el chat; si tampoco, los owners. */
+    private function leadRecipients(Opportunity $opportunity): Collection
+    {
+        if ($opportunity->assigned_to !== null) {
+            $assigned = $this->recipients->users($opportunity->tenant_id, [(int) $opportunity->assigned_to]);
+            if ($assigned->isNotEmpty()) {
+                return $assigned;
+            }
+        }
+
+        return $opportunity->conversation
+            ? $this->recipients->forConversation($opportunity->conversation)
+            : $this->recipients->owners($opportunity->tenant_id);
     }
 }

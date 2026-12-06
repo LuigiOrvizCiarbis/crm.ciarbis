@@ -12,6 +12,7 @@ use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\ToolLoopDeadline;
 use App\Services\Observability\Langfuse\ChatTranscript;
 use App\Services\Observability\Langfuse\LangfuseNames;
@@ -576,53 +577,46 @@ class AnthropicProvider implements AiProvider
         }
     }
 
-    /**
-     * Nombre de la tool con la que el modelo devuelve los datos extraídos.
-     * El valor exacto no importa, pero tiene que ser estable: se usa para
-     * localizar el bloque tool_use en la respuesta.
-     */
-    private const EXTRACTION_TOOL = 'registrar_datos_del_documento';
-
     public function extract(
         string $text,
         array $images,
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult {
-        $timeout = (int) config('services.ai.extraction.timeout', 120);
+        $spec ??= StructuredOutputSpec::documentExtraction();
 
         try {
             $client = new Client(
                 apiKey: $this->apiKey,
                 requestOptions: [
-                    'transporter' => new GuzzleClient($this->guzzleOptions($timeout)),
+                    'transporter' => new GuzzleClient($this->guzzleOptions($spec->timeout)),
                 ],
             );
 
-            $maxTokens = (int) config('services.ai.extraction.max_tokens', 8000);
-            $generation = $this->tracer()->current()->generation(LangfuseNames::EXTRACT_DOCUMENT_FIELDS, $model, ['max_tokens' => $maxTokens])
+            $generation = $this->tracer()->current()->generation($spec->generationName, $model, ['max_tokens' => $spec->maxTokens])
                 ->input(['messages' => [
                     ['role' => 'system', 'content' => $systemPrompt],
                     ['role' => 'user', 'content' => $text !== '' ? $text : count($images).' páginas escaneadas (imágenes, no exportadas)'],
-                ], 'tools' => [self::EXTRACTION_TOOL]]);
+                ], 'tools' => [$spec->toolName]]);
 
             // Se fuerza la tool en vez de dejarla opcional: no queremos una
             // respuesta en prosa, queremos el objeto validado contra el schema.
             $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
-                maxTokens: $maxTokens,
+                maxTokens: $spec->maxTokens,
                 system: $systemPrompt,
                 messages: [['role' => 'user', 'content' => $this->documentContent($text, $images)]],
                 tools: [
                     Tool::with(
                         inputSchema: $schema,
-                        name: self::EXTRACTION_TOOL,
-                        description: 'Registra los datos extraídos del documento.',
+                        name: $spec->toolName,
+                        description: $spec->toolDescription,
                         strict: true,
                     ),
                 ],
-                toolChoice: ToolChoiceTool::with(name: self::EXTRACTION_TOOL),
+                toolChoice: ToolChoiceTool::with(name: $spec->toolName),
             ));
         } catch (\Throwable $e) {
             $mapped = AiErrorMapper::fromStatus($this->statusFrom($e), $e->getMessage());
@@ -636,7 +630,7 @@ class AnthropicProvider implements AiProvider
             return AiExtractionResult::failure($mapped['code'], $mapped['message']);
         }
 
-        $generation->output($this->extractionToolInput($response->content ?? []))
+        $generation->output($this->extractionToolInput($response->content ?? [], $spec->toolName))
             ->usage(UsageDetails::fromAnthropic($response->usage ?? null))
             ->metadata(['stop_reason' => $response->stopReason ?? null])
             ->end();
@@ -645,7 +639,7 @@ class AnthropicProvider implements AiProvider
         $outputTokens = $response->usage->outputTokens ?? null;
 
         foreach ($response->content as $block) {
-            if ($block->type !== 'tool_use' || $block->name !== self::EXTRACTION_TOOL) {
+            if ($block->type !== 'tool_use' || $block->name !== $spec->toolName) {
                 continue;
             }
 
@@ -674,11 +668,11 @@ class AnthropicProvider implements AiProvider
         );
     }
 
-    /** Input del bloque tool_use de extracción, o null si el modelo no lo devolvió. */
-    private function extractionToolInput(iterable $blocks): mixed
+    /** Input del bloque tool_use de la herramienta pedida, o null si el modelo no lo devolvió. */
+    private function extractionToolInput(iterable $blocks, string $toolName): mixed
     {
         foreach ($blocks as $block) {
-            if ($block->type === 'tool_use' && $block->name === self::EXTRACTION_TOOL) {
+            if ($block->type === 'tool_use' && $block->name === $toolName) {
                 return $block->input;
             }
         }

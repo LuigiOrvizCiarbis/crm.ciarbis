@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\InstagramCommentController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\InvoiceRecurrenceController;
+use App\Http\Controllers\Api\LeadQualificationController;
 use App\Http\Controllers\Api\LinkPreviewController;
 use App\Http\Controllers\Api\MailIntakeController;
 use App\Http\Controllers\Api\ManualAiDraftController;
@@ -54,6 +55,7 @@ use App\Http\Controllers\Api\NoteController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OpportunityController;
 use App\Http\Controllers\Api\PermissionController;
+use App\Http\Controllers\Api\PipelineAiQualifierController;
 use App\Http\Controllers\Api\PipelineController;
 use App\Http\Controllers\Api\PipelineStageController;
 use App\Http\Controllers\Api\PlanController;
@@ -746,6 +748,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::apiResource('pipelines', PipelineController::class)->except(['show']);
     Route::post('pipeline-stages/reorder', [PipelineStageController::class, 'reorder']);
+    Route::get('pipelines/{id}/ai-qualifier/stats', [PipelineAiQualifierController::class, 'stats']);
+    Route::get('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfillEstimate']);
+    Route::post('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfill']);
+    Route::post('lead-qualifications/{id}/accept', [LeadQualificationController::class, 'accept'])->whereNumber('id');
+    Route::post('lead-qualifications/{id}/reject', [LeadQualificationController::class, 'reject'])->whereNumber('id');
     Route::apiResource('pipeline-stages', PipelineStageController::class);
     Route::get('opportunities/summary', [OpportunityController::class, 'summary']);
     Route::get('opportunities/board', [OpportunityController::class, 'board']);

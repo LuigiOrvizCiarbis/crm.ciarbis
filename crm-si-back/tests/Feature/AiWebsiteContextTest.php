@@ -12,10 +12,12 @@ use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\TenantAiProviderFactory;
 use App\Services\AiReplyService;
 use App\Support\PermissionCatalog;
 use App\Support\RoleProvisioner;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
@@ -150,7 +152,7 @@ class AiWebsiteContextTest extends TestCase
         );
     }
 
-    private function html(string $body): \GuzzleHttp\Promise\PromiseInterface
+    private function html(string $body): PromiseInterface
     {
         return Http::response(
             "<html><head><title>Repuestos SA</title></head><body>{$body}</body></html>",
@@ -212,7 +214,7 @@ class AiWebsiteContextTest extends TestCase
                 return AiVerificationResult::ok();
             }
 
-            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model): AiExtractionResult
+            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model, ?StructuredOutputSpec $spec = null): AiExtractionResult
             {
                 return AiExtractionResult::failure('unsupported');
             }

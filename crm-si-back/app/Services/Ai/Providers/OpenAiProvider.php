@@ -2,12 +2,14 @@
 
 namespace App\Services\Ai\Providers;
 
+use App\Services\Ai\AiErrorMapper;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\ToolLoopDeadline;
 use App\Services\Observability\Langfuse\ChatTranscript;
 use App\Services\Observability\Langfuse\LangfuseNames;
@@ -438,22 +440,13 @@ class OpenAiProvider implements AiProvider
     }
 
     /**
-     * La extracción de documentos no está habilitada para OpenAI.
+     * Salida estructurada con response_format json_schema en modo strict.
      *
-     * Se implementó y se revirtió: el camino quedaba escrito pero no podía
-     * funcionar contra ningún modelo real, y fallar de forma opaca es peor que
-     * decir que no está soportado. Faltan tres cosas, ninguna difícil, pero que
-     * necesitan una key de OpenAI para verificarse:
-     *
-     * 1. Modelo por proveedor. Hoy services.ai.extraction.model es uno solo y
-     *    su default es de Claude, así que un tenant con OpenAI recibiría un
-     *    model ID de Anthropic.
-     * 2. max_completion_tokens en vez de max_tokens: las familias o-series y
-     *    gpt-5 rechazan el segundo. translate() en este mismo archivo ya usa
-     *    la forma nueva.
-     * 3. Schema propio. ExtractionSchemaBuilder emite maxLength, format y enum
-     *    con null, y el modo strict de OpenAI rechaza los tres; el de Anthropic
-     *    los acepta. Hay que generar un schema por proveedor o bajar strict.
+     * El schema tiene que ser compatible con strict (todas las propiedades en
+     * required, opcionales como ["tipo","null"], sin maxLength ni format): el
+     * del calificador de leads lo es. El de documentos no, por eso
+     * DocumentExtractionService no llega acá con OpenAI. Las páginas
+     * escaneadas no se mandan: este camino es solo de texto.
      */
     public function extract(
         string $text,
@@ -461,11 +454,67 @@ class OpenAiProvider implements AiProvider
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult {
-        return AiExtractionResult::failure(
-            'unsupported',
-            'La extracción de datos desde documentos requiere Claude como proveedor de IA.',
-        );
+        $spec ??= StructuredOutputSpec::documentExtraction();
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+            ['role' => 'user', 'content' => $text],
+        ];
+
+        try {
+            $generation = $this->tracer()->current()->generation($spec->generationName, $model, ['max_completion_tokens' => $spec->maxTokens])
+                ->input(['messages' => ChatTranscript::fromOpenAi($messages), 'tools' => [$spec->toolName]]);
+
+            $response = $this->traced($generation, fn () => $this->client((float) $spec->timeout)->chat()->create([
+                'model' => $model,
+                'max_completion_tokens' => $spec->maxTokens,
+                ...($spec->reasoningEffort !== null ? ['reasoning_effort' => $spec->reasoningEffort] : []),
+                'messages' => $messages,
+                'response_format' => [
+                    'type' => 'json_schema',
+                    'json_schema' => [
+                        'name' => $spec->toolName,
+                        'description' => $spec->toolDescription,
+                        'schema' => $schema,
+                        'strict' => true,
+                    ],
+                ],
+            ]));
+        } catch (\Throwable $e) {
+            $status = method_exists($e, 'getStatusCode') ? (int) $e->getStatusCode() : 0;
+            $mapped = AiErrorMapper::fromStatus($status, $e->getMessage());
+
+            Log::error('OpenAiProvider: error en salida estructurada', [
+                'model' => $model,
+                'code' => $mapped['code'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return AiExtractionResult::failure($mapped['code'], $mapped['message']);
+        }
+
+        $this->endGeneration($generation, $response);
+
+        $inputTokens = $response->usage->promptTokens ?? null;
+        $outputTokens = $response->usage->completionTokens ?? null;
+        $data = json_decode((string) ($response->choices[0]->message->content ?? ''), true);
+
+        if (! is_array($data)) {
+            Log::warning('OpenAiProvider: respuesta estructurada ilegible', [
+                'model' => $model,
+                'finish_reason' => $response->choices[0]->finishReason ?? null,
+            ]);
+
+            return AiExtractionResult::failure(
+                'invalid_output',
+                'El modelo no devolvió los datos en el formato esperado.',
+                $inputTokens,
+                $outputTokens,
+            );
+        }
+
+        return AiExtractionResult::ok($data, $inputTokens, $outputTokens);
     }
 
     public function verify(string $systemPrompt, string $model): AiVerificationResult

@@ -137,7 +137,9 @@ interface AiProvider
     public function verify(string $systemPrompt, string $model): AiVerificationResult;
 
     /**
-     * Extrae datos estructurados de un documento según un JSON Schema.
+     * Extrae datos estructurados de un texto (o de páginas escaneadas) según
+     * un JSON Schema. Lo usan la extracción de documentos y el calificador de
+     * leads; $spec nombra la herramienta y la generación de cada caso.
      *
      * El PDF se procesa localmente antes de llegar acá. Cuando tiene capa de
      * texto se manda el texto: es ~10x más barato que visión y sirve con
@@ -149,7 +151,7 @@ interface AiProvider
      * distingue cada modo de falla para que el job lo persista y la UI pueda
      * explicarle al usuario qué pasó.
      *
-     * @param  string  $text  Texto del documento, o '' si viene por imágenes.
+     * @param  string  $text  Contenido a analizar, o '' si viene por imágenes.
      * @param  list<array{mime: string, data: string}>  $images  Páginas en base64
      *                                                           cuando el PDF era un escaneo. Vacío en el caso normal.
      * @param  array<string, mixed>  $schema  JSON Schema del objeto a extraer.
@@ -160,5 +162,6 @@ interface AiProvider
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult;
 }

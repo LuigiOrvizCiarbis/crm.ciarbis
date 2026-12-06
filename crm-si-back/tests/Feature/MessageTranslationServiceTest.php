@@ -15,6 +15,7 @@ use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\TenantAiProviderFactory;
 use App\Services\MessageTranslationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -151,7 +152,7 @@ class MessageTranslationServiceTest extends TestCase
                 return AiVerificationResult::ok();
             }
 
-            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model): AiExtractionResult
+            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model, ?StructuredOutputSpec $spec = null): AiExtractionResult
             {
                 return AiExtractionResult::failure('unsupported');
             }

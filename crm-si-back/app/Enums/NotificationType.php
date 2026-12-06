@@ -14,6 +14,8 @@ enum NotificationType: string
     case CHANNEL_TOKEN_INVALID = 'channel.token_invalid';
     case TRIAL_EXPIRING = 'trial.expiring';
     case SCHEDULED_MESSAGE_FAILED = 'scheduled_message.failed';
+    case LEAD_STAGE_SUGGESTED = 'lead.stage_suggested';
+    case LEAD_STAGE_CHANGED = 'lead.stage_changed';
 
     /**
      * Obtener todos los valores posibles

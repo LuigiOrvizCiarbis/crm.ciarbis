@@ -48,4 +48,16 @@ final class LangfuseNames
 
     /** Qué salió mal según el operador que calificó la respuesta con 👎 (categórico, AiInterventionReason). */
     public const FEEDBACK_REASON = 'feedback_reason';
+
+    /** Un análisis del calificador de leads sobre un contacto (trace raíz). */
+    public const LEAD_QUALIFICATION = 'lead-qualification';
+
+    /** La llamada al modelo que decide la etapa de una oportunidad. */
+    public const QUALIFY_LEAD = 'qualify-lead';
+
+    /** Una persona aceptó (1) o rechazó (0) la sugerencia de etapa de la IA. */
+    public const LEAD_STAGE_SUGGESTION = 'lead_stage_suggestion';
+
+    /** Un movimiento automático de la IA que una persona revirtió (siempre 0). */
+    public const LEAD_STAGE_AUTO_CORRECT = 'lead_stage_auto_correct';
 }

@@ -85,6 +85,34 @@ return [
             'openai' => env('AI_OPENAI_WEBSITE_CONTEXT_MODEL', 'gpt-5-mini'),
             'claude' => env('AI_CLAUDE_WEBSITE_CONTEXT_MODEL', 'claude-haiku-4-5-20251001'),
         ],
+        // Calificador de leads: misma key BYOK, modelo económico fijo por proveedor.
+        'qualifier_models' => [
+            'openai' => env('AI_OPENAI_QUALIFIER_MODEL', 'gpt-5-mini'),
+            'claude' => env('AI_CLAUDE_QUALIFIER_MODEL', 'claude-haiku-4-5-20251001'),
+        ],
+        'qualifier' => [
+            // Tenants del piloto separados por coma; '*' = todos.
+            'pilot_tenant_ids' => env('AI_QUALIFIER_PILOT_TENANTS', ''),
+            // Minutos sin mensajes antes de analizar (la charla terminó).
+            'quiet_minutes' => (int) env('AI_QUALIFIER_QUIET_MINUTES', 15),
+            'daily_cap' => (int) env('AI_QUALIFIER_DAILY_CAP', 6),
+            'max_messages' => (int) env('AI_QUALIFIER_MAX_MESSAGES', 60),
+            'max_days' => (int) env('AI_QUALIFIER_MAX_DAYS', 30),
+            'timeout' => (int) env('AI_QUALIFIER_TIMEOUT', 60),
+            // Incluye el razonamiento oculto de los modelos gpt-5: no bajarlo de 2048.
+            'max_tokens' => (int) env('AI_QUALIFIER_MAX_TOKENS', 2048),
+            // Meta para habilitar el modo automático sin advertencia.
+            'auto_min_reviewed' => 40,
+            'auto_min_accept_rate' => 0.9,
+            // USD por millón de tokens [input, output], para estimar el costo del análisis inicial.
+            'prices' => [
+                'claude-haiku-4-5-20251001' => [1.0, 5.0],
+                'gpt-5-mini' => [0.25, 2.0],
+            ],
+            // Key de plataforma para correr el examen de referencia (lead-qualifier:eval).
+            'eval_api_key' => env('AI_QUALIFIER_EVAL_API_KEY'),
+            'eval_provider' => env('AI_QUALIFIER_EVAL_PROVIDER', 'claude'),
+        ],
         // Asistente interno del CRM (consultas del equipo sobre su workspace).
         // source=tenant: usa la key BYOK del workspace (AiConfig) con un modelo
         // económico. source=platform: usa nuestra key o servidor; driver
