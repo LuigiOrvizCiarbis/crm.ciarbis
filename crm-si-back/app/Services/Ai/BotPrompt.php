@@ -3,13 +3,14 @@
 namespace App\Services\Ai;
 
 use App\Ai\Agents\PromptOptimizer;
+use App\Services\Ai\LeadQualification\LeadQualifierPrompt;
 use App\Services\AiReplyService;
 
 /**
- * Prompts comunes a todos los tenants que se editan en Langfuse (Prompts):
- * las reglas del bot de WhatsApp y las instrucciones del optimizador de
- * prompts. El valor es el nombre del prompt allá: cambiarlo crea un prompt
- * nuevo y pierde el historial de versiones.
+ * Prompts de la IA comunes a todos los tenants que se editan en Langfuse
+ * (Prompts): las reglas del bot de WhatsApp, el calificador de leads y las
+ * instrucciones del optimizador de prompts. El valor es el nombre del prompt
+ * allá: cambiarlo crea un prompt nuevo y pierde el historial de versiones.
  */
 enum BotPrompt: string
 {
@@ -18,6 +19,7 @@ enum BotPrompt: string
     case HandoffRule = 'whatsapp-bot/handoff-rule';
     case VoiceNoteRule = 'whatsapp-bot/voice-note-rule';
     case LocationRule = 'whatsapp-bot/location-rule';
+    case LeadQualifierSystemPrompt = 'lead-qualifier/system-prompt';
     case PromptOptimizer = 'prompt-optimizer/instructions';
 
     /**
@@ -32,6 +34,7 @@ enum BotPrompt: string
             self::HandoffRule => AiReplyService::HANDOFF_RULE,
             self::VoiceNoteRule => AiReplyService::VOICE_NOTE_RULE,
             self::LocationRule => AiReplyService::LOCATION_RULE,
+            self::LeadQualifierSystemPrompt => LeadQualifierPrompt::SYSTEM_PROMPT,
             self::PromptOptimizer => PromptOptimizer::DEFAULT_INSTRUCTIONS,
         };
     }
