@@ -62,12 +62,11 @@ jobs:
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan db:seed --class=ProductionSeeder --force
             # provisiona permisos nuevos del PermissionCatalog en tenants existentes
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan roles:resync-system --apply
+            # optimize:clear ya incluye config:clear y cache:clear
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan optimize:clear
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan config:clear
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan cache:clear
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan config:cache
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan view:cache
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan queue:restart || true
+            # config:cache + queue:restart, compartido con ops/prod-env.sh; va después de optimize:clear
+            bash scripts/reload-config.sh
             docker compose -f docker-compose.prod.yml ps
             wait_for_http "Backend" "http://localhost:8000"
 
