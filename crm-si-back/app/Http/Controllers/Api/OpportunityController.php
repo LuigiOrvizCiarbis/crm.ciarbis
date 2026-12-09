@@ -26,7 +26,7 @@ class OpportunityController extends Controller
         'pipeline:id,name,is_default',
         'metaPurchaseEvent:id,opportunity_id,status,error,sent_at',
         'pendingAiSuggestion:id,opportunity_id,to_stage_id,reason,evidence,evidence_source,confidence,suggest_reason,suggestion_status,created_at',
-        'pendingAiSuggestion.toStage:id,name',
+        'pendingAiSuggestion.toStage:id,name,outcome',
     ];
 
     public function index(Request $request): JsonResponse

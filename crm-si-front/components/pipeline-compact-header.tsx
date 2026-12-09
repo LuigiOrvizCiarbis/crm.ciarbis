@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Filter, MessageSquare, Plus, Search, Settings2, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -77,6 +77,8 @@ interface PipelineCompactHeaderProps {
   /** Gestor de etapas controlado desde afuera (p. ej. al crear un pipeline vacío). */
   stagesDialogOpen?: boolean
   onStagesDialogOpenChange?: (open: boolean) => void
+  /** Botón de la cola de sugerencias de IA del embudo elegido. */
+  aiSuggestions?: ReactNode
 }
 
 const NEW_PIPELINE_VALUE = "__new__"
@@ -92,9 +94,11 @@ export function PipelineCompactHeader({
   onNewPipeline,
   stagesDialogOpen,
   onStagesDialogOpenChange,
+  aiSuggestions,
 }: PipelineCompactHeaderProps) {
   const { t } = useTranslation()
   const canManageStages = usePermission("pipeline_stages.manage")
+  const qualifierEnabled = Boolean(pipelines.find((pipeline) => pipeline.id === selectedPipelineId)?.ai_qualifier_mode)
   const isMobile = useIsMobile()
   // Sin lista de usuarios (p. ej. sin permiso) no se ofrece el filtro por vendedor.
   const [salespeople, setSalespeople] = useState<SystemUser[]>([])
@@ -297,6 +301,7 @@ export function PipelineCompactHeader({
       </div>
 
       <div className="order-2 flex items-center gap-2 xl:order-none xl:ml-auto">
+        {aiSuggestions}
         {canManageStages && (
           <Dialog open={stagesDialogOpen} onOpenChange={onStagesDialogOpenChange}>
             <DialogTrigger asChild>
@@ -315,7 +320,7 @@ export function PipelineCompactHeader({
                 <DialogTitle>{t("pipeline.stages.manage")}</DialogTitle>
                 <DialogDescription>{t("pipeline.stages.manageDesc")}</DialogDescription>
               </DialogHeader>
-              <PipelineStagesManager pipelineId={selectedPipelineId} onStagesChanged={onStagesChanged} />
+              <PipelineStagesManager pipelineId={selectedPipelineId} qualifierEnabled={qualifierEnabled} onStagesChanged={onStagesChanged} />
             </DialogContent>
           </Dialog>
         )}

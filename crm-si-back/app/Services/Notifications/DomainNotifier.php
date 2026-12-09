@@ -184,7 +184,8 @@ class DomainNotifier
 
     private function notifyLeadStage(NotificationType $type, LeadQualification $qualification, Opportunity $opportunity): void
     {
-        $qualification->loadMissing(['fromStage:id,name', 'toStage:id,name']);
+        // `outcome` también: la sugerencia se emite después con esta misma relación y el front lo necesita para pedir el monto.
+        $qualification->loadMissing(['fromStage:id,name', 'toStage:id,name,outcome']);
 
         $this->notifications->notify(
             $this->leadRecipients($opportunity),

@@ -4191,5 +4191,130 @@
       "close": "Close",
       "saved": "Changes saved. They'll sync with Mercado Libre in a few moments."
     }
+  },
+  "leadQualifier": {
+    "suggestion": {
+      "chipLabel": "AI suggests moving to {{stage}}",
+      "title": "AI suggests moving to {{stage}}",
+      "currentStage": "Currently in {{stage}}",
+      "reason": "Why",
+      "quote": {
+        "contact": "The customer wrote",
+        "seller": "The seller wrote",
+        "fact": "System fact"
+      },
+      "confidence": {
+        "low": "Low confidence",
+        "medium": "Medium confidence",
+        "high": "High confidence"
+      },
+      "whyNotMoved": "It didn't move it on its own because {{reason}}.",
+      "suggestReason": {
+        "locked": "the stage is locked for the AI",
+        "no_criteria": "the stage has no criteria",
+        "mode_suggest": "the pipeline is in Suggest mode",
+        "backfill": "it comes from the initial analysis",
+        "human_owned": "a person chose the current stage",
+        "multiple_opportunities": "the contact has more than one open opportunity in this pipeline",
+        "unverified_evidence": "it couldn't find the exact quote in the chat",
+        "needs_high_confidence": "it moves backwards and the AI isn't fully sure",
+        "recent_ai_move": "it would undo its own move from less than 24 hours ago"
+      },
+      "accept": "Accept",
+      "reject": "Reject",
+      "accepted": "Moved to {{stage}}",
+      "rejected": "Suggestion rejected",
+      "rejectedDesc": "{{name}} stays in its stage.",
+      "stale": "This suggestion is no longer valid",
+      "staleDesc": "Someone resolved it or the lead changed stage.",
+      "error": "Your decision couldn't be saved",
+      "readOnly": "You don't have permission to move this opportunity."
+    },
+    "queue": {
+      "open": "AI suggestions",
+      "openCount_one": "{{count}} AI suggestion to review",
+      "openCount_other": "{{count}} AI suggestions to review",
+      "title": "AI suggestions",
+      "description": "What the AI proposes in {{pipeline}}, oldest first.",
+      "shortcuts": "A accepts · R rejects · J/K or ↑/↓ to move · O opens the chat",
+      "listLabel": "Pending suggestions",
+      "pending": "{{count}} to review",
+      "more": "Showing the first {{shown}} of {{total}}.",
+      "empty": "No pending suggestions",
+      "emptyDesc": "When the AI reads a chat and thinks the lead changed stage, the proposal shows up here.",
+      "loadError": "Suggestions couldn't be loaded",
+      "openChat": "Open chat",
+      "noChat": "No chat",
+      "unnamed": "No name"
+    },
+    "settings": {
+      "title": "AI qualification",
+      "description": "The AI reads this pipeline's chats and proposes stage changes, always with the reason.",
+      "mode": "Mode",
+      "modes": {
+        "off": "Off",
+        "suggest": "Suggest",
+        "auto": "Automatic"
+      },
+      "modeHints": {
+        "off": "The AI doesn't read this pipeline's chats.",
+        "suggest": "The AI proposes stage changes and a person accepts or rejects them.",
+        "auto": "The AI moves leads on its own when an exact quote or a system fact proves it. Everything else stays as a suggestion."
+      },
+      "context": "Business context",
+      "contextHint": "What you sell, how customers arrive and how a sale closes. The AI reads it before every chat.",
+      "contextPlaceholder": "E.g.: Online baby clothing store. Customers come from Meta ads and sales close with the WhatsApp purchase form.",
+      "save": "Save context",
+      "saved": "AI qualification updated",
+      "saveError": "Couldn't save",
+      "loadError": "AI qualification couldn't be loaded",
+      "noAiConfig": "To turn it on, add an API key in the AI Assistant.",
+      "noAiConfigLink": "Go to AI Assistant",
+      "accuracy_one": "You reviewed {{count}} suggestion · accepted {{accepted}} ({{rate}}%)",
+      "accuracy_other": "You reviewed {{count}} suggestions · accepted {{accepted}} ({{rate}}%)",
+      "accuracyNone": "No suggestion has been reviewed in this pipeline yet.",
+      "autoMoves_one": "{{count}} automatic move",
+      "autoMoves_other": "{{count}} automatic moves",
+      "corrected_one": "{{count}} corrected by a person",
+      "corrected_other": "{{count}} corrected by a person",
+      "autoMissingReviews_one": "Automatic mode needs {{count}} more review with at least {{rate}}% accepted.",
+      "autoMissingReviews_other": "Automatic mode needs {{count}} more reviews with at least {{rate}}% accepted.",
+      "autoLowRate": "Automatic mode needs at least {{rate}}% accepted.",
+      "autoReady": "The AI is validated: you can switch to Automatic.",
+      "autoWarningTitle": "The AI isn't validated in this pipeline yet",
+      "autoWarningBody": "It will move leads on its own before enough suggestions were reviewed. You can go back to Suggest anytime.",
+      "autoAcknowledge": "I understand the risk",
+      "autoConfirm": "Turn on Automatic",
+      "backfill": {
+        "title": "Initial analysis",
+        "description": "Sorts the leads you already had: the AI reads chats with activity in the last 30 days and leaves everything as suggestions.",
+        "estimate": "{{opportunities}} from {{contacts}}",
+        "opportunities_one": "{{count}} opportunity",
+        "opportunities_other": "{{count}} opportunities",
+        "contacts_one": "{{count}} contact",
+        "contacts_other": "{{count}} contacts",
+        "cost": "~US$ {{cost}} with {{model}}",
+        "costUnknown": "No cost estimate for {{model}}",
+        "run": "Analyze opportunities",
+        "confirm": "Analyze {{count}}",
+        "running": "Analysis running until {{time}}.",
+        "throttled": "You reached the hourly analysis limit. Try again at {{time}}.",
+        "started_one": "Analyzing {{count}} contact",
+        "started_other": "Analyzing {{count}} contacts",
+        "startedDesc": "Suggestions will show up in the review queue.",
+        "nothing": "No open opportunities with activity in the last 30 days.",
+        "error": "The analysis couldn't start",
+        "estimateError": "The initial analysis couldn't be estimated."
+      }
+    },
+    "stages": {
+      "criteriaAria": "AI criteria for {{name}}",
+      "criteriaPlaceholder": "No criteria: the AI only suggests. When does a lead belong here?",
+      "lock": "Lock {{name}} for the AI",
+      "unlock": "Unlock {{name}} for the AI",
+      "lockedHint": "Locked: the AI only suggests moving leads in or out of this stage.",
+      "unlockedHint": "The AI can move leads into and out of this stage.",
+      "hint": "The criteria say when a lead belongs to the stage. Lock the stages only a person decides."
+    }
   }
 }
