@@ -1,3 +1,4 @@
+import type { QualifierMode } from "./lead-qualifier"
 
 export interface PipelineStage {
   id: number
@@ -10,6 +11,10 @@ export interface PipelineStage {
   win_probability: number | null
   /** Resultado que fija la etapa a sus oportunidades; null = en curso. */
   outcome: "won" | "lost" | null
+  /** Cuándo entra un lead a esta etapa, en palabras del negocio: lo lee el calificador de IA. */
+  ai_criteria: string | null
+  /** La IA no saca ni mete leads acá por su cuenta: sólo sugiere. */
+  ai_locked: boolean
 }
 
 export interface Pipeline {
@@ -17,6 +22,18 @@ export interface Pipeline {
   name: string
   is_default: boolean
   opportunities_count?: number
+  /** null = calificador de IA apagado en este embudo. */
+  ai_qualifier_mode: QualifierMode | null
+  ai_qualifier_context: string | null
+}
+
+export interface PipelineUpdate {
+  name?: string
+  is_default?: boolean
+  ai_qualifier_mode?: QualifierMode | null
+  ai_qualifier_context?: string | null
+  /** Pasar a Automático sin el acierto mínimo validado. */
+  acknowledge_unvalidated?: boolean
 }
 
 /** Cambio de etapa en lote (contactos o chats): lo permitido se aplica aunque otros fallen. */
@@ -61,7 +78,7 @@ export async function createPipeline(name: string, stages?: { name: string; colo
   return payload
 }
 
-export async function updatePipeline(id: number, data: { name?: string; is_default?: boolean }): Promise<Pipeline> {
+export async function updatePipeline(id: number, data: PipelineUpdate): Promise<Pipeline> {
   const res = await fetch(`/api/pipelines/${id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(data) })
   const payload = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(apiErrorMessage(payload, "No se pudo actualizar el embudo"))
@@ -110,7 +127,7 @@ export async function createPipelineStage(data: {
 
 export async function updatePipelineStage(
   id: number,
-  data: { name?: string; color?: string; sort_order?: number; win_probability?: number | null; outcome?: "won" | "lost" | null }
+  data: { name?: string; color?: string; sort_order?: number; win_probability?: number | null; outcome?: "won" | "lost" | null; ai_criteria?: string | null; ai_locked?: boolean }
 ): Promise<PipelineStage> {
   const res = await fetch(`/api/pipeline-stages/${id}`, {
     method: "PUT",
@@ -118,7 +135,7 @@ export async function updatePipelineStage(
     body: JSON.stringify(data),
   });
 
-  if (!res.ok) throw new Error("No se pudo actualizar la etapa");
+  if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => ({})), "No se pudo actualizar la etapa"));
   return await res.json();
 }
 

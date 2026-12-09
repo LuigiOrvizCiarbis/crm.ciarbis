@@ -30,6 +30,10 @@ import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard
 import { EMPTY_PIPELINE_FILTERS, hasActiveFilters, type PipelineFilters } from "@/components/pipeline-compact-header"
 import { Phone, Mail, Calendar, GripVertical, Clock, Loader2, TrendingUp, MessageSquare, ArrowRightLeft, Check, Columns3, CheckCircle2, AlertCircle, Trash2 } from "lucide-react"
 import { useDeleteOpportunity } from "@/components/opportunities/useDeleteOpportunity"
+import { AiSuggestionChip } from "@/components/lead-qualifier/AiSuggestionChip"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
+import type { AiSuggestion, LeadQualificationEvent } from "@/lib/api/lead-qualifier"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   DndContext,
@@ -89,6 +93,7 @@ interface Opportunity {
     error: string | null
     sent_at: string | null
   } | null
+  pending_ai_suggestion?: AiSuggestion | null
 }
 
 // Motivos que guarda el backend como código; los demás son el mensaje de Meta.
@@ -166,6 +171,8 @@ interface StageMoveContextValue {
   isMobile: boolean
   openMoveSheet: (opportunity: Opportunity) => void
   moveOpportunity: (opportunityId: number, destColumnId: number) => Promise<void>
+  /** Saca la sugerencia de la IA de la tarjeta y, si se aceptó, la lleva a su etapa. */
+  settleSuggestion: (opportunity: Opportunity, result: SettledReview) => void
 }
 
 const StageMoveContext = createContext<StageMoveContextValue | null>(null)
@@ -363,6 +370,8 @@ function OpportunityCard({
 
           {opportunity.meta_purchase_event && <MetaSaleStatus event={opportunity.meta_purchase_event} />}
 
+          <CardSuggestion opportunity={opportunity} />
+
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="truncate">{lastActivityText}</span>
             <span>•</span>
@@ -427,6 +436,22 @@ function OpportunityCard({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+function CardSuggestion({ opportunity }: { opportunity: Opportunity }) {
+  const context = useContext(StageMoveContext)
+  const suggestion = opportunity.pending_ai_suggestion
+  if (!suggestion || !context) return null
+
+  return (
+    <AiSuggestionChip
+      suggestion={suggestion}
+      currentStageName={context.stages.find((stage) => stage.id === opportunity.pipeline_stage_id)?.title}
+      opportunity={{ contactName: opportunity.contact.name, value: opportunity.value }}
+      onSettled={(result) => context.settleSuggestion(opportunity, result)}
+      className="py-1 text-xs"
+    />
   )
 }
 
@@ -691,6 +716,33 @@ function setOpportunityStatus(columns: Column[], opportunityId: number, status: 
   })
 }
 
+interface QualificationChange {
+  opportunityId: number
+  stageId: number | null
+  status: Opportunity["status"]
+  suggestion: AiSuggestion | null
+  /** El monto que se cargó al aceptar hacia Ganado; ausente si no cambió. */
+  value?: Opportunity["value"]
+}
+
+/** Refleja una decisión de la IA en la tarjeta: etapa, estado y sugerencia pendiente. */
+function applyQualification(columns: Column[], change: QualificationChange): Column[] {
+  const source = columns.find((col) => col.opportunities.some((item) => item.id === change.opportunityId))
+  const current = source?.opportunities.find((item) => item.id === change.opportunityId)
+  if (!source || !current) return columns
+
+  const valueChange = change.value !== undefined ? { value: change.value } : {}
+  const destId = change.stageId ?? 0
+  if (destId !== source.id && columns.some((col) => col.id === destId)) {
+    const moved = { ...current, ...valueChange, pipeline_stage_id: change.stageId, status: change.status, pending_ai_suggestion: change.suggestion }
+    return relocateOpportunity(columns, moved, source.id, destId)
+  }
+
+  return setOpportunityStatus(columns, change.opportunityId, change.status).map((col) => (col.id === source.id
+    ? { ...col, opportunities: col.opportunities.map((item) => (item.id === change.opportunityId ? { ...item, ...valueChange, pending_ai_suggestion: change.suggestion } : item)) }
+    : col))
+}
+
 function normalizeOpportunity(opportunity: Opportunity): Opportunity {
   return { ...opportunity, pipeline_stage_id: toStageId(opportunity.pipeline_stage_id) }
 }
@@ -907,7 +959,8 @@ export function KanbanBoard({
       }
 
       // Optimista: la tarjeta queda en destino mientras guarda y vuelve si el servidor falla.
-      const movedOpportunity = { ...sourceOpportunity, pipeline_stage_id: destColumn.id, ...(value !== undefined ? { value } : {}) }
+      // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
+      const movedOpportunity = { ...sourceOpportunity, pipeline_stage_id: destColumn.id, pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}) }
       setColumns((prev) => relocateOpportunity(prev, movedOpportunity, sourceColumn.id, destColumn.id))
 
       try {
@@ -941,14 +994,46 @@ export function KanbanBoard({
     [columns, pipelineId, addToast, confirmSaleValue]
   )
 
+  const settleSuggestion = useCallback((opportunity: Opportunity, result: SettledReview) => {
+    // Vencida: la etapa pudo cambiarla otra persona (llega por tiempo real); sólo se saca la marca.
+    if (result.status === "stale") {
+      setColumns((prev) => prev.map((col) => (col.opportunities.some((item) => item.id === opportunity.id)
+        ? { ...col, opportunities: col.opportunities.map((item) => (item.id === opportunity.id ? { ...item, pending_ai_suggestion: null } : item)) }
+        : col)))
+      return
+    }
+    const { resolution } = result
+    setColumns((prev) => applyQualification(prev, {
+      opportunityId: opportunity.id,
+      stageId: resolution.pipeline_stage_id,
+      status: resolution.status,
+      suggestion: null,
+      value: resolution.value,
+    }))
+    // Igual que al mover a mano: el monto cargado al ganar suma al total del embudo.
+    setSummary((prev) => ({ ...prev, valueSum: prev.valueSum + Number(resolution.value || 0) - Number(opportunity.value || 0) }))
+  }, [])
+
+  // Lo que la IA mueve o sugiere (y lo que otra persona resuelve) aparece sin recargar.
+  useTenantEvent<LeadQualificationEvent>("lead-qualification.updated", (event) => {
+    if (event.pipeline_id !== pipelineId) return
+    setColumns((prev) => applyQualification(prev, {
+      opportunityId: event.opportunity_id,
+      stageId: event.pipeline_stage_id,
+      status: event.status,
+      suggestion: event.pending_ai_suggestion,
+    }))
+  })
+
   const stageMoveContext = useMemo<StageMoveContextValue>(
     () => ({
       stages: columns.filter((col) => col.id !== 0).map(({ id, title, color }) => ({ id, title, color })),
       isMobile,
       openMoveSheet: setMovingOpportunity,
       moveOpportunity,
+      settleSuggestion,
     }),
-    [columns, isMobile, moveOpportunity]
+    [columns, isMobile, moveOpportunity, settleSuggestion]
   )
 
   function handleDragStart(event: DragStartEvent) {

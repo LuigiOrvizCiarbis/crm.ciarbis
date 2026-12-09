@@ -9,6 +9,7 @@ import { useToast } from "@/components/Toast"
 import { usePermission } from "@/hooks/usePermission"
 import { createPipeline, deletePipeline, getPipelines, updatePipeline, type Pipeline } from "@/lib/api/pipeline"
 import { PipelineStagesManager } from "@/components/pipeline-stages-manager"
+import { PipelineQualifierSettings } from "@/components/lead-qualifier/PipelineQualifierSettings"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -102,7 +103,8 @@ export function PipelineManager() {
           {canManage && selected && <Button variant="outline" disabled={saving || selected.is_default} onClick={() => void mutate(() => updatePipeline(selected.id, { is_default: true }))}><Star className="mr-2 size-4" aria-hidden="true" />Predeterminar</Button>}
         </div>
         {canManage && selected && <div className="flex gap-2"><Input value={rename} onChange={(e) => setRename(e.target.value)} aria-label="Nombre del embudo" /><Button variant="outline" disabled={saving || !rename.trim() || rename.trim() === selected.name} onClick={() => void mutate(() => updatePipeline(selected.id, { name: rename.trim() }))}>Renombrar</Button><Button variant="outline" size="icon" className="text-muted-foreground hover:text-destructive" disabled={saving || selected.is_default || (selected.opportunities_count ?? 0) > 0} title={selected.is_default ? "Elegí otro predeterminado antes de eliminarlo" : (selected.opportunities_count ?? 0) > 0 ? "Mové las oportunidades primero" : "Eliminar embudo"} aria-label={`Eliminar embudo ${selected.name}`} onClick={() => { setPipelineToDelete(selected); setDeleteOpen(true) }}><Trash2 className="size-4" aria-hidden="true" /></Button></div>}
-        {selected && <PipelineStagesManager pipelineId={selected.id} onStagesChanged={() => void refresh()} />}
+        {selected && <PipelineQualifierSettings key={selected.id} pipeline={selected} canManage={canManage} onPipelineSaved={() => void refresh()} />}
+        {selected && <PipelineStagesManager pipelineId={selected.id} qualifierEnabled={Boolean(selected.ai_qualifier_mode)} onStagesChanged={() => void refresh()} />}
       </div>
       )}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!saving) setDeleteOpen(open) }}>

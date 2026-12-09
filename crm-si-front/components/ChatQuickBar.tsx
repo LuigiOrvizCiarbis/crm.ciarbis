@@ -9,7 +9,10 @@ import { fetchPipelineStages, PipelineStage } from "@/lib/api/pipeline"
 import { fetchUsers } from "@/lib/api/users"
 import { updateConversationStage, assignConversationUser } from "@/lib/api/conversations"
 import { getOpportunities, updateOpportunityStage } from "@/lib/api/opportunities"
+import type { LeadQualificationEvent } from "@/lib/api/lead-qualifier"
 import { ChatOpportunityRail, type ChatOpportunity } from "@/components/ChatOpportunityRail"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
 import { useDeleteOpportunity } from "@/components/opportunities/useDeleteOpportunity"
 import { ContactPipelineDialog } from "@/components/contact-pipeline-dialog"
 import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard"
@@ -280,7 +283,8 @@ export function ChatQuickBar({
           ? {
               ...current,
               items: current.items.map((item) => item.id === opportunity.id
-                ? { ...item, pipeline_stage_id: stageId, ...(value !== undefined ? { value } : {}) }
+                // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
+                ? { ...item, pipeline_stage_id: stageId, pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}) }
                 : item),
             }
           : current)
@@ -328,6 +332,46 @@ export function ChatQuickBar({
       summary: [opportunity.pipeline?.name, stageName].filter(Boolean).join(" · "),
       won: opportunity.status === "won",
     })
+  }
+
+  /** Si se movió la oportunidad del embudo predeterminado, la etapa del chat la acompaña. */
+  const followDefaultPipelineStage = (opportunity: ChatOpportunity, stageId: number | null) => {
+    if (!opportunity.pipeline?.is_default || !stageId || stageId === value.stageId) return
+    const chatStage = pipelineStages.find((stage) => stage.id === stageId)
+    if (chatStage) onChangeStage(chatStage.id, chatStage.name)
+  }
+
+  /** Lo que la IA movió o sugirió (o resolvió otra persona) llega por tiempo real: se recargan las oportunidades. */
+  const refreshAfterQualification = async (opportunityId: number) => {
+    const items = await fetchOpportunities(chatId)
+    const updated = items?.find((item) => item.id === opportunityId)
+    if (updated) followDefaultPipelineStage(updated, updated.pipeline_stage_id)
+  }
+
+  useTenantEvent<LeadQualificationEvent>("lead-qualification.updated", (event) => {
+    if (event.conversation_id === chatId) void refreshAfterQualification(event.opportunity_id)
+  })
+
+  /**
+   * Decisión tomada en este chat: la respuesta ya trae cómo quedó la oportunidad,
+   * así que la marca se saca al instante y no hace falta recargar (el tiempo real recarga una vez).
+   */
+  const handleSuggestionSettled = (opportunity: ChatOpportunity, result: SettledReview) => {
+    const resolution = result.status === "resolved" ? result.resolution : null
+    const originChatId = chatId
+    setLoadedOpportunities((current) => current?.chatId === originChatId
+      ? {
+          ...current,
+          items: current.items.map((item) => item.id === opportunity.id
+            ? {
+                ...item,
+                pending_ai_suggestion: null,
+                ...(resolution ? { pipeline_stage_id: resolution.pipeline_stage_id, status: resolution.status, value: resolution.value } : {}),
+              }
+            : item),
+        }
+      : current)
+    if (resolution) followDefaultPipelineStage(opportunity, resolution.pipeline_stage_id)
   }
 
   const openNewOpportunity = () => setIsNewOpportunityOpen(true)
@@ -556,6 +600,7 @@ export function ChatQuickBar({
             onMove={handleOpportunityStageChange}
             onNew={openNewOpportunity}
             onDelete={deletion.canDelete ? requestOpportunityDelete : undefined}
+            onSuggestionSettled={handleSuggestionSettled}
           />
         </div>
       )}
