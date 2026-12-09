@@ -3151,6 +3151,16 @@
         "title": "Scheduled message to {{name}} wasn't sent",
         "body": "Check it in the chat to reschedule it."
       },
+      "lead_stage_suggested": {
+        "label": "AI stage suggestions",
+        "title": "AI suggests moving {{name}} to {{stage}}",
+        "body": "Review it in the chat or in the suggestions queue."
+      },
+      "lead_stage_changed": {
+        "label": "Leads the AI moved to Lost or reopened",
+        "title": "AI moved {{name}} to {{stage}}",
+        "body": "If it's wrong, move it by hand: it counts as a correction."
+      },
       "trial_expiring": {
         "label": "Trial ending",
         "title": "Your trial ends in {{days}} days",

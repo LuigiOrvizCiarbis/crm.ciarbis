@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useId } from "react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { useToast } from "@/components/Toast"
 import { AlertCircle, Archive, Briefcase, ChevronDown, Flag, Loader2, Mail, MailOpen, Plus, Tag as TagLucideIcon, UserRound } from "lucide-react"
@@ -535,10 +536,15 @@ export function ChatQuickBar({
       const selectedAssigneeName = effectiveTeam.find((m) => String(m.id) === String(selectedAssigneeId))?.name || t("chats.select")
       const selectedStageName = pipelineStages.find((s) => s.id === value.stageId)?.name || t("chats.select")
       const chatStageColor = pipelineStages.find((s) => s.id === value.stageId)?.color
+      // Al cambiar de chat las oportunidades tardan en llegar: hasta entonces no se sabe si va el riel o la
+      // etapa del chat, y mostrar uno para reemplazarlo por el otro hace saltar la barra.
+      const opportunitiesLoaded = loadedOpportunities?.chatId === chatId || opportunitiesFailedChatId === chatId
+      const loadingOpportunities = Boolean(contact) && !opportunitiesLoaded
       // La etapa es de la oportunidad: un grupo (sin contacto) no tiene. Con una oportunidad en el
       // pipeline predeterminado, la etapa del chat la sigue y el riel ya la muestra: el selector sobra.
-      const showChatStage = Boolean(contact) && !opportunities.some((item) => item.pipeline?.is_default)
+      const showChatStage = Boolean(contact) && opportunitiesLoaded && !opportunities.some((item) => item.pipeline?.is_default)
       const hasOpportunities = Boolean(contact) && opportunities.length > 0
+      const canCreateFirstOpportunity = Boolean(contact) && opportunitiesLoaded && !hasOpportunities
       // Una ficha sola entra en la fila sólo si reemplaza a la etapa del chat; si no, el riel baja a una
       // fila propia en vez de empujar las propiedades a un segundo renglón suelto.
       const railOnOwnRow = hasOpportunities && (opportunities.length > 1 || showChatStage)
@@ -590,6 +596,12 @@ export function ChatQuickBar({
       )}
 
       {/* Oportunidades. En el teléfono van debajo del resumen. */}
+      {loadingOpportunities && (
+        <div className="order-2 flex w-full min-w-0 md:w-auto" aria-hidden="true">
+          {/* Mismo alto que una ficha con su pista de etapas, para que la barra no cambie de tamaño al llegar. */}
+          <Skeleton className="h-[52px] w-64 rounded-lg" />
+        </div>
+      )}
       {hasOpportunities && (
         <div className={`order-2 flex w-full min-w-0 ${railOnOwnRow ? "md:order-4" : "md:w-auto md:flex-auto"}`}>
           <ChatOpportunityRail
@@ -677,7 +689,7 @@ export function ChatQuickBar({
         {/* Acciones */}
         <div className="flex items-center gap-0.5">
           {/* Sin oportunidades: acceso discreto para crear la primera */}
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"
@@ -841,7 +853,7 @@ export function ChatQuickBar({
         </Sheet>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"
