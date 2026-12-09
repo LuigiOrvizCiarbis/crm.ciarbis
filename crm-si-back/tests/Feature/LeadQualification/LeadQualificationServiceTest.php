@@ -77,6 +77,19 @@ class LeadQualificationServiceTest extends TestCase
         $this->assertSame(NotificationType::LEAD_STAGE_SUGGESTED->value, $notification->type instanceof NotificationType ? $notification->type->value : $notification->type);
     }
 
+    public function test_initial_analysis_leaves_suggestions_in_the_queue_without_notifying(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero saber el precio del plan anual');
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), 'quiero saber el precio del plan anual', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact, forceSuggest: true);
+
+        $this->assertTrue(LeadQualification::withoutGlobalScopes()->sole()->isPending());
+        $this->assertSame(0, UserNotification::withoutGlobalScopes()->count());
+    }
+
     public function test_never_moves_into_a_locked_stage_even_when_the_client_says_they_paid(): void
     {
         [$contact, $conversation] = $this->makeLead();

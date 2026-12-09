@@ -3151,6 +3151,16 @@
         "title": "No se envió el mensaje programado a {{name}}",
         "body": "Revisalo en el chat para reprogramarlo."
       },
+      "lead_stage_suggested": {
+        "label": "Sugerencias de etapa de la IA",
+        "title": "La IA sugiere mover a {{name}} a {{stage}}",
+        "body": "Revisala en el chat o en la cola de sugerencias."
+      },
+      "lead_stage_changed": {
+        "label": "Leads que la IA movió a Perdido o reactivó",
+        "title": "La IA movió a {{name}} a {{stage}}",
+        "body": "Si no corresponde, movelo a mano: cuenta como corrección."
+      },
       "trial_expiring": {
         "label": "Fin del período de prueba",
         "title": "Tu prueba vence en {{days}} días",
