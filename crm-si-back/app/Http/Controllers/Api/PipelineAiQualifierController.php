@@ -69,6 +69,8 @@ class PipelineAiQualifierController extends Controller
             'opportunities' => $opportunities,
             'contacts' => $this->backfillQuery($pipeline)->distinct()->count('contact_id'),
             'estimated_cost_usd' => $config ? $this->estimatedCost($config, $opportunities) : null,
+            // Junto al costo: el cliente ve con qué modelo se gasta su key.
+            'model' => $config ? LeadQualificationService::modelFor($config) : null,
             // Para que el front deshabilite el botón mientras corre uno.
             'running_until' => Cache::get(self::backfillLockKey($pipeline)),
         ]]);

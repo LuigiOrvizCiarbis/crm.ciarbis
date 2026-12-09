@@ -756,6 +756,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('pipelines/{id}/ai-qualifier/stats', [PipelineAiQualifierController::class, 'stats']);
     Route::get('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfillEstimate']);
     Route::post('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfill']);
+    Route::get('lead-qualifications', [LeadQualificationController::class, 'index']);
     Route::post('lead-qualifications/{id}/accept', [LeadQualificationController::class, 'accept'])->whereNumber('id');
     Route::post('lead-qualifications/{id}/reject', [LeadQualificationController::class, 'reject'])->whereNumber('id');
     Route::apiResource('pipeline-stages', PipelineStageController::class);

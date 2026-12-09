@@ -111,7 +111,7 @@ import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilt
 import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useSSEMessages, type MessageStatusUpdate, type MessageReactionUpdate, type HumanHandoffUpdate } from "@/hooks/useSSEMessages"
-import { useTenantSSE } from "@/hooks/useTenantSSE"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
 import { getPusher } from "@/lib/pusher"
 import { cancelManualAiDraft, getManualAiDraft, requestManualAiDraft, type ManualAiDraft } from "@/lib/api/manual-ai-drafts"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -988,9 +988,7 @@ export default function ChatsPage() {
     });
   }, [getRealtimeMessagePreview, syncAwaitingHuman, scheduleChatCountsRefresh, mergeLatestConversations]);
 
-  useTenantSSE({
-    onMessage: handleTenantMessage,
-  });
+  useTenantEvent<Message>("message.received", handleTenantMessage)
 
   const handleLoadMoreMessages = useCallback(async () => {
     if (!selectedConversationId || isLoadingMoreMessages || !hasMore) return
