@@ -128,6 +128,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('link-preview', fn (Request $request) => Limit::perMinute(20)
             ->by($request->user()?->id ?: $request->ip()));
 
+        // Borradores del calificador (contexto y criterios): cada uno es una
+        // llamada paga con la key del cliente.
+        RateLimiter::for('ai-drafts', fn (Request $request) => Limit::perMinute(10)
+            ->by($request->user()?->id ?: $request->ip()));
+
         // Cada turno del asistente interno es una llamada paga (o CPU de
         // Ollama): se limita por usuario.
         RateLimiter::for('ai-assistant', fn (Request $request) => Limit::perMinute((int) config('services.ai.assistant.per_minute_per_user', 10))

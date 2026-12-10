@@ -756,6 +756,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('pipelines/{id}/ai-qualifier/stats', [PipelineAiQualifierController::class, 'stats']);
     Route::get('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfillEstimate']);
     Route::post('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfill']);
+    // Cada borrador es una llamada paga con la key del cliente: límite por usuario.
+    Route::post('pipelines/{id}/ai-qualifier/context-draft', [PipelineAiQualifierController::class, 'contextDraft'])->middleware('throttle:ai-drafts');
+    Route::post('pipeline-stages/{id}/ai-criteria-draft', [PipelineAiQualifierController::class, 'criteriaDraft'])->middleware('throttle:ai-drafts');
     Route::get('lead-qualifications', [LeadQualificationController::class, 'index']);
     Route::post('lead-qualifications/{id}/accept', [LeadQualificationController::class, 'accept'])->whereNumber('id');
     Route::post('lead-qualifications/{id}/reject', [LeadQualificationController::class, 'reject'])->whereNumber('id');
