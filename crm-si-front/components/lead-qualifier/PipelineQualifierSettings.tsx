@@ -13,6 +13,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import type { Translate } from "@/lib/i18n"
 import { updatePipeline, type Pipeline } from "@/lib/api/pipeline"
 import {
+  draftQualifierContext,
   getBackfillEstimate,
   getQualifierStats,
   QualifierApiError,
@@ -52,6 +53,9 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
   const [context, setContext] = useState(savedContext)
   const [saving, setSaving] = useState(false)
   const [confirmingAuto, setConfirmingAuto] = useState(false)
+  const [drafting, setDrafting] = useState(false)
+  /** El texto del campo lo redactó la IA y todavía nadie lo tocó. */
+  const [drafted, setDrafted] = useState(false)
 
   const loadStats = useCallback(() => {
     getQualifierStats(pipeline.id).then(setStats).catch(() => setStatsFailed(true))
@@ -97,6 +101,32 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
     }
   }
 
+  const fillDraft = async () => {
+    setDrafting(true)
+    try {
+      const draft = await draftQualifierContext(pipeline.id)
+      setContext(draft)
+      setDrafted(true)
+      return draft
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  // Quien prende la IA no siempre sabe qué escribir: con el contexto vacío, la IA lo redacta
+  // con lo que el workspace ya tiene cargado y se guarda junto con el modo. Si no puede, se prende igual.
+  const turnOn = async (changes: Parameters<typeof updatePipeline>[1]) => {
+    if (mode !== null || context.trim() !== "") return save(changes)
+    const draft = await fillDraft().catch(() => null)
+    return save(draft ? { ...changes, ai_qualifier_context: draft } : changes)
+  }
+
+  const regenerate = () => {
+    fillDraft().catch((error: unknown) =>
+      addToast({ type: "error", title: t("leadQualifier.settings.draftError"), description: error instanceof Error ? error.message : undefined }),
+    )
+  }
+
   const changeMode = (option: ModeOption) => {
     const next = option === "off" ? null : option
     if (next === mode) return
@@ -106,7 +136,7 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
       return
     }
     setConfirmingAuto(false)
-    void save({ ai_qualifier_mode: next })
+    void turnOn({ ai_qualifier_mode: next })
   }
 
   // Sin key de IA se puede apagar, pero no prender.
@@ -128,7 +158,7 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
           variant="outline"
           value={mode ?? "off"}
           onValueChange={(value) => value && changeMode(value as ModeOption)}
-          disabled={!canManage || saving}
+          disabled={!canManage || saving || drafting}
           aria-label={t("leadQualifier.settings.mode")}
         >
           {MODE_OPTIONS.map((option) => (
@@ -155,7 +185,7 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
       </div>
 
       {confirmingAuto && (
-        <AutoModeConfirmation saving={saving} onConfirm={() => void save({ ai_qualifier_mode: "auto", acknowledge_unvalidated: true })} onCancel={() => setConfirmingAuto(false)} />
+        <AutoModeConfirmation saving={saving || drafting} onConfirm={() => void turnOn({ ai_qualifier_mode: "auto", acknowledge_unvalidated: true })} onCancel={() => setConfirmingAuto(false)} />
       )}
 
       {mode !== null && <AccuracySummary stats={stats} mode={mode} />}
@@ -166,24 +196,36 @@ export function PipelineQualifierSettings({ pipeline, canManage, onPipelineSaved
         <Textarea
           id={`${headingId}-context`}
           value={context}
-          onChange={(event) => setContext(event.target.value)}
+          onChange={(event) => {
+            setContext(event.target.value)
+            setDrafted(false)
+          }}
           maxLength={CONTEXT_MAX_LENGTH}
           rows={4}
-          disabled={!canManage || saving}
+          disabled={!canManage || saving || drafting}
           placeholder={t("leadQualifier.settings.contextPlaceholder")}
           className="max-h-64"
         />
+        {drafted && <p className="text-pretty text-xs text-ai">{t("leadQualifier.settings.contextDrafted")}</p>}
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs tabular-nums text-muted-foreground">{context.length} / {CONTEXT_MAX_LENGTH}</span>
           {canManage && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={saving || context.trim() === savedContext.trim()}
-              onClick={() => void save({ ai_qualifier_context: context.trim() || null })}
-            >
-              {t("leadQualifier.settings.save")}
-            </Button>
+            <div className="flex items-center gap-2">
+              {stats.has_ai_config && (
+                <Button variant="ghost" size="sm" disabled={saving || drafting} onClick={regenerate}>
+                  {drafting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4 text-ai" aria-hidden="true" />}
+                  {t(context.trim() ? "leadQualifier.settings.contextRegenerate" : "leadQualifier.settings.contextGenerate")}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving || drafting || context.trim() === savedContext.trim()}
+                onClick={() => void save({ ai_qualifier_context: context.trim() || null })}
+              >
+                {t("leadQualifier.settings.save")}
+              </Button>
+            </div>
           )}
         </div>
       </div>

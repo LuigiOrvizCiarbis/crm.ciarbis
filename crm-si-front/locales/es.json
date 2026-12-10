@@ -4278,7 +4278,11 @@
         "auto": "La IA mueve sola cuando tiene una cita textual o un dato del sistema que lo prueba. El resto lo deja como sugerencia."
       },
       "context": "Contexto del negocio",
-      "contextHint": "Qué venden, cómo llegan los clientes y cómo se cierra una venta. La IA lo lee antes de cada chat.",
+      "contextHint": "Qué venden, cómo llegan los clientes y cómo se cierra una venta. La IA lo lee antes de cada chat. Al activar la IA se completa solo con el prompt del asistente, la web y el catálogo.",
+      "contextDrafted": "Lo redactó la IA con lo que ya tenías cargado. Revisalo y corregí lo que no sea así.",
+      "contextGenerate": "Generar con IA",
+      "contextRegenerate": "Volver a generar",
+      "draftError": "No se pudo generar el contexto",
       "contextPlaceholder": "Ej.: Tienda online de ropa de bebé. Los clientes llegan por anuncios de Meta y la venta se cierra con el formulario de compra de WhatsApp.",
       "save": "Guardar contexto",
       "saved": "Calificación con IA actualizada",
@@ -4330,7 +4334,10 @@
       "unlock": "Desbloquear {{name}} para la IA",
       "lockedHint": "Bloqueada: la IA sólo sugiere entrar o salir de esta etapa.",
       "unlockedHint": "La IA puede mover leads a esta etapa y sacarlos.",
-      "hint": "El criterio dice cuándo un lead pertenece a la etapa. Bloqueá las etapas que sólo decide una persona."
+      "hint": "El criterio dice cuándo un lead pertenece a la etapa. Bloqueá las etapas que sólo decide una persona.",
+      "suggestCriteria": "Sugerir criterio para {{name}} con IA",
+      "suggestCriteriaHint": "La IA redacta el criterio mirando el resto del embudo y lo guarda. Reemplaza al que había.",
+      "suggestError": "No se pudo sugerir el criterio"
     }
   }
 }
