@@ -1526,7 +1526,7 @@ class WhatsAppMessageService
         }
 
         $conversation = Conversation::find($message->conversation_id);
-        if (! $conversation || ! $conversation->ai_autoreply_enabled) {
+        if (! $conversation || ! $conversation->aiAutoreplyActive()) {
             return;
         }
 
@@ -1795,6 +1795,7 @@ class WhatsAppMessageService
                 'media_mime_type' => $mediaFields['mime_type'] ?? null,
                 'media_filename' => $extracted['filename'] ?? $mediaFields['filename'] ?? null,
                 'direction' => MessageDirection::OUTBOUND,
+                'sent_from_native_app' => true,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($echo['timestamp'] ?? null),
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->id, $echo['context']['id'] ?? null),
@@ -1945,6 +1946,7 @@ class WhatsAppMessageService
                 'content' => 'Multimedia no disponible',
                 'message_type' => MessageType::Text,
                 'direction' => $isOutbound ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+                'sent_from_native_app' => $isOutbound,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
             ]);
@@ -1964,6 +1966,8 @@ class WhatsAppMessageService
             'message_type' => $extracted['type'],
             'media_filename' => $extracted['filename'],
             'direction' => $isOutbound ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+            // El historial de coexistence es lo que el negocio escribió en la app.
+            'sent_from_native_app' => $isOutbound,
             'external_id' => $externalId,
             'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
             'read_at' => $status === 'READ' ? $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null) : null,

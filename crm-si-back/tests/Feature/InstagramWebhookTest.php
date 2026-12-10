@@ -37,6 +37,11 @@ class InstagramWebhookTest extends TestCase
 
     private const VERIFY_TOKEN = 'test-verify-token';
 
+    /** Par real de prod: la Send API devolvió OLD_MID y el echo llegó con NEW_MID. */
+    private const OLD_MID = 'aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOjE3ODQxNDc4MDkyMDM1NjM5OjM0MDI4MjM2Njg0MTcxMDMwMTI0NDI2MDM4OTAzODYxOTg2ODUzNTozMzEzOTI2OTYwOTM0MDYwNzA2MjQ0MDY2MzU4Mjc2OTE1MgZDZD';
+
+    private const NEW_MID = 'bmV3X2lnX2RtX2l0ZAW06MTpJR01lc3NhZA2VJRDoxNzg0MTQ3ODA5MjAzNTYzOTozNDAyODIzNjY4NDE3MTAzMDEyNDQyNjAzODkwMzg2MTk4Njg1MzU6MzMxMzkyNjk2MDkzNDA2MDcwNjI0NDA2NjM1ODI3NjkxNTIZD';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -95,6 +100,7 @@ class InstagramWebhookTest extends TestCase
         $this->assertSame('hola', $message->content);
         $this->assertSame(MessageDirection::INBOUND, $message->direction);
         $this->assertSame('mid_1', $message->external_id);
+        $this->assertFalse($message->sent_from_native_app);
 
         Event::assertDispatched(MessageSent::class);
         Event::assertDispatched(TenantMessageReceived::class);
@@ -244,6 +250,45 @@ class InstagramWebhookTest extends TestCase
         Queue::assertNotPushed(GenerateAiReplyJob::class);
     }
 
+    /**
+     * Meta devuelve el mid de la Send API con prefijo `ig_dm_item` y el echo
+     * del mismo mensaje llega con `new_ig_dm_item`: no es un humano tipeando,
+     * así que no se duplica ni apaga la IA.
+     */
+    public function test_echo_with_alternate_mid_prefix_is_deduped_and_keeps_autoreply(): void
+    {
+        Event::fake();
+        Queue::fake();
+        Http::fake();
+
+        [$channel, $tenant] = $this->createChannel(aiDefault: true);
+        $this->postWebhook($this->messagingPayload($channel->external_id, 'IGSID_1', 'hola', 'mid_in'))->assertOk();
+        $this->createOutbound($tenant, 'respuesta IA', self::OLD_MID);
+
+        $payload = $this->messagingPayload('IGSID_1', $channel->external_id, 'respuesta IA', self::NEW_MID, isEcho: true);
+        $this->postWebhook($payload)->assertOk();
+
+        $this->assertSame(1, Message::where('direction', MessageDirection::OUTBOUND)->count());
+        $this->assertTrue((bool) Conversation::first()->ai_autoreply_enabled);
+    }
+
+    public function test_inbound_reply_to_alternate_prefix_resolves_quoted_message(): void
+    {
+        Event::fake();
+        Queue::fake();
+        Http::fake();
+
+        [$channel, $tenant] = $this->createChannel();
+        $this->postWebhook($this->messagingPayload($channel->external_id, 'IGSID_1', 'hola', 'mid_in'))->assertOk();
+        $outbound = $this->createOutbound($tenant, 'respuesta IA', self::OLD_MID);
+
+        $payload = $this->messagingPayload($channel->external_id, 'IGSID_1', 'cito', 'mid_quote');
+        $payload['entry'][0]['messaging'][0]['message']['reply_to'] = ['mid' => self::NEW_MID];
+        $this->postWebhook($payload)->assertOk();
+
+        $this->assertSame($outbound->id, Message::where('external_id', 'mid_quote')->value('reply_to_message_id'));
+    }
+
     public function test_inbound_via_changes_format_is_also_parsed(): void
     {
         Event::fake();
@@ -295,6 +340,34 @@ class InstagramWebhookTest extends TestCase
         // El echo lo escribió el negocio: se muestra como mensaje propio.
         $this->assertSame(SenderType::USER, $message->sender_type);
         $this->assertSame($channel->user_id, $message->sender_id);
+        // Pero se escribió en la app de Instagram, no en el CRM.
+        $this->assertTrue($message->sent_from_native_app);
+    }
+
+    public function test_echo_of_a_crm_sent_message_is_not_marked_as_native_app(): void
+    {
+        Event::fake();
+        Http::fake();
+
+        [$channel] = $this->createChannel();
+        $this->postWebhook($this->messagingPayload($channel->external_id, 'IGSID_1', 'hola', 'mid_in'))->assertOk();
+        $conversation = Conversation::first();
+
+        // Lo envió el CRM: el mid ya está guardado cuando Meta devuelve el echo.
+        Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $channel->user_id,
+            'content' => 'desde el CRM',
+            'message_type' => 'text',
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => 'mid_crm',
+        ]);
+        $this->postWebhook($this->messagingPayload('IGSID_1', $channel->external_id, 'desde el CRM', 'mid_crm', isEcho: true))->assertOk();
+
+        $this->assertSame(1, Message::where('external_id', 'mid_crm')->count());
+        $this->assertFalse(Message::where('external_id', 'mid_crm')->first()->sent_from_native_app);
     }
 
     public function test_duplicate_mid_is_deduped(): void
@@ -400,6 +473,20 @@ class InstagramWebhookTest extends TestCase
         ]);
 
         return [$channel, $tenant, $config];
+    }
+
+    private function createOutbound(Tenant $tenant, string $content, string $externalId): Message
+    {
+        return Message::create([
+            'tenant_id' => $tenant->id,
+            'conversation_id' => Conversation::firstOrFail()->id,
+            'sender_type' => SenderType::SYSTEM,
+            'direction' => MessageDirection::OUTBOUND,
+            'content' => $content,
+            'message_type' => 'text',
+            'external_id' => $externalId,
+            'delivered_at' => now(),
+        ]);
     }
 
     private function postWebhook(array $payload, ?string $signature = null)

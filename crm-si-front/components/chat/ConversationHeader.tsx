@@ -24,6 +24,7 @@ import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useBlockContact } from "@/components/contacts/BlockContactDialog"
+import { useToast } from "@/components/Toast"
 
 interface ConversationHeaderProps {
   conversation: Conversation
@@ -34,6 +35,11 @@ interface ConversationHeaderProps {
   onRenameContact?: (name: string) => Promise<void> | void
   onRenameGroup?: (subject: string) => Promise<void> | void
   onToggleAiAutoreply?: (enabled: boolean) => Promise<void> | void
+  /**
+   * Por qué el bot no contesta acá aunque el chat lo tenga prendido: IA pausada
+   * en Configuración (`tenant`) o apagada en el canal (`channel`).
+   */
+  aiBlockedBy?: "tenant" | "channel" | null
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
@@ -49,6 +55,7 @@ export function ConversationHeader({
   onRenameContact,
   onRenameGroup,
   onToggleAiAutoreply,
+  aiBlockedBy = null,
   onSearchMessages,
   adReferral,
   onContactBlockedChange,
@@ -75,6 +82,16 @@ export function ConversationHeader({
   const role = useAuthStore((state) => state.role)
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
   const { t } = useTranslation()
+  const { addToast } = useToast()
+  // Lo que ve el operador es si el bot contesta de verdad: el flag del chat
+  // queda guardado y vuelve a valer cuando se prende la IA del canal o del tenant.
+  const aiBlocked = aiBlockedBy !== null
+  const aiOn = !aiBlocked && Boolean(conversation.aiAutoreplyEnabled)
+  const aiHint = t(
+    aiBlockedBy === "tenant" ? "chats.channelAi.tenantPaused"
+      : aiBlockedBy === "channel" ? "chats.channelAi.conversationBlocked"
+        : "chats.aiAutoreplyHint",
+  )
   const leadScore = conversation.leadScore ?? 0
   const platformLink = platformChatLink(conversation)
   const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
@@ -266,15 +283,24 @@ export function ConversationHeader({
             <Search className="h-[18px] w-[18px]" aria-hidden="true" />
           </Button>
           {onToggleAiAutoreply && (
+            // aria-disabled y no disabled: un botón deshabilitado no recibe toques ni foco, y en
+            // táctil el title no se ve; así el toque explica por qué el bot no contesta.
             <Button
               variant="ghost"
               size="sm"
               className={`h-10 w-10 shrink-0 rounded-full p-0 ${
-                conversation.aiAutoreplyEnabled ? "bg-ai/10 text-ai" : "text-muted-foreground"
-              }`}
-              onClick={() => void onToggleAiAutoreply(!conversation.aiAutoreplyEnabled)}
-              aria-pressed={Boolean(conversation.aiAutoreplyEnabled)}
-              title={t("chats.aiAutoreplyHint")}
+                aiOn ? "bg-ai/10 text-ai" : "text-muted-foreground"
+              } ${aiBlocked ? "opacity-50" : ""}`}
+              onClick={() => {
+                if (aiBlocked) {
+                  addToast({ type: "info", title: aiHint })
+                  return
+                }
+                void onToggleAiAutoreply(!conversation.aiAutoreplyEnabled)
+              }}
+              aria-disabled={aiBlocked}
+              aria-pressed={aiOn}
+              title={aiHint}
               aria-label={t("chats.aiAutoreply")}
             >
               <Bot className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -342,13 +368,14 @@ export function ConversationHeader({
         <div className="hidden items-center gap-1 @2xl:flex @3xl:gap-2">
           {onToggleAiAutoreply && (
             <label
-              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60"
-              title={t("chats.aiAutoreplyHint")}
+              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent"
+              title={aiHint}
             >
-              <Bot className={`h-4 w-4 ${conversation.aiAutoreplyEnabled ? "text-ai" : ""}`} />
-              <span className={`hidden @4xl:inline ${conversation.aiAutoreplyEnabled ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
+              <Bot className={`h-4 w-4 ${aiOn ? "text-ai" : ""}`} />
+              <span className={`hidden @4xl:inline ${aiOn ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
               <Switch
-                checked={Boolean(conversation.aiAutoreplyEnabled)}
+                checked={aiOn}
+                disabled={aiBlocked}
                 onCheckedChange={(checked) => void onToggleAiAutoreply(checked)}
                 aria-label={t("chats.aiAutoreply")}
                 className="data-[state=checked]:bg-ai"

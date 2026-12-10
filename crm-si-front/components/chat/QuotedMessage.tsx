@@ -1,6 +1,8 @@
 "use client"
 
 import type { Message, MessageReplyPreview } from "@/data/types"
+import type { ChannelType } from "@/data/enums"
+import { nativeAppStyle } from "@/lib/utils/channelHelpers"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useAuthStore } from "@/store/useAuthStore"
 import { senderEdge, senderEdgeOnAccent, senderHueStyle, senderInk } from "@/lib/senderColor"
@@ -19,6 +21,7 @@ export function toReplyPreview(message: Message): MessageReplyPreview {
     sender_id: message.sender_id,
     sender: message.sender,
     direction: message.direction,
+    sent_from_native_app: message.sent_from_native_app,
     media_url: message.media_url,
     media_full_url: message.media_full_url,
     media_mime_type: message.media_mime_type,
@@ -80,33 +83,40 @@ function quoteSnippet(quoted: MessageReplyPreview, t: TFunction): string {
 interface QuotedMessageProps {
   quoted: MessageReplyPreview
   contactName?: string | null
+  /** Canal del chat: autor y color de una cita escrita en su app nativa. */
+  channelType?: ChannelType
   onAccent?: boolean
   onClick?: () => void
   className?: string
 }
 
 /** Cita estilo WhatsApp: autor + extracto, con miniatura si es imagen/sticker. */
-export function QuotedMessage({ quoted, contactName, onAccent = false, onClick, className }: QuotedMessageProps) {
+export function QuotedMessage({ quoted, contactName, channelType, onAccent = false, onClick, className }: QuotedMessageProps) {
   const { t } = useTranslation()
   const currentUserId = useAuthStore((state) => state.user?.id)
   const thumbnail =
     (quoted.message_type === "image" || quoted.message_type === "sticker") && !quoted.deleted_at
       ? quoted.media_full_url || quoted.media_url
       : null
-  const hueId = quoteHueId(quoted, currentUserId)
-  const edge = hueId == null
-    ? onAccent ? "border-primary-foreground/60" : "border-primary"
-    : onAccent ? senderEdgeOnAccent : senderEdge
+  // Escrita en la app nativa del canal: se cita con la app y su color, no con el dueño del canal.
+  const nativeApp = quoted.direction === "outbound" && quoted.sent_from_native_app ? nativeAppStyle(channelType) : null
+  const hueId = nativeApp ? null : quoteHueId(quoted, currentUserId)
+  const edge = nativeApp
+    ? nativeApp.outline
+    : hueId == null
+      ? onAccent ? "border-primary-foreground/60" : "border-primary"
+      : onAccent ? senderEdgeOnAccent : senderEdge
   const surface = onAccent ? "bg-primary-foreground/15" : "bg-background/60"
   // Sobre la burbuja propia el nombre queda en el texto del acento: el tono del autor no contrasta ahí.
-  const authorColor = hueId != null && !onAccent ? senderInk : ""
+  const authorColor = onAccent ? "" : nativeApp ? nativeApp.text : hueId != null ? senderInk : ""
+  const author = nativeApp ? t(nativeApp.labelKey) : quoteAuthor(quoted, contactName, currentUserId, t)
   const style = hueId == null ? undefined : senderHueStyle(hueId)
   const classes = `flex w-full min-w-[8rem] items-stretch gap-2 rounded-md border-l-4 px-2 py-1 text-left ${edge} ${surface} ${className ?? ""}`
 
   const inner = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={`text-[11px] font-semibold ${authorColor}`}>{quoteAuthor(quoted, contactName, currentUserId, t)}</span>
+        <span className={`text-[11px] font-semibold ${authorColor}`}>{author}</span>
         <span className="text-xs opacity-80 line-clamp-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
           {quoteSnippet(quoted, t)}
         </span>

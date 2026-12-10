@@ -7,8 +7,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { useToast } from "@/components/Toast"
 import { usePermission } from "@/hooks/usePermission"
+import { useTranslation } from "@/hooks/useTranslation"
 import { createPipeline, deletePipeline, getPipelines, updatePipeline, type Pipeline } from "@/lib/api/pipeline"
 import { PipelineStagesManager } from "@/components/pipeline-stages-manager"
+import { PipelineQualifierSettings } from "@/components/lead-qualifier/PipelineQualifierSettings"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -102,7 +104,17 @@ export function PipelineManager() {
           {canManage && selected && <Button variant="outline" disabled={saving || selected.is_default} onClick={() => void mutate(() => updatePipeline(selected.id, { is_default: true }))}><Star className="mr-2 size-4" aria-hidden="true" />Predeterminar</Button>}
         </div>
         {canManage && selected && <div className="flex gap-2"><Input value={rename} onChange={(e) => setRename(e.target.value)} aria-label="Nombre del embudo" /><Button variant="outline" disabled={saving || !rename.trim() || rename.trim() === selected.name} onClick={() => void mutate(() => updatePipeline(selected.id, { name: rename.trim() }))}>Renombrar</Button><Button variant="outline" size="icon" className="text-muted-foreground hover:text-destructive" disabled={saving || selected.is_default || (selected.opportunities_count ?? 0) > 0} title={selected.is_default ? "Elegí otro predeterminado antes de eliminarlo" : (selected.opportunities_count ?? 0) > 0 ? "Mové las oportunidades primero" : "Eliminar embudo"} aria-label={`Eliminar embudo ${selected.name}`} onClick={() => { setPipelineToDelete(selected); setDeleteOpen(true) }}><Trash2 className="size-4" aria-hidden="true" /></Button></div>}
-        {selected && <PipelineStagesManager pipelineId={selected.id} onStagesChanged={() => void refresh()} />}
+        {/* Las oportunidades automáticas de los chats nacen en el embudo predeterminado: el plazo sólo aplica ahí. */}
+        {canManage && selected?.is_default && (
+          <PostSaleWindow
+            key={`${selected.id}-${selected.post_sale_days}`}
+            pipeline={selected}
+            disabled={saving}
+            onSave={(days) => void mutate(() => updatePipeline(selected.id, { post_sale_days: days }))}
+          />
+        )}
+        {selected && <PipelineQualifierSettings key={selected.id} pipeline={selected} canManage={canManage} onPipelineSaved={() => void refresh()} />}
+        {selected && <PipelineStagesManager pipelineId={selected.id} qualifierEnabled={Boolean(selected.ai_qualifier_mode)} onStagesChanged={() => void refresh()} />}
       </div>
       )}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!saving) setDeleteOpen(open) }}>
@@ -129,5 +141,44 @@ export function PipelineManager() {
         </AlertDialogContent>
       </AlertDialog>
     </SettingsBlock>
+  )
+}
+
+const MAX_POST_SALE_DAYS = 365
+
+/** Plazo de postventa: mientras dure, un cliente que ya compró no abre una oportunidad nueva al escribir. */
+function PostSaleWindow({ pipeline, disabled, onSave }: { pipeline: Pipeline; disabled: boolean; onSave: (days: number) => void }) {
+  const { t } = useTranslation()
+  const [days, setDays] = useState(String(pipeline.post_sale_days))
+  // Un entero de 0 a 365; cualquier otra cosa se marca y no se guarda (antes se recortaba sin avisar).
+  const value = /^\d+$/.test(days.trim()) ? Number(days.trim()) : null
+  const invalid = value === null || value > MAX_POST_SALE_DAYS
+
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="post-sale-days" className="text-sm font-medium text-foreground">{t("pipeline.postSale.title")}</label>
+      <p className="text-pretty text-xs text-muted-foreground">{t("pipeline.postSale.hint")}</p>
+      <div className="flex items-center gap-2">
+        <Input
+          id="post-sale-days"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={MAX_POST_SALE_DAYS}
+          value={days}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? "post-sale-days-error" : undefined}
+          onChange={(event) => setDays(event.target.value)}
+          className="w-24 tabular-nums"
+        />
+        <span className="text-sm text-muted-foreground">{t("pipeline.postSale.days")}</span>
+        <Button variant="outline" disabled={disabled || invalid || value === pipeline.post_sale_days} onClick={() => value !== null && onSave(value)}>
+          {t("common.save")}
+        </Button>
+      </div>
+      {invalid && (
+        <p id="post-sale-days-error" className="text-xs text-destructive">{t("pipeline.postSale.invalid", { max: MAX_POST_SALE_DAYS })}</p>
+      )}
+    </div>
   )
 }

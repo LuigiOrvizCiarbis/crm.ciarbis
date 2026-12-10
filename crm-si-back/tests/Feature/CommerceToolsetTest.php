@@ -42,32 +42,48 @@ class CommerceToolsetTest extends TestCase
         return $this->sentTo('POST', '#graph\.facebook\.com/.+/messages$#')->all();
     }
 
-    public function test_show_products_sends_in_stock_variants_as_product_list(): void
+    public function test_show_products_sends_one_card_per_product_when_no_size_was_chosen(): void
     {
-        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $this->product->id, 'external_id' => '3984', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'onbackorder']);
-        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $this->product->id, 'external_id' => '3985', 'attribute_values' => ['Talle' => '6'], 'stock_status' => 'outofstock']);
+        $other = Product::create(['tenant_id' => $this->tenant->id, 'name' => 'Buzo River', 'price' => 30000, 'is_active' => true, 'source' => 'woocommerce', 'external_id' => '5000', 'external_type' => 'variable']);
+        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $other->id, 'external_id' => '5001', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'outofstock']);
+        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $other->id, 'external_id' => '5002', 'attribute_values' => ['Talle' => '6'], 'stock_status' => 'onbackorder']);
+        ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $this->product->id, 'external_id' => '3984', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'instock']);
         $toolset = $this->toolset();
 
-        $result = $toolset->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]);
+        $result = $toolset->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id, $other->id]]);
 
-        $this->assertSame('Productos enviados: Conjunto bebé futbol boca.', $result);
+        $this->assertSame('Productos enviados: Conjunto bebé futbol boca, Buzo River.', $result);
         $sent = $this->graphMessages();
         $this->assertCount(1, $sent);
         $this->assertSame('product_list', $sent[0]['interactive']['type']);
         $this->assertSame('catalog-1', $sent[0]['interactive']['action']['catalog_id']);
+        // Un talle con stock por producto, no una ficha por talle.
         $this->assertSame(
-            [['product_retailer_id' => '3983'], ['product_retailer_id' => '3984']],
+            [['product_retailer_id' => '3983'], ['product_retailer_id' => '5002']],
             $sent[0]['interactive']['action']['sections'][0]['product_items'],
         );
         // El chat del CRM muestra lo que llegó: la variante sin precio propio toma el del producto.
         $this->assertSame([
             ['retailer_id' => '3983', 'name' => 'Conjunto bebé futbol boca', 'variant' => 'Talle: 2', 'price' => '24300.00', 'image_url' => null],
-            ['retailer_id' => '3984', 'name' => 'Conjunto bebé futbol boca', 'variant' => 'Talle: 4', 'price' => '24300.00', 'image_url' => null],
+            ['retailer_id' => '5002', 'name' => 'Buzo River', 'variant' => 'Talle: 6', 'price' => '30000.00', 'image_url' => null],
         ], Message::latest('id')->first()->interactive['items']);
         // El texto fijo acompaña las fichas: no sale otro mensaje después.
         $this->assertSame('Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.', $sent[0]['interactive']['body']['text']);
         $this->assertSame('Te comparto las opciones. Tocá un producto para ver fotos y agregarlo al carrito.', $toolset->deliveredReply());
         $this->assertNull($toolset->fallbackMessage());
+    }
+
+    public function test_show_products_sends_a_card_per_chosen_size(): void
+    {
+        $four = ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $this->product->id, 'external_id' => '3984', 'attribute_values' => ['Talle' => '4'], 'stock_status' => 'instock']);
+        $six = ProductVariant::create(['tenant_id' => $this->tenant->id, 'product_id' => $this->product->id, 'external_id' => '3985', 'attribute_values' => ['Talle' => '6'], 'stock_status' => 'instock']);
+
+        $this->toolset()->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id], 'variant_ids' => [$four->id, $six->id]]);
+
+        $this->assertSame(
+            [['product_retailer_id' => '3984'], ['product_retailer_id' => '3985']],
+            $this->graphMessages()[0]['interactive']['action']['sections'][0]['product_items'],
+        );
     }
 
     public function test_show_products_tells_the_model_which_products_were_left_out(): void

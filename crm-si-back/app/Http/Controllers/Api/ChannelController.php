@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiConfig;
 use App\Models\Channel;
 use App\Services\Channels\ChannelDisconnector;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,7 +25,23 @@ class ChannelController extends Controller
             ->orderBy('name')
             ->get();
 
-        return response()->json(['data' => $channels]);
+        return response()->json(['data' => $channels, 'meta' => ['ai_status' => $this->aiStatus($user->tenant_id)]]);
+    }
+
+    /**
+     * Estado de la IA del tenant para los switches de IA de los canales:
+     * `unconfigured` (sin config o sin API key propia, se ocultan), `paused`
+     * (apagada en Configuración, se deshabilitan) o `active`. Viaja con los
+     * canales porque /api/ai-config exige permisos de IA que un empleado no tiene.
+     */
+    private function aiStatus(int $tenantId): string
+    {
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $tenantId)->first();
+        if (! $config?->getDecryptedApiKey()) {
+            return 'unconfigured';
+        }
+
+        return $config->enabled ? 'active' : 'paused';
     }
 
     public function users(Request $request, $id)
@@ -85,6 +102,7 @@ class ChannelController extends Controller
             'name' => 'sometimes|required|string|max:255',
             'handoff_responsible_user_id' => ['sometimes', 'nullable', 'integer'],
             'handoff_whatsapp_alert_enabled' => ['sometimes', 'boolean'],
+            'ai_enabled' => ['sometimes', 'boolean'],
         ]);
 
         // El responsable de derivaciones tiene que poder atender el canal: su

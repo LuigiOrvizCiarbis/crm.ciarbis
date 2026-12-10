@@ -258,6 +258,20 @@ class AiAutoreplyTest extends TestCase
         Queue::assertNotPushed(GenerateAiReplyJob::class);
     }
 
+    public function test_inbound_text_does_not_dispatch_when_channel_ai_is_off(): void
+    {
+        Queue::fake();
+
+        [, $channel] = $this->createChannelSetup(aiDefault: true);
+        $channel->update(['ai_enabled' => false]);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundTextPayload('Hola'));
+
+        // El flag de la conversación queda intacto: el corte es del canal.
+        $this->assertTrue(Conversation::withoutGlobalScopes()->firstOrFail()->ai_autoreply_enabled);
+        Queue::assertNotPushed(GenerateAiReplyJob::class);
+    }
+
     public function test_human_reply_disables_autoreply_handoff(): void
     {
         Http::fake([
@@ -341,6 +355,7 @@ class AiAutoreplyTest extends TestCase
         ]);
 
         $this->assertFalse($conversation->fresh()->ai_autoreply_enabled);
+        $this->assertTrue(Message::where('content', 'Respuesta desde la app')->firstOrFail()->sent_from_native_app);
     }
 
     public function test_job_sends_system_message_with_ai_reply(): void
@@ -585,6 +600,57 @@ class AiAutoreplyTest extends TestCase
             app(AiTypingIndicatorService::class),
             app(MessagingWindowService::class),
         );
+    }
+
+    public function test_job_skips_when_channel_ai_was_turned_off(): void
+    {
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $conversation->channel()->update(['ai_enabled' => false]);
+
+        $this->mock(AiReplyService::class, function ($mock) {
+            $mock->shouldNotReceive('decide');
+        });
+
+        $this->mock(WhatsAppMessageService::class, function ($mock) {
+            $mock->shouldNotReceive('sendSystemTextMessageFromCRM');
+        });
+
+        $this->runJob($conversation);
+
+        $this->assertTrue($conversation->fresh()->ai_autoreply_enabled);
+    }
+
+    public function test_channel_ai_switch_is_saved_and_listed(): void
+    {
+        [$user, $channel] = $this->createChannelSetup(aiDefault: true);
+
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/channels')
+            ->assertOk()
+            ->assertJsonPath('data.0.ai_enabled', true)
+            ->assertJsonPath('meta.ai_status', 'active');
+
+        $this->patchJson("/api/channels/{$channel->id}", ['ai_enabled' => false])
+            ->assertOk()
+            ->assertJsonPath('data.ai_enabled', false);
+
+        $this->assertFalse($channel->fresh()->ai_enabled);
+    }
+
+    public function test_channel_list_reports_paused_and_unconfigured_ai(): void
+    {
+        [$user] = $this->createChannelSetup(aiDefault: true);
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $user->tenant_id)->firstOrFail();
+
+        Sanctum::actingAs($user);
+
+        $config->update(['enabled' => false]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'paused');
+
+        // Prendida pero sin API key propia (BYOK): no hay IA que mostrar.
+        $config->update(['enabled' => true, 'api_key' => null]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'unconfigured');
     }
 
     public function test_job_hands_off_to_a_human_when_the_messaging_window_is_closed(): void

@@ -18,6 +18,7 @@ use App\Models\InstagramConfig;
 use App\Models\Message;
 use App\Models\User;
 use App\Services\Observability\Langfuse\TraceReference;
+use App\Support\InstagramMessageId;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -116,9 +117,14 @@ class InstagramMessageService
                 'media_mime_type' => $extracted['media_mime_type'],
                 'media_filename' => $extracted['media_filename'],
                 'direction' => $isEcho ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+                // Los echoes de lo enviado por API ya existen por mid: el que llega acá se escribió en la app.
+                'sent_from_native_app' => $isEcho,
                 'external_id' => $mid,
                 'delivered_at' => now(),
-                'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->getKey(), $message['reply_to']['mid'] ?? null),
+                'reply_to_message_id' => Message::replyTargetIdByExternalId(
+                    $conversation->getKey(),
+                    isset($message['reply_to']['mid']) ? InstagramMessageId::aliases((string) $message['reply_to']['mid']) : null,
+                ),
             ], $isEcho);
 
             if ($created && ! $isEcho) {
@@ -397,8 +403,8 @@ class InstagramMessageService
     {
         $externalId = $messageData['external_id'] ?? null;
 
-        // Dedupe optimista: si ya existe ese mid, no reprocesamos.
-        if ($externalId && Message::where('external_id', $externalId)->exists()) {
+        // Dedupe optimista: si ya existe ese mid (o su alias de prefijo), no reprocesamos.
+        if ($externalId && Message::whereIn('external_id', InstagramMessageId::aliases($externalId))->exists()) {
             return null;
         }
 
@@ -430,8 +436,9 @@ class InstagramMessageService
 
         // Handoff: un echo que llegó hasta acá fue tipeado por un humano en la
         // app de Instagram (los echoes de mensajes enviados por la API — CRM o
-        // IA — se dedupean antes por external_id). Si intervino una persona,
-        // el bot se apaga en esta conversación.
+        // IA — se dedupean antes por external_id, incluido su alias de prefijo
+        // vía InstagramMessageId::aliases). Si intervino una persona, el bot se
+        // apaga en esta conversación.
         if ($isEcho) {
             $conversationUpdates['ai_autoreply_enabled'] = false;
         }
@@ -469,7 +476,7 @@ class InstagramMessageService
         }
 
         $conversation = Conversation::find($message->conversation_id);
-        if (! $conversation || ! $conversation->ai_autoreply_enabled) {
+        if (! $conversation || ! $conversation->aiAutoreplyActive()) {
             return;
         }
 

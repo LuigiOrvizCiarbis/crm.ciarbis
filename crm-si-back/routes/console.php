@@ -77,6 +77,10 @@ Schedule::command('extractions:reclaim')->everyFiveMinutes()->withoutOverlapping
 // diálogo entre medio, el archivo queda en disco sin que nada lo referencie.
 Schedule::command('extractions:purge-orphans')->dailyAt('03:30')->withoutOverlapping();
 
+// Una sugerencia de etapa de la IA que nadie miró en una semana ya no refleja
+// la charla: se vence para que no la acepten tarde.
+Schedule::command('lead-qualifier:expire-suggestions')->dailyAt('03:45')->withoutOverlapping();
+
 // Avanza el ciclo de cobranza de los contactos vencidos. El scheduler corre
 // en UTC; el command evalúa internamente si para cada tenant ya corresponde
 // (BillingConfig.timezone + last_rolled_at), así que hourly es solo el

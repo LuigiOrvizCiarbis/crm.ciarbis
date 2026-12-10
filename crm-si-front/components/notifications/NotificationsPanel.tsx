@@ -11,10 +11,12 @@ import {
   CheckCheck,
   ClipboardCheck,
   Clock,
+  GitBranch,
   Hand,
   Loader2,
   MessageSquare,
   PlugZap,
+  Sparkles,
   Upload,
   UserMinus,
   UserPlus,
@@ -38,6 +40,8 @@ const TYPE_ICONS: Record<NotificationType, LucideIcon> = {
   "channel.token_invalid": PlugZap,
   "trial.expiring": Clock,
   "scheduled_message.failed": CalendarX,
+  "lead.stage_suggested": Sparkles,
+  "lead.stage_changed": GitBranch,
 }
 
 const ATTENTION_TYPES = new Set<NotificationType>(["handoff.requested", "import.failed", "channel.token_invalid", "trial.expiring", "scheduled_message.failed"])

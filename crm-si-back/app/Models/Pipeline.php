@@ -10,11 +10,37 @@ class Pipeline extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['tenant_id', 'name', 'is_default'];
+    /** Calificador de IA: propone movimientos que una persona acepta o rechaza. */
+    public const QUALIFIER_SUGGEST = 'suggest';
+
+    /** Calificador de IA: mueve solo cuando la evidencia alcanza; si no, sugiere. */
+    public const QUALIFIER_AUTO = 'auto';
+
+    protected $fillable = [
+        'tenant_id',
+        'name',
+        'is_default',
+        'post_sale_days',
+        'ai_qualifier_mode',
+        'ai_qualifier_context',
+        'ai_qualifier_auto_enabled_by',
+        'ai_qualifier_auto_enabled_at',
+        'ai_qualifier_auto_validated',
+    ];
 
     protected function casts(): array
     {
-        return ['is_default' => 'boolean'];
+        return [
+            'is_default' => 'boolean',
+            'post_sale_days' => 'integer',
+            'ai_qualifier_auto_enabled_at' => 'datetime',
+            'ai_qualifier_auto_validated' => 'boolean',
+        ];
+    }
+
+    public function qualifierEnabled(): bool
+    {
+        return $this->ai_qualifier_mode !== null;
     }
 
     /**
@@ -50,5 +76,10 @@ class Pipeline extends Model
     public function opportunities(): HasMany
     {
         return $this->hasMany(Opportunity::class);
+    }
+
+    public function leadQualifications(): HasMany
+    {
+        return $this->hasMany(LeadQualification::class);
     }
 }

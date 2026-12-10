@@ -9,6 +9,7 @@ use App\Jobs\FetchLinkPreviewJob;
 use App\Jobs\NotifyInboundMessageJob;
 use App\Models\ManualAiDraft;
 use App\Models\Message;
+use App\Services\Ai\LeadQualification\LeadQualifierTrigger;
 use App\Services\ConversationOpportunityService;
 use App\Services\HumanHandoffService;
 use App\Services\LinkPreviewService;
@@ -46,6 +47,8 @@ class MessageObserver
             app(AiQualitySignals::class)->operatorIntervened($message);
             app(HumanHandoffService::class)->resolveForHumanMessage($message->conversation, $message->created_at);
         }
+
+        app(LeadQualifierTrigger::class)->messageCreated($message);
     }
 
     public function updated(Message $message): void

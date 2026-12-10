@@ -2,6 +2,9 @@
 
 import { Briefcase, ChevronLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react"
 import type { PipelineStage } from "@/lib/api/pipeline"
+import type { AiSuggestion } from "@/lib/api/lead-qualifier"
+import { AiSuggestionChip } from "@/components/lead-qualifier/AiSuggestionChip"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
 import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 
@@ -15,6 +18,7 @@ export type ChatOpportunity = {
   updated_at?: string | null
   status?: "open" | "won" | "lost" | "archived"
   pipeline?: { id: number; name: string; is_default?: boolean } | null
+  pending_ai_suggestion?: AiSuggestion | null
 }
 
 const formatOpportunityValue = (value: ChatOpportunity["value"]) => {
@@ -47,6 +51,8 @@ interface ChatOpportunityRailProps {
   onNew: () => void
   /** Ausente sin permiso para borrar. */
   onDelete?: (opportunity: ChatOpportunity) => void
+  /** Ausente donde las sugerencias de la IA no se muestran (p. ej. el perfil del contacto). */
+  onSuggestionSettled?: (opportunity: ChatOpportunity, result: SettledReview) => void
   /** El perfil del contacto apila las fichas en vez de desplazarlas en horizontal. */
   className?: string
 }
@@ -64,6 +70,7 @@ export function ChatOpportunityRail({
   onMove,
   onNew,
   onDelete,
+  onSuggestionSettled,
   className,
 }: ChatOpportunityRailProps) {
   const { t } = useTranslation()
@@ -89,6 +96,7 @@ export function ChatOpportunityRail({
           showSince={pipelineCounts[opportunity.pipeline_id] > 1}
           onMove={(stageId) => onMove(opportunity, stageId)}
           onDelete={onDelete ? () => onDelete(opportunity) : undefined}
+          onSuggestionSettled={onSuggestionSettled ? (result) => onSuggestionSettled(opportunity, result) : undefined}
         />
       ))}
       {/* Sólo ícono: el riel ya dice que son oportunidades. */}
@@ -113,6 +121,7 @@ function OpportunityTicket({
   showSince,
   onMove,
   onDelete,
+  onSuggestionSettled,
 }: {
   opportunity: ChatOpportunity
   stages: PipelineStage[]
@@ -121,6 +130,7 @@ function OpportunityTicket({
   showSince: boolean
   onMove: (stageId: number) => void
   onDelete?: () => void
+  onSuggestionSettled?: (result: SettledReview) => void
 }) {
   const { t, language } = useTranslation()
   const currentIndex = stages.findIndex((stage) => stage.id === opportunity.pipeline_stage_id)
@@ -135,6 +145,7 @@ function OpportunityTicket({
     ? t("chats.opportunitySince", { date: new Date(opportunity.created_at).toLocaleDateString(language, { day: "numeric", month: "short" }) })
     : null
   const details = [title, value].filter(Boolean).join(" · ") || since
+  const suggestion = onSuggestionSettled ? opportunity.pending_ai_suggestion : null
 
   return (
     <div
@@ -166,6 +177,7 @@ function OpportunityTicket({
           {stages.map((stage, index) => {
             const reached = currentIndex >= 0 && index <= currentIndex
             const isCurrent = index === currentIndex
+            const isSuggested = suggestion?.to_stage_id === stage.id
             return (
               <button
                 key={stage.id}
@@ -182,6 +194,8 @@ function OpportunityTicket({
                     "block h-1.5 w-3 rounded-full transition-[background-color,transform] duration-300 group-hover/seg:scale-y-150 group-disabled/seg:scale-y-100",
                     !reached && "bg-border group-hover/seg:bg-muted-foreground/50",
                     isCurrent && "w-5",
+                    // La etapa que propone la IA se marca sin pintarla: todavía no se alcanzó.
+                    isSuggested && "ring-1 ring-ai ring-offset-1 ring-offset-background",
                   )}
                   style={reached ? { backgroundColor: stage.color ?? FALLBACK_STAGE_COLOR } : undefined}
                 />
@@ -196,6 +210,15 @@ function OpportunityTicket({
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full transition-colors duration-300" style={{ backgroundColor: accent }} />
           )}
           <span className="truncate text-foreground/90">{current?.name ?? t("chats.select")}</span>
+          {suggestion && onSuggestionSettled && (
+            <AiSuggestionChip
+              suggestion={suggestion}
+              currentStageName={current?.name}
+              opportunity={{ contactName: contactName ?? pipelineName, value: opportunity.value }}
+              onSettled={onSuggestionSettled}
+              className="max-w-[8rem] shrink-0"
+            />
+          )}
         </span>
       </div>
 

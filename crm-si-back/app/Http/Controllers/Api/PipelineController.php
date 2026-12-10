@@ -6,6 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
+use App\Models\User;
+use App\Services\Ai\LeadQualification\LeadQualificationReview;
+use App\Services\Ai\LeadQualification\LeadQualifierEligibility;
+use App\Services\Ai\LeadQualification\LeadQualifierStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -67,7 +71,8 @@ class PipelineController extends Controller
             return $pipeline;
         });
 
-        return response()->json($pipeline->loadCount(['opportunities', 'stages']), 201);
+        // fresh(): create() no trae los defaults de la base (post_sale_days, modo de IA) y el front tipa la respuesta con ellos.
+        return response()->json($pipeline->fresh()->loadCount(['opportunities', 'stages']), 201);
     }
 
     public function update(Request $request, string $id): JsonResponse
@@ -77,6 +82,10 @@ class PipelineController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('pipelines')->where('tenant_id', $request->user()->tenant_id)->ignore($pipeline->id)],
             'is_default' => ['sometimes', 'boolean'],
+            'post_sale_days' => ['sometimes', 'integer', 'min:0', 'max:365'],
+            'ai_qualifier_mode' => ['sometimes', 'nullable', Rule::in([Pipeline::QUALIFIER_SUGGEST, Pipeline::QUALIFIER_AUTO])],
+            'ai_qualifier_context' => ['sometimes', 'nullable', 'string', 'max:4000'],
+            'acknowledge_unvalidated' => ['sometimes', 'boolean'],
         ], [
             'name.unique' => 'Ya existe un pipeline con ese nombre.',
         ]);
@@ -95,17 +104,67 @@ class PipelineController extends Controller
             return $blocked;
         }
 
-        DB::transaction(function () use ($pipeline, $validated): void {
+        $qualifier = $this->qualifierChanges($pipeline, $validated, $request->user());
+        if ($qualifier instanceof JsonResponse) {
+            return $qualifier;
+        }
+        unset($validated['acknowledge_unvalidated']);
+
+        DB::transaction(function () use ($pipeline, $validated, $qualifier): void {
             if (($validated['is_default'] ?? false) === true) {
                 Pipeline::query()->whereKeyNot($pipeline->id)->update(['is_default' => false]);
                 if (! $pipeline->is_default) {
                     $this->reconcileChatStages($pipeline);
                 }
             }
-            $pipeline->update($validated);
+            $pipeline->update([...$validated, ...$qualifier]);
+
+            // Apagar la IA deja sin efecto lo que había sugerido.
+            if ($pipeline->wasChanged('ai_qualifier_mode') && $pipeline->ai_qualifier_mode === null) {
+                app(LeadQualificationReview::class)->expireForPipeline($pipeline->id);
+            }
         });
 
         return response()->json($pipeline->fresh()->loadCount('opportunities'));
+    }
+
+    /**
+     * Activar el calificador exige que esté disponible para el tenant. Pasar a
+     * automático sin haber cumplido la meta de acierto exige que el admin lo
+     * confirme explícitamente; quién lo activó y si estaba validado queda
+     * registrado.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>|JsonResponse Columnas extra a guardar.
+     */
+    private function qualifierChanges(Pipeline $pipeline, array $validated, User $user): array|JsonResponse
+    {
+        $mode = $validated['ai_qualifier_mode'] ?? null;
+        if (! array_key_exists('ai_qualifier_mode', $validated) || $mode === null || $mode === $pipeline->ai_qualifier_mode) {
+            return [];
+        }
+
+        if (! app(LeadQualifierEligibility::class)->available((int) $pipeline->tenant_id)) {
+            return response()->json(['code' => 'qualifier_unavailable', 'message' => 'La calificación con IA todavía no está disponible para este espacio.'], 422);
+        }
+
+        if ($mode !== Pipeline::QUALIFIER_AUTO) {
+            return [];
+        }
+
+        $validatedByStats = app(LeadQualifierStats::class)->forPipeline($pipeline->id)['ready_for_auto'];
+        if (! $validatedByStats && ! ($validated['acknowledge_unvalidated'] ?? false)) {
+            return response()->json([
+                'code' => 'qualifier_not_validated',
+                'message' => 'La IA todavía no fue validada en este embudo: va a mover leads sin revisión. Confirmá para activarlo igual.',
+            ], 422);
+        }
+
+        return [
+            'ai_qualifier_auto_enabled_by' => $user->id,
+            'ai_qualifier_auto_enabled_at' => now(),
+            'ai_qualifier_auto_validated' => $validatedByStats,
+        ];
     }
 
     public function destroy(string $id): JsonResponse

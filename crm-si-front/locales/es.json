@@ -646,6 +646,12 @@
     }
   },
   "pipeline": {
+    "postSale": {
+      "title": "Plazo de postventa",
+      "hint": "Durante estos días después de una venta, si el cliente vuelve a escribir (envío, cambio, gracias) no se abre una oportunidad nueva. Si vuelve a comprar, creala a mano con el + del chat. 0 = siempre abre una nueva.",
+      "days": "días",
+      "invalid": "Ingresá un número entero de días, entre 0 y {{max}}."
+    },
     "create": {
       "title": "Nuevo embudo",
       "description": "Un proceso comercial con sus propias etapas.",
@@ -1143,6 +1149,10 @@
     "replyAuthorAgent": "Agente",
     "senderMe": "Yo",
     "replyAuthorContact": "Contacto",
+    "nativeAppWhatsapp": "WhatsApp Business",
+    "nativeAppInstagram": "Instagram",
+    "nativeAppMessenger": "Messenger",
+    "nativeAppOther": "App del canal",
     "goToQuotedMessage": "Ir al mensaje citado",
     "quotedMessageNotFound": "No se encontró el mensaje citado",
     "quotedImage": "Foto",
@@ -1452,6 +1462,16 @@
       "whatsappAlertUnavailable": "Disponible sólo si el número usa la app WhatsApp Business. Igual vas a recibir el aviso en el CRM.",
       "saved": "Configuración de derivaciones guardada",
       "error": "No se pudo guardar la configuración de derivaciones"
+    },
+    "channelAi": {
+      "toggle": "IA en {{name}}",
+      "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
+      "hintOff": "IA apagada en este canal: no responde en ningún chat.",
+      "conversationBlocked": "La IA está apagada en el canal. Un administrador puede prenderla desde la lista de canales.",
+      "tenantPaused": "La IA está apagada en Configuración.",
+      "enabled": "IA prendida en {{name}}",
+      "disabled": "IA apagada en {{name}}",
+      "error": "No se pudo cambiar la IA del canal"
     },
     "handoff": {
       "title": "Derivación a humano",
@@ -3137,6 +3157,16 @@
         "title": "No se envió el mensaje programado a {{name}}",
         "body": "Revisalo en el chat para reprogramarlo."
       },
+      "lead_stage_suggested": {
+        "label": "Sugerencias de etapa de la IA",
+        "title": "La IA sugiere mover a {{name}} a {{stage}}",
+        "body": "Revisala en el chat o en la cola de sugerencias."
+      },
+      "lead_stage_changed": {
+        "label": "Leads que la IA movió a Perdido o reactivó",
+        "title": "La IA movió a {{name}} a {{stage}}",
+        "body": "Si no corresponde, movelo a mano: cuenta como corrección."
+      },
       "trial_expiring": {
         "label": "Fin del período de prueba",
         "title": "Tu prueba vence en {{days}} días",
@@ -4176,6 +4206,138 @@
       "cancel": "Cancelar",
       "close": "Cerrar",
       "saved": "Cambios guardados. Se sincronizan con Mercado Libre en unos instantes."
+    }
+  },
+  "leadQualifier": {
+    "suggestion": {
+      "chipLabel": "La IA sugiere mover a {{stage}}",
+      "title": "La IA sugiere mover a {{stage}}",
+      "currentStage": "Hoy está en {{stage}}",
+      "reason": "Por qué",
+      "quote": {
+        "contact": "El cliente escribió",
+        "seller": "El vendedor escribió",
+        "fact": "Dato del sistema"
+      },
+      "confidence": {
+        "low": "Confianza baja",
+        "medium": "Confianza media",
+        "high": "Confianza alta"
+      },
+      "whyNotMoved": "No lo movió sola porque {{reason}}.",
+      "suggestReason": {
+        "locked": "la etapa está bloqueada para la IA",
+        "no_criteria": "la etapa no tiene criterio cargado",
+        "mode_suggest": "el embudo está en modo Sugerir",
+        "backfill": "viene del análisis inicial",
+        "human_owned": "la etapa actual la eligió una persona",
+        "multiple_opportunities": "el contacto tiene más de una oportunidad abierta en este embudo",
+        "unverified_evidence": "no encontró la cita textual en el chat",
+        "needs_high_confidence": "es un retroceso y no está del todo segura",
+        "recent_ai_move": "desharía un movimiento suyo de hace menos de 24 horas"
+      },
+      "accept": "Aceptar",
+      "reject": "Rechazar",
+      "accepted": "Movida a {{stage}}",
+      "rejected": "Sugerencia rechazada",
+      "rejectedDesc": "{{name}} sigue en su etapa.",
+      "stale": "Esta sugerencia ya no está vigente",
+      "staleDesc": "Alguien la resolvió o el lead cambió de etapa.",
+      "error": "No se pudo guardar tu decisión",
+      "readOnly": "No tenés permiso para mover esta oportunidad."
+    },
+    "queue": {
+      "open": "Sugerencias de IA",
+      "openCount_one": "{{count}} sugerencia de IA por revisar",
+      "openCount_other": "{{count}} sugerencias de IA por revisar",
+      "title": "Sugerencias de IA",
+      "description": "Lo que propone la IA en {{pipeline}}, de la más vieja a la más nueva.",
+      "shortcuts": "A acepta · R rechaza · J/K o ↑/↓ para moverte · O abre el chat",
+      "listLabel": "Sugerencias pendientes",
+      "pending": "{{count}} por revisar",
+      "more": "Se muestran las primeras {{shown}} de {{total}}.",
+      "empty": "No hay sugerencias pendientes",
+      "emptyDesc": "Cuando la IA lea un chat y crea que el lead cambió de etapa, la propuesta aparece acá.",
+      "loadError": "No se pudieron cargar las sugerencias",
+      "openChat": "Abrir chat",
+      "noChat": "Sin chat",
+      "unnamed": "Sin nombre"
+    },
+    "settings": {
+      "title": "Calificación con IA",
+      "description": "La IA lee los chats de este embudo y propone el cambio de etapa, siempre con el motivo.",
+      "mode": "Modo",
+      "modes": {
+        "off": "Apagado",
+        "suggest": "Sugerir",
+        "auto": "Automático"
+      },
+      "modeHints": {
+        "off": "La IA no lee los chats de este embudo.",
+        "suggest": "La IA propone cambios de etapa y una persona los acepta o rechaza.",
+        "auto": "La IA mueve sola cuando tiene una cita textual o un dato del sistema que lo prueba. El resto lo deja como sugerencia."
+      },
+      "context": "Contexto del negocio",
+      "contextHint": "Qué venden, cómo llegan los clientes y cómo se cierra una venta. La IA lo lee antes de cada chat. Al activar la IA se completa solo con el prompt del asistente, la web y el catálogo.",
+      "contextDrafted": "Lo redactó la IA con lo que ya tenías cargado. Revisalo y corregí lo que no sea así.",
+      "contextGenerate": "Generar con IA",
+      "contextRegenerate": "Volver a generar",
+      "draftError": "No se pudo generar el contexto",
+      "contextPlaceholder": "Ej.: Tienda online de ropa de bebé. Los clientes llegan por anuncios de Meta y la venta se cierra con el formulario de compra de WhatsApp.",
+      "save": "Guardar contexto",
+      "saved": "Calificación con IA actualizada",
+      "saveError": "No se pudo guardar",
+      "loadError": "No se pudo cargar la calificación con IA",
+      "noAiConfig": "Para activarla, cargá una API key en el Asistente IA.",
+      "noAiConfigLink": "Ir al Asistente IA",
+      "accuracy_one": "Revisaste {{count}} sugerencia · aceptaste {{accepted}} ({{rate}} %)",
+      "accuracy_other": "Revisaste {{count}} sugerencias · aceptaste {{accepted}} ({{rate}} %)",
+      "accuracyNone": "Todavía no se revisó ninguna sugerencia en este embudo.",
+      "autoMoves_one": "{{count}} movimiento automático",
+      "autoMoves_other": "{{count}} movimientos automáticos",
+      "corrected_one": "{{count}} corregido por una persona",
+      "corrected_other": "{{count}} corregidos por una persona",
+      "autoMissingReviews_one": "Para validar el modo Automático falta {{count}} revisión con al menos {{rate}} % aceptadas.",
+      "autoMissingReviews_other": "Para validar el modo Automático faltan {{count}} revisiones con al menos {{rate}} % aceptadas.",
+      "autoLowRate": "Para validar el modo Automático hace falta al menos {{rate}} % de aceptadas.",
+      "autoReady": "La IA ya está validada: podés pasar a Automático.",
+      "autoWarningTitle": "La IA todavía no está validada en este embudo",
+      "autoWarningBody": "Va a mover leads sola sin que se hayan revisado suficientes sugerencias. Podés volver a Sugerir cuando quieras.",
+      "autoAcknowledge": "Entiendo el riesgo",
+      "autoConfirm": "Activar Automático",
+      "backfill": {
+        "title": "Análisis inicial",
+        "description": "Ordena los leads que ya estaban: la IA lee los chats con actividad en los últimos 30 días y deja todo como sugerencia.",
+        "estimate": "{{opportunities}} de {{contacts}}",
+        "opportunities_one": "{{count}} oportunidad",
+        "opportunities_other": "{{count}} oportunidades",
+        "contacts_one": "{{count}} contacto",
+        "contacts_other": "{{count}} contactos",
+        "cost": "~US$ {{cost}} con {{model}}",
+        "costUnknown": "Costo estimado no disponible para {{model}}",
+        "run": "Analizar oportunidades",
+        "confirm": "Analizar {{count}}",
+        "running": "Análisis en curso hasta las {{time}}.",
+        "throttled": "Llegaste al límite de análisis por hora. Probá a las {{time}}.",
+        "started_one": "Analizando {{count}} contacto",
+        "started_other": "Analizando {{count}} contactos",
+        "startedDesc": "Las sugerencias van a ir apareciendo en la cola de revisión.",
+        "nothing": "No hay oportunidades abiertas con actividad en los últimos 30 días.",
+        "error": "No se pudo iniciar el análisis",
+        "estimateError": "No se pudo calcular el análisis inicial."
+      }
+    },
+    "stages": {
+      "criteriaAria": "Criterio de la IA para {{name}}",
+      "criteriaPlaceholder": "Sin criterio: la IA sólo sugiere. ¿Cuándo entra un lead acá?",
+      "lock": "Bloquear {{name}} para la IA",
+      "unlock": "Desbloquear {{name}} para la IA",
+      "lockedHint": "Bloqueada: la IA sólo sugiere entrar o salir de esta etapa.",
+      "unlockedHint": "La IA puede mover leads a esta etapa y sacarlos.",
+      "hint": "El criterio dice cuándo un lead pertenece a la etapa. Bloqueá las etapas que sólo decide una persona.",
+      "suggestCriteria": "Sugerir criterio para {{name}} con IA",
+      "suggestCriteriaHint": "La IA redacta el criterio mirando el resto del embudo y lo guarda. Reemplaza al que había.",
+      "suggestError": "No se pudo sugerir el criterio"
     }
   }
 }
