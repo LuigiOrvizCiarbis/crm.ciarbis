@@ -6,7 +6,10 @@ use App\Enums\AiBookingStatus;
 use App\Enums\NotificationType;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
+use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use App\Models\LeadQualification;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
@@ -246,11 +249,12 @@ class LeadQualificationServiceTest extends TestCase
     public function test_paid_orders_are_never_pushed_out_by_newer_carts_or_age(): void
     {
         [$contact, $conversation] = $this->makeLead();
-        $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
         $this->say($conversation, 'contact', 'Quiero otro conjunto');
 
+        // Al pagarse, el pedido queda vinculado a la oportunidad (WhatsAppCheckoutLifecycle).
         $paid = $this->checkout($conversation, WhatsAppCheckout::PAID, '3001', 'Talle 1');
-        $paid->forceFill(['paid_at' => now()->subDays(45), 'created_at' => now()->subDays(45)])->saveQuietly();
+        $paid->forceFill(['paid_at' => now()->subDays(45), 'created_at' => now()->subDays(45), 'opportunity_id' => $opportunity->id])->saveQuietly();
         // Más carritos que lugares: antes desplazaban al pagado.
         foreach (range(1, 6) as $i) {
             $this->checkout($conversation, WhatsAppCheckout::EXPIRED, null, 'Talle '.($i + 1));
@@ -261,6 +265,95 @@ class LeadQualificationServiceTest extends TestCase
         $sent = $this->provider->calls[0]['text'];
         $this->assertStringContainsString('Pedido #3001 pagado el '.now()->subDays(45)->format('d/m/Y'), $sent);
         $this->assertSame(5, substr_count($sent, 'Armó carrito y no completó la compra'));
+    }
+
+    public function test_orders_of_an_earlier_sale_are_not_evidence_for_a_new_opportunity(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $won = $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+        $paid = $this->checkout($conversation, WhatsAppCheckout::PAID, '4012', 'Talle 1');
+        $paid->forceFill(['paid_at' => now(), 'opportunity_id' => $won->id])->saveQuietly();
+        $this->checkout($conversation, WhatsAppCheckout::EXPIRED, null, 'Talle 3');
+
+        // Días después vuelve a escribir por el envío y el sistema le abre otra oportunidad.
+        $this->travel(3)->days();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', '¿Cuándo llega mi body?');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        // Ni el pago ni el carrito de la compra anterior le sirven de prueba a la nueva.
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringNotContainsString('#4012', $sent);
+        $this->assertStringNotContainsString('(3)', $sent);
+    }
+
+    public function test_a_booking_or_cart_from_just_before_the_opportunity_still_counts(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        // Un turno por Flow se confirma antes del mensaje que abre la oportunidad.
+        Task::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'name' => 'Reunión con Juana',
+            'status' => TaskStatus::NEW, 'type' => TaskType::MEETING, 'starts_at' => now()->addDays(2),
+            'ends_at' => now()->addDays(2)->addHour(), 'ai_booking_status' => AiBookingStatus::CONFIRMED,
+        ]);
+        $this->travel(1)->minutes();
+        $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $this->say($conversation, 'contact', 'Listo, ya agendé');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertStringContainsString('Turno confirmado', $this->provider->calls[0]['text']);
+    }
+
+    public function test_a_cart_after_a_sale_counts_for_the_repurchase_created_by_hand(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+        // Dentro del plazo de postventa no se abre nada solo: arma el carrito y el vendedor crea la recompra después.
+        $this->travel(2)->days();
+        $this->checkout($conversation, WhatsAppCheckout::CART, null, 'Talle 4');
+        $this->travel(1)->hours();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero otro más');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertStringContainsString('Armó carrito: Conjunto Bebé Boca (4) ×1', $this->provider->calls[0]['text']);
+    }
+
+    public function test_invoices_and_bookings_of_an_earlier_sale_are_not_evidence_but_later_ones_are(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->paidInvoice($contact, 'Plan anual 2025');
+        Task::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'name' => 'Reunión de la venta anterior',
+            'status' => TaskStatus::NEW, 'type' => TaskType::MEETING, 'starts_at' => now()->addDay(),
+            'ends_at' => now()->addDay()->addHour(), 'ai_booking_status' => AiBookingStatus::CONFIRMED,
+        ]);
+        $this->travel(1)->minutes();
+        $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+
+        $this->travel(5)->days();
+        $this->paidInvoice($contact, 'Plan anual 2026');
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero sumar otro plan');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringContainsString('Plan anual 2026', $sent);
+        $this->assertStringNotContainsString('Plan anual 2025', $sent);
+        $this->assertStringNotContainsString('venta anterior', $sent);
+    }
+
+    private function paidInvoice(Contact $contact, string $concept): void
+    {
+        $invoice = Invoice::create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'number' => 'INV-'.$concept,
+            'concept' => $concept, 'amount_cents' => 100000, 'currency' => 'ARS', 'status' => 'issued', 'due_on' => now()->toDateString(),
+        ]);
+        InvoicePayment::create(['tenant_id' => $this->tenant->id, 'invoice_id' => $invoice->id, 'amount_cents' => 100000, 'paid_on' => now()->toDateString()]);
     }
 
     public function test_reactivates_a_lost_lead_with_high_confidence_and_notifies(): void

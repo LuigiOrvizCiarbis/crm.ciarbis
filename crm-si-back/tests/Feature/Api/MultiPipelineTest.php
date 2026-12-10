@@ -380,7 +380,10 @@ class MultiPipelineTest extends TestCase
     public function test_pipeline_names_are_unique_per_tenant(): void
     {
         $this->postJson('/api/pipelines', ['name' => 'Ventas'])->assertStatus(422)->assertJsonValidationErrors('name');
-        $this->postJson('/api/pipelines', ['name' => 'Postventa'])->assertCreated()->assertJsonPath('is_default', false);
+        $this->postJson('/api/pipelines', ['name' => 'Postventa'])->assertCreated()
+            ->assertJsonPath('is_default', false)
+            // Los defaults de la base vienen en la respuesta.
+            ->assertJsonPath('post_sale_days', 0);
     }
 
     public function test_pipeline_can_be_created_with_initial_stages(): void

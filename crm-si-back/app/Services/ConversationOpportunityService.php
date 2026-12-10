@@ -36,10 +36,14 @@ class ConversationOpportunityService
         // Si actualizó alguna, el chat ya tiene una abierta: el caso común sale con esta única consulta.
         $touched = $this->touchOpenOpportunities($message->conversation_id, $sentAt);
 
+        // Dentro del plazo de postventa lo que escribe es por esa compra (envío, cambio, gracias): una recompra se crea a mano.
+        // hasOpen antes: con una abierta no hace falta mirar el embudo.
         if ($touched === 0
             && $message->direction === MessageDirection::INBOUND
             && $message->sender_type === SenderType::CONTACT
-            && $sentAt->gte(now()->subMinutes(self::LIVE_WINDOW_MINUTES))) {
+            && $sentAt->gte(now()->subMinutes(self::LIVE_WINDOW_MINUTES))
+            && ! $this->hasOpen($message->conversation)
+            && ! $this->inPostSaleWindow($message->conversation)) {
             $this->ensureOpen($message->conversation);
         }
     }
@@ -101,6 +105,28 @@ class ConversationOpportunityService
             ->where('conversation_id', $conversation->id)
             ->where('status', 'open')
             ->exists();
+    }
+
+    /**
+     * Ganó en el embudo predeterminado hace menos de su plazo de postventa. Sólo
+     * frena la apertura automática: aceptar un mail o crearla a mano sigue abriendo.
+     */
+    private function inPostSaleWindow(Conversation $conversation): bool
+    {
+        if (! $conversation->contact_id) {
+            return false;
+        }
+
+        $pipeline = Pipeline::defaultFor($conversation->tenant_id);
+
+        return $pipeline->post_sale_days > 0
+            && Opportunity::withoutGlobalScopes()
+                ->where('tenant_id', $conversation->tenant_id)
+                ->where('contact_id', $conversation->contact_id)
+                ->where('pipeline_id', $pipeline->id)
+                ->where('status', PipelineStage::OUTCOME_WON)
+                ->where('closed_at', '>=', now()->subDays($pipeline->post_sale_days))
+                ->exists();
     }
 
     /**
