@@ -9,6 +9,8 @@ use App\Models\WhatsAppCheckout;
 use App\Models\WooCommerceConfig;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\TraceReference;
 use App\Services\WooCommerceCatalogWriter;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -198,6 +200,16 @@ class CommerceToolset implements AiToolset
         return $text !== '' ? $text : $default;
     }
 
+    /**
+     * El texto del modelo sale con el catálogo o las fichas: el mensaje lleva
+     * el trace de la respuesta, como uno de texto, para calificarlo en el chat.
+     * Durante la generación la observación activa es la raíz del trace.
+     */
+    private function aiTrace(): ?TraceReference
+    {
+        return app(LangfuseTracer::class)->current()->reference();
+    }
+
     private function showCatalog(array $input): string
     {
         $body = $this->body($input, WhatsAppProductMessageSender::CATALOG_BODY);
@@ -206,7 +218,7 @@ class CommerceToolset implements AiToolset
         }
 
         try {
-            $this->products->sendCatalog($this->conversation, $body, null);
+            $this->products->sendCatalog($this->conversation, $body, null, $this->aiTrace());
         } catch (Throwable $e) {
             $this->logFailure(self::SHOW_CATALOG, $e);
 
@@ -280,7 +292,7 @@ class CommerceToolset implements AiToolset
             // retailer id → ficha: para decirle al modelo qué fichas llegaron de verdad.
             $cards = array_replace(...$groups);
 
-            $message = $this->products->sendProducts($this->conversation, $body, $groups, null);
+            $message = $this->products->sendProducts($this->conversation, $body, $groups, null, $this->aiTrace());
         } catch (CatalogUnavailableException|CatalogItemsUnavailableException) {
             return self::CARDS_UNAVAILABLE;
         } catch (Throwable $e) {
