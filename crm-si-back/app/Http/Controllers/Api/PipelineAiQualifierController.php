@@ -133,7 +133,7 @@ class PipelineAiQualifierController extends Controller
             return self::noAiConfig();
         }
 
-        $sources = $writer->contextSources($config);
+        $sources = $writer->contextSources($config, $pipeline);
         if ($sources === '') {
             return response()->json([
                 'code' => 'no_sources',
