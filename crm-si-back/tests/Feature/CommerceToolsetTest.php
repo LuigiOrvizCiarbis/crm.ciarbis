@@ -9,8 +9,12 @@ use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
 use App\Services\Commerce\CommerceToolset;
 use App\Services\Commerce\CommerceToolsetFactory;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\TraceContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use Tests\Feature\Concerns\WhatsAppCheckoutFixtures;
 use Tests\TestCase;
 
@@ -94,6 +98,27 @@ class CommerceToolsetTest extends TestCase
         $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', Message::latest('id')->first()->content);
         $this->assertSame('¡Acá tenés todo! ¿Buscás algún club?', $toolset->deliveredReply());
         $this->assertNull($toolset->fallbackMessage());
+    }
+
+    /** Las fichas y el catálogo llevan la respuesta del bot: se califican con 👍/👎 como un mensaje de texto. */
+    public function test_cards_and_catalog_sent_by_the_bot_carry_the_reply_trace(): void
+    {
+        $this->app->instance(LangfuseTracer::class, $tracer = LangfuseTracer::withExporter(new InMemoryExporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+        $root = $tracer->startTrace('auto-reply', ObservationType::Agent, new TraceContext);
+        $toolset = $this->toolset();
+
+        $tracer->within($root, fn () => $toolset->call(CommerceToolset::SHOW_PRODUCTS, ['product_ids' => [$this->product->id]]));
+        $tracer->within($root, fn () => $toolset->call(CommerceToolset::SHOW_CATALOG, ['mensaje' => '¡Acá tenés todo!']));
+
+        $messages = Message::latest('id')->take(2)->get();
+        $this->assertSame(['catalog', 'products'], $messages->pluck('interactive.kind')->all());
+        foreach ($messages as $message) {
+            $this->assertSame($root->reference()->traceId, $message->ai_trace_id);
+            $this->assertSame($root->reference()->observationId, $message->ai_observation_id);
+            $this->assertTrue($message->toArray()['ai_traced']);
+        }
     }
 
     public function test_a_message_over_the_whatsapp_limit_is_not_sent(): void
