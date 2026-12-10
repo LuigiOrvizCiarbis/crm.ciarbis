@@ -127,6 +127,18 @@ export function startBackfill(pipelineId: number): Promise<{ queued_contacts: nu
   return request(`/api/pipelines/${pipelineId}/ai-qualifier/backfill`, { method: "POST" }, "No se pudo iniciar el análisis")
 }
 
+/** Borrador del contexto del negocio (prompt del asistente, web, catálogo). No lo guarda. */
+export async function draftQualifierContext(pipelineId: number): Promise<string> {
+  const data = await request<{ context: string }>(`/api/pipelines/${pipelineId}/ai-qualifier/context-draft`, { method: "POST" }, "No se pudo generar el contexto")
+  return data.context
+}
+
+/** Borrador del criterio de una etapa, mirando el resto del embudo. No lo guarda. */
+export async function draftStageCriteria(stageId: number): Promise<string> {
+  const data = await request<{ criteria: string }>(`/api/pipeline-stages/${stageId}/ai-criteria-draft`, { method: "POST" }, "No se pudo sugerir el criterio")
+  return data.criteria
+}
+
 /** `saleValue`: el monto pedido al aceptar hacia Ganado; el backend lo guarda sólo si la oportunidad no tenía. */
 export function acceptSuggestion(suggestionId: number, saleValue?: number): Promise<SuggestionResolution> {
   return request(

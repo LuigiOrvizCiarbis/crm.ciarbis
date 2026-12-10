@@ -4,6 +4,7 @@ namespace App\Services\Ai;
 
 use App\Ai\Agents\PromptOptimizer;
 use App\Services\Ai\LeadQualification\LeadQualifierPrompt;
+use App\Services\Ai\LeadQualification\QualifierDraftWriter;
 use App\Services\AiReplyService;
 
 /**
@@ -20,6 +21,8 @@ enum BotPrompt: string
     case VoiceNoteRule = 'whatsapp-bot/voice-note-rule';
     case LocationRule = 'whatsapp-bot/location-rule';
     case LeadQualifierSystemPrompt = 'lead-qualifier/system-prompt';
+    case QualifierContextDraft = 'lead-qualifier/context-draft';
+    case QualifierCriteriaDraft = 'lead-qualifier/criteria-draft';
     case PromptOptimizer = 'prompt-optimizer/instructions';
 
     /**
@@ -35,6 +38,8 @@ enum BotPrompt: string
             self::VoiceNoteRule => AiReplyService::VOICE_NOTE_RULE,
             self::LocationRule => AiReplyService::LOCATION_RULE,
             self::LeadQualifierSystemPrompt => LeadQualifierPrompt::SYSTEM_PROMPT,
+            self::QualifierContextDraft => QualifierDraftWriter::CONTEXT_PROMPT,
+            self::QualifierCriteriaDraft => QualifierDraftWriter::CRITERIA_PROMPT,
             self::PromptOptimizer => PromptOptimizer::DEFAULT_INSTRUCTIONS,
         };
     }

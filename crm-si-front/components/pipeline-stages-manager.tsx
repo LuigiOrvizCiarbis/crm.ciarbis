@@ -18,6 +18,7 @@ import {
   reorderPipelineStages,
   type PipelineStage,
 } from "@/lib/api/pipeline"
+import { draftStageCriteria } from "@/lib/api/lead-qualifier"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,7 +46,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { GripVertical, Loader2, Lock, LockOpen, Plus, Trash2 } from "lucide-react"
+import { GripVertical, Loader2, Lock, LockOpen, Plus, Sparkles, Trash2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface PipelineStagesManagerProps {
@@ -83,6 +84,8 @@ function SortableStageRow({
   onCriteriaChange,
   onOutcomeChange,
   onLockToggle,
+  onSuggestCriteria,
+  draftingCriteria,
   onCommit,
   onDelete,
   saving,
@@ -96,6 +99,9 @@ function SortableStageRow({
   onCriteriaChange: (id: number, criteria: string) => void
   onOutcomeChange: (stage: PipelineStage, outcome: PipelineStage["outcome"]) => void
   onLockToggle: (stage: PipelineStage) => void
+  onSuggestCriteria: (stage: PipelineStage) => void
+  /** La IA está redactando el criterio de esta etapa. */
+  draftingCriteria: boolean
   onCommit: (stage: PipelineStage) => void
   onDelete: (stage: PipelineStage) => void
   saving: boolean
@@ -204,13 +210,30 @@ function SortableStageRow({
             value={stage.ai_criteria ?? ""}
             rows={1}
             maxLength={1000}
-            disabled={!canManage || saving}
+            disabled={!canManage || saving || draftingCriteria}
             placeholder={t("leadQualifier.stages.criteriaPlaceholder")}
             onChange={(e) => onCriteriaChange(stage.id, e.target.value)}
             onBlur={() => onCommit(stage)}
             aria-label={t("leadQualifier.stages.criteriaAria", { name: stage.name })}
             className={INLINE_TEXTAREA}
           />
+          {canManage && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 text-ai"
+                  disabled={saving || draftingCriteria}
+                  aria-label={t("leadQualifier.stages.suggestCriteria", { name: stage.name })}
+                  onClick={() => onSuggestCriteria(stage)}
+                >
+                  {draftingCriteria ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-pretty">{t("leadQualifier.stages.suggestCriteriaHint")}</TooltipContent>
+            </Tooltip>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -247,6 +270,7 @@ export function PipelineStagesManager({ pipelineId, qualifierEnabled = false, on
   const [newName, setNewName] = useState("")
   const [newColor, setNewColor] = useState(DEFAULT_NEW_COLOR)
   const [stageToDelete, setStageToDelete] = useState<PipelineStage | null>(null)
+  const [draftingStageId, setDraftingStageId] = useState<number | null>(null)
 
   // Snapshot del valor guardado en backend, para evitar persistir si no hubo cambios.
   const savedValues = useRef<Map<number, Pick<PipelineStage, "name" | "color" | "win_probability" | "outcome" | "ai_criteria" | "ai_locked">>>(new Map())
@@ -366,6 +390,20 @@ export function PipelineStagesManager({ pipelineId, qualifierEnabled = false, on
     const next = { ...stage, ai_locked: !stage.ai_locked }
     setStages((prev) => prev.map((s) => (s.id === stage.id ? next : s)))
     void persistStage(next)
+  }
+
+  // El criterio sugerido reemplaza al que había y se guarda como cualquier edición.
+  const handleSuggestCriteria = async (stage: PipelineStage) => {
+    setDraftingStageId(stage.id)
+    try {
+      const next = { ...stage, ai_criteria: await draftStageCriteria(stage.id) }
+      setStages((prev) => prev.map((s) => (s.id === stage.id ? next : s)))
+      await persistStage(next)
+    } catch (error) {
+      addToast({ type: "error", title: t("leadQualifier.stages.suggestError"), description: error instanceof Error ? error.message : undefined })
+    } finally {
+      setDraftingStageId(null)
+    }
   }
 
   const handleAdd = async () => {
@@ -499,6 +537,8 @@ export function PipelineStagesManager({ pipelineId, qualifierEnabled = false, on
                 onCriteriaChange={handleCriteriaChangeLocal}
                 onOutcomeChange={handleOutcomeChange}
                 onLockToggle={handleLockToggle}
+                onSuggestCriteria={(target) => void handleSuggestCriteria(target)}
+                draftingCriteria={draftingStageId === stage.id}
                 onCommit={persistStage}
                 onDelete={setStageToDelete}
               />
