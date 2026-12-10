@@ -646,6 +646,12 @@
     }
   },
   "pipeline": {
+    "postSale": {
+      "title": "Post-sale period",
+      "hint": "For these days after a sale, if the customer writes again (shipping, exchange, thanks) no new opportunity is opened. If they buy again, create it by hand with the + in the chat. 0 = always open a new one.",
+      "days": "days",
+      "invalid": "Enter a whole number of days, from 0 to {{max}}."
+    },
     "create": {
       "title": "New pipeline",
       "description": "A sales process with its own stages.",

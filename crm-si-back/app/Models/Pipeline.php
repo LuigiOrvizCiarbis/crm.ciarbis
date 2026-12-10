@@ -20,6 +20,7 @@ class Pipeline extends Model
         'tenant_id',
         'name',
         'is_default',
+        'post_sale_days',
         'ai_qualifier_mode',
         'ai_qualifier_context',
         'ai_qualifier_auto_enabled_by',
@@ -31,6 +32,7 @@ class Pipeline extends Model
     {
         return [
             'is_default' => 'boolean',
+            'post_sale_days' => 'integer',
             'ai_qualifier_auto_enabled_at' => 'datetime',
             'ai_qualifier_auto_validated' => 'boolean',
         ];

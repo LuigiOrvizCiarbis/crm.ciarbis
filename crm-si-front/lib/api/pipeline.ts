@@ -22,6 +22,8 @@ export interface Pipeline {
   name: string
   is_default: boolean
   opportunities_count?: number
+  /** Días después de una venta en que los mensajes del cliente no abren una oportunidad nueva; 0 = siempre abre. */
+  post_sale_days: number
   /** null = calificador de IA apagado en este embudo. */
   ai_qualifier_mode: QualifierMode | null
   ai_qualifier_context: string | null
@@ -30,6 +32,7 @@ export interface Pipeline {
 export interface PipelineUpdate {
   name?: string
   is_default?: boolean
+  post_sale_days?: number
   ai_qualifier_mode?: QualifierMode | null
   ai_qualifier_context?: string | null
   /** Pasar a Automático sin el acierto mínimo validado. */

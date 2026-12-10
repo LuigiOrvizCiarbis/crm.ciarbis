@@ -646,6 +646,12 @@
     }
   },
   "pipeline": {
+    "postSale": {
+      "title": "Plazo de postventa",
+      "hint": "Durante estos días después de una venta, si el cliente vuelve a escribir (envío, cambio, gracias) no se abre una oportunidad nueva. Si vuelve a comprar, creala a mano con el + del chat. 0 = siempre abre una nueva.",
+      "days": "días",
+      "invalid": "Ingresá un número entero de días, entre 0 y {{max}}."
+    },
     "create": {
       "title": "Nuevo embudo",
       "description": "Un proceso comercial con sus propias etapas.",

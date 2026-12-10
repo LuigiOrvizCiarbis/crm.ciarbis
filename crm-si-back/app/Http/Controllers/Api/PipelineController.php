@@ -71,7 +71,8 @@ class PipelineController extends Controller
             return $pipeline;
         });
 
-        return response()->json($pipeline->loadCount(['opportunities', 'stages']), 201);
+        // fresh(): create() no trae los defaults de la base (post_sale_days, modo de IA) y el front tipa la respuesta con ellos.
+        return response()->json($pipeline->fresh()->loadCount(['opportunities', 'stages']), 201);
     }
 
     public function update(Request $request, string $id): JsonResponse
@@ -81,6 +82,7 @@ class PipelineController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('pipelines')->where('tenant_id', $request->user()->tenant_id)->ignore($pipeline->id)],
             'is_default' => ['sometimes', 'boolean'],
+            'post_sale_days' => ['sometimes', 'integer', 'min:0', 'max:365'],
             'ai_qualifier_mode' => ['sometimes', 'nullable', Rule::in([Pipeline::QUALIFIER_SUGGEST, Pipeline::QUALIFIER_AUTO])],
             'ai_qualifier_context' => ['sometimes', 'nullable', 'string', 'max:4000'],
             'acknowledge_unvalidated' => ['sometimes', 'boolean'],
