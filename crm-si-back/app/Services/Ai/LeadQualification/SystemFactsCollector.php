@@ -16,6 +16,11 @@ use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
  * Hechos que registró el sistema y no dependen de cómo se lea la charla:
  * turnos confirmados, carritos y pedidos de WhatsApp (pagados o no) y
  * facturas cobradas. Son la mejor evidencia que puede citar el calificador.
+ *
+ * Sólo los de la oportunidad que se califica: los vinculados a ella, o los del
+ * contacto sin vincular desde que se cerró (o abrió) su oportunidad anterior.
+ * Un pago o un carrito de una compra anterior no prueba nada sobre la consulta
+ * de hoy; un turno o un carrito de justo antes de abrir esta, sí.
  */
 class SystemFactsCollector
 {
@@ -24,7 +29,12 @@ class SystemFactsCollector
     /** @return array<string, string> Hechos por id ("F1" => "..."), del más viejo al más nuevo. */
     public function collect(Contact $contact, Opportunity $opportunity): array
     {
-        $facts = [...$this->bookings($contact, $opportunity), ...$this->checkouts($contact, $opportunity), ...$this->invoices($contact)];
+        $since = $this->unlinkedSince($contact, $opportunity);
+        $facts = [
+            ...$this->bookings($contact, $opportunity, $since),
+            ...$this->checkouts($contact, $opportunity, $since),
+            ...$this->invoices($contact, $since),
+        ];
         ksort($facts);
 
         $byId = [];
@@ -35,12 +45,28 @@ class SystemFactsCollector
         return $byId;
     }
 
-    /** @return array<string, string> Ordenables por fecha (la clave empieza con la fecha). */
-    private function bookings(Contact $contact, Opportunity $opportunity): array
+    /**
+     * Desde cuándo cuentan los hechos sin oportunidad: los turnos de IA nunca se
+     * vinculan y los carritos recién al pagarse, y suelen ser de justo antes de
+     * que se abra la oportunidad (un turno por Flow, una recompra creada a mano).
+     * Lo anterior a la oportunidad previa del contacto es de esa; sin previa, todo.
+     */
+    private function unlinkedSince(Contact $contact, Opportunity $opportunity): ?CarbonInterface
     {
-        return Task::withoutGlobalScopes()
+        $previous = Opportunity::withoutGlobalScopes()
             ->where('tenant_id', $contact->tenant_id)
-            ->where(fn ($query) => $query->where('contact_id', $contact->id)->orWhere('opportunity_id', $opportunity->id))
+            ->where('contact_id', $contact->id)
+            ->where('id', '<', $opportunity->id)
+            ->latest('id')
+            ->first(['id', 'created_at', 'closed_at']);
+
+        return $previous?->closed_at ?? $previous?->created_at;
+    }
+
+    /** @return array<string, string> Ordenables por fecha (la clave empieza con la fecha). */
+    private function bookings(Contact $contact, Opportunity $opportunity, ?CarbonInterface $since): array
+    {
+        return $this->ownedBy(Task::withoutGlobalScopes(), $contact, $opportunity, $since)
             ->where('ai_booking_status', AiBookingStatus::CONFIRMED)
             ->whereNotNull('starts_at')
             ->latest('starts_at')
@@ -53,7 +79,7 @@ class SystemFactsCollector
     }
 
     /**
-     * Pedidos de WhatsApp del contacto. Los pagados van siempre, sin límite de
+     * Pedidos de WhatsApp de la oportunidad. Los pagados van siempre, sin límite de
      * fecha, como los turnos y las facturas: son la prueba más fuerte y unos
      * carritos nuevos no los pueden desplazar. Los no pagados, solo los de la
      * ventana: armar el carrito o completar el formulario es la señal de compra
@@ -61,14 +87,14 @@ class SystemFactsCollector
      *
      * @return array<string, string>
      */
-    private function checkouts(Contact $contact, Opportunity $opportunity): array
+    private function checkouts(Contact $contact, Opportunity $opportunity, ?CarbonInterface $since): array
     {
-        $paid = $this->checkoutsOf($contact, $opportunity)
+        $paid = $this->checkoutsOf($contact, $opportunity, $since)
             ->where('status', WhatsAppCheckout::PAID)
             ->latest('paid_at');
 
         // Los reemplazados por uno nuevo no se cuentan: el nuevo es el que vale.
-        $unpaid = $this->checkoutsOf($contact, $opportunity)
+        $unpaid = $this->checkoutsOf($contact, $opportunity, $since)
             ->where('status', '!=', WhatsAppCheckout::PAID)
             ->where('created_at', '>=', now()->subDays((int) config('services.ai.qualifier.max_days', 30)))
             ->whereNot(fn ($query) => $this->replaced($query))
@@ -85,11 +111,27 @@ class SystemFactsCollector
     }
 
     /** @return EloquentBuilder<WhatsAppCheckout> */
-    private function checkoutsOf(Contact $contact, Opportunity $opportunity): EloquentBuilder
+    private function checkoutsOf(Contact $contact, Opportunity $opportunity, ?CarbonInterface $since): EloquentBuilder
     {
-        return WhatsAppCheckout::withoutGlobalScopes()
-            ->where('tenant_id', $contact->tenant_id)
-            ->where(fn ($query) => $query->where('contact_id', $contact->id)->orWhere('opportunity_id', $opportunity->id));
+        return $this->ownedBy(WhatsAppCheckout::withoutGlobalScopes(), $contact, $opportunity, $since);
+    }
+
+    /**
+     * Vinculados a la oportunidad, o del contacto sin oportunidad asignada y
+     * posteriores a la oportunidad anterior.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  EloquentBuilder<TModel>  $query
+     * @return EloquentBuilder<TModel>
+     */
+    private function ownedBy(EloquentBuilder $query, Contact $contact, Opportunity $opportunity, ?CarbonInterface $since): EloquentBuilder
+    {
+        return $query->where('tenant_id', $contact->tenant_id)
+            ->where(fn ($owned) => $owned->where('opportunity_id', $opportunity->id)
+                ->orWhere(fn ($ofContact) => $ofContact->where('contact_id', $contact->id)
+                    ->whereNull('opportunity_id')
+                    ->when($since, fn ($after) => $after->where('created_at', '>', $since))));
     }
 
     /**
@@ -139,12 +181,17 @@ class SystemFactsCollector
         return $items === [] ? 'sin productos' : implode(', ', $items);
     }
 
-    /** @return array<string, string> */
-    private function invoices(Contact $contact): array
+    /**
+     * Las facturas no se vinculan a una oportunidad: cuentan las posteriores a la anterior.
+     *
+     * @return array<string, string>
+     */
+    private function invoices(Contact $contact, ?CarbonInterface $since): array
     {
         return Invoice::withoutGlobalScopes()
             ->where('tenant_id', $contact->tenant_id)
             ->where('contact_id', $contact->id)
+            ->when($since, fn ($after) => $after->where('created_at', '>', $since))
             ->where('status', '!=', 'void')
             ->whereHas('payments', fn ($query) => $query->whereNull('reversed_at'))
             ->latest('id')
