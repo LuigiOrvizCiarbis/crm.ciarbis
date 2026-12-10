@@ -124,6 +124,9 @@ class PipelineAiQualifierSettingsTest extends TestCase
         $sent = $this->provider->summarized[0]['content'];
         $this->assertStringContainsString('Sos el asistente de una tienda de camisetas', $sent);
         $this->assertStringContainsString('Camiseta Boca 2026', $sent);
+        // El contexto es del embudo: Ventas y Postventa no pueden salir iguales.
+        $this->assertStringContainsString("EMBUDO: {$this->pipeline->name}", $sent);
+        $this->assertStringContainsString($this->stage('Interesado')->name, $sent);
         $this->assertNull($this->pipeline->fresh()->ai_qualifier_context);
     }
 

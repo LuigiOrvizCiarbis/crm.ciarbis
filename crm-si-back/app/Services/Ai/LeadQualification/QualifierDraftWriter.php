@@ -20,14 +20,16 @@ use Illuminate\Support\Str;
 class QualifierDraftWriter
 {
     public const CONTEXT_PROMPT = <<<'PROMPT'
-Redactás el CONTEXTO DEL NEGOCIO que lee un clasificador de leads antes de decidir en qué etapa del embudo de ventas está cada cliente. No le habla al cliente: solo lo usa para entender el negocio.
+Redactás el CONTEXTO DEL NEGOCIO que lee un clasificador de leads antes de decidir en qué etapa de un embudo está cada cliente. No le habla al cliente: solo lo usa para entender el negocio.
+
+El contexto es para el EMBUDO indicado: enfocalo en lo que pasa ahí según su nombre y sus etapas. Por ejemplo, un embudo de postventa trata cambios y reclamos de clientes que ya compraron, no ventas nuevas; uno mayorista, pedidos por cantidad.
 
 Escribí de 3 a 5 oraciones, en español, en tercera persona, con lo que el material diga sobre:
 - qué vende y a quién;
 - cómo llegan los clientes (anuncios, web, redes) y con qué mensaje suelen escribir;
 - si responde primero un bot o asistente y después una persona;
-- cómo se cierra una venta (formulario, link de pago, web, visita, reunión);
-- qué casos maneja el equipo aparte (mayoristas, pedidos especiales, reclamos).
+- cómo se cierra un caso de este embudo (formulario, link de pago, web, visita, reunión, cambio entregado);
+- qué casos maneja el equipo aparte o pertenecen a otro embudo.
 
 Reglas:
 - No inventes: si el material no dice algo, no lo menciones.
@@ -36,7 +38,7 @@ Reglas:
 PROMPT;
 
     public const CRITERIA_PROMPT = <<<'PROMPT'
-Redactás el criterio de una etapa de un embudo de ventas. Lo lee un clasificador de leads para decidir si un cliente pertenece a esa etapa leyendo su conversación.
+Redactás el criterio de una etapa de un embudo. Lo lee un clasificador de leads para decidir si un cliente pertenece a esa etapa leyendo su conversación.
 
 Escribí una o dos oraciones, en español, que digan cuándo un lead está en la ETAPA A DESCRIBIR:
 - basado en lo que el cliente dice o hace, o en un hecho del sistema (un pago, un turno confirmado), no en lo que le manda el vendedor o el bot;
@@ -55,8 +57,11 @@ PROMPT;
         private TenantAiProviderFactory $providers,
     ) {}
 
-    /** Lo que el cliente ya cargó sobre su negocio; '' si no hay nada de dónde partir. */
-    public function contextSources(AiConfig $config): string
+    /**
+     * Lo que el cliente ya cargó sobre su negocio, más el embudo para el que es
+     * el contexto; '' si no hay material del negocio de dónde partir.
+     */
+    public function contextSources(AiConfig $config, Pipeline $pipeline): string
     {
         $products = Product::withoutGlobalScopes()
             ->where('tenant_id', $config->tenant_id)
@@ -65,13 +70,14 @@ PROMPT;
             ->limit(self::PRODUCT_SAMPLE)
             ->pluck('name');
 
-        $sections = array_filter([
+        $business = array_filter([
             filled($config->system_prompt) ? "PROMPT DEL ASISTENTE DE WHATSAPP:\n".trim($config->system_prompt) : null,
             filled($config->website_context) ? "TEXTO DE LA WEB:\n".trim($config->website_context) : null,
             $products->isNotEmpty() ? "ALGUNOS PRODUCTOS DEL CATÁLOGO:\n- ".$products->implode("\n- ") : null,
         ]);
 
-        return implode("\n\n", $sections);
+        // Sin material del negocio, el nombre y las etapas solos llevan a inventar.
+        return $business === [] ? '' : implode("\n\n", [...$business, $this->pipelineSection($pipeline)]);
     }
 
     /** null: no hay proveedor configurado, falló o no devolvió texto. */
@@ -90,6 +96,17 @@ PROMPT;
     private function criteriaSources(PipelineStage $stage): string
     {
         $pipeline = Pipeline::withoutGlobalScopes()->findOrFail($stage->pipeline_id);
+
+        return implode("\n\n", array_filter([
+            filled($pipeline->ai_qualifier_context) ? "CONTEXTO DEL NEGOCIO:\n".trim($pipeline->ai_qualifier_context) : null,
+            $this->pipelineSection($pipeline, $stage),
+            "ETAPA A DESCRIBIR: {$stage->name} ({$this->outcomeLabel($stage)})",
+        ]));
+    }
+
+    /** Nombre y etapas en orden, con los criterios ya escritos salvo el de la etapa que se describe. */
+    private function pipelineSection(Pipeline $pipeline, ?PipelineStage $describing = null): string
+    {
         $stages = PipelineStage::withoutGlobalScopes()->where('pipeline_id', $pipeline->id)->orderBy('sort_order')->get();
 
         $lines = $stages->values()->map(fn (PipelineStage $each, int $index) => sprintf(
@@ -97,14 +114,10 @@ PROMPT;
             $index + 1,
             $each->name,
             $this->outcomeLabel($each),
-            filled($each->ai_criteria) && $each->id !== $stage->id ? ': '.$each->ai_criteria : '',
+            filled($each->ai_criteria) && $each->id !== $describing?->id ? ': '.$each->ai_criteria : '',
         ));
 
-        return implode("\n\n", array_filter([
-            filled($pipeline->ai_qualifier_context) ? "CONTEXTO DEL NEGOCIO:\n".trim($pipeline->ai_qualifier_context) : null,
-            "ETAPAS DEL EMBUDO, EN ORDEN:\n".$lines->implode("\n"),
-            "ETAPA A DESCRIBIR: {$stage->name} ({$this->outcomeLabel($stage)})",
-        ]));
+        return "EMBUDO: {$pipeline->name}\nETAPAS, EN ORDEN:\n".$lines->implode("\n");
     }
 
     private function write(BotPrompt $prompt, string $sources, AiConfig $config, int $maxTokens, int $maxChars): ?string
