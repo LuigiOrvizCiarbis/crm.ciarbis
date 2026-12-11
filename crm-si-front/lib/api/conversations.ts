@@ -80,7 +80,8 @@ export type ConversationListFilters = {
   stages?: string[];
   /** Ids de anuncio o "any". */
   ads?: string[];
-  channelType?: number | null;
+  /** Canales de la bandeja; sin valor, todos los que el usuario puede ver. */
+  channelIds?: number[];
   groupsOnly?: boolean;
   /** Nombre o teléfono del contacto, grupo, canal o último mensaje. */
   term?: string;
@@ -90,7 +91,7 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
   if (filters.tags?.length) params.set("tags", filters.tags.join(","));
   if (filters.stages?.length) params.set("stages", filters.stages.join(","));
   if (filters.ads?.length) params.set("ads", filters.ads.join(","));
-  if (filters.channelType) params.set("channel_type", String(filters.channelType));
+  if (filters.channelIds?.length) params.set("channel_ids", filters.channelIds.join(","));
   if (filters.groupsOnly) params.set("groups_only", "1");
   if (filters.term) params.set("term", filters.term);
 }
@@ -98,7 +99,6 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
 /** Una página para la bandeja; no descarga todas las conversaciones del tenant. */
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
-  channelId?: number | null;
   perPage?: number;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
@@ -111,7 +111,6 @@ export async function getConversationsCursorPage(options: {
   // La primera página no debe enviar cursor vacío: Laravel intentaría
   // decodificarlo. cursor_mode selecciona CursorPaginator explícitamente.
   if (options.cursor) params.set("cursor", options.cursor);
-  if (options.channelId) params.set("channel_id", String(options.channelId));
   if (options.awaitingHuman) params.set("awaiting_human", "1");
   setListFilters(params, options.filters);
 
@@ -143,16 +142,16 @@ export type ConversationCounts = {
   /** Por id de anuncio, más "any": vinieron de algún anuncio. */
   ads: Map<string, number>;
   views: ConversationViewCounts;
+  /** Chats sin leer por id de canal, sin contar la selección de canales ni la vista. */
+  channels: Map<number, number>;
 };
 
 /** Cuenta en el backend sobre todos los chats, no sobre las páginas cargadas. */
 export async function getConversationCounts(options: {
-  channelId?: number | null;
   view: string;
   filters?: ConversationListFilters;
 }, signal?: AbortSignal): Promise<ConversationCounts> {
   const params = new URLSearchParams({ view: options.view });
-  if (options.channelId) params.set("channel_id", String(options.channelId));
   setListFilters(params, options.filters);
 
   const response = await fetch(`/api/conversations/counts?${params.toString()}`, {
@@ -168,6 +167,7 @@ export async function getConversationCounts(options: {
     stages: new Map(Object.entries((data.stages ?? {}) as Record<string, number>)),
     ads: new Map(Object.entries((data.ads ?? {}) as Record<string, number>)),
     views: { inbox: 0, unread: 0, waiting: 0, archived: 0, ...data.views },
+    channels: new Map(Object.entries((data.channels ?? {}) as Record<string, number>).map(([id, count]) => [Number(id), count])),
   };
 }
 
@@ -208,10 +208,9 @@ export async function getConversations(): Promise<Conversation[]> {
  */
 export async function searchConversationsByContent(
   query: string,
-  options: { channelId?: number | null; view: string; filters?: ConversationListFilters },
+  options: { view: string; filters?: ConversationListFilters },
 ): Promise<Conversation[]> {
   const params = new URLSearchParams({ search: query, per_page: "50", view: options.view, exclude_term: query });
-  if (options.channelId) params.set("channel_id", String(options.channelId));
   setListFilters(params, { ...options.filters, term: undefined });
   const { data } = await fetchConversationsPage(params);
   return data;
@@ -275,13 +274,6 @@ export async function markConversationAsUnread(conversationId: number): Promise<
   }
 
   return Number(payload.data?.marked ?? 0);
-}
-
-export async function getChannelConversations(channelId: number) {
-  const params = new URLSearchParams();
-  params.set("channel_id", String(channelId));
-
-  return getAllConversations(params);
 }
 
 export async function getUserConversations(userId: number) {

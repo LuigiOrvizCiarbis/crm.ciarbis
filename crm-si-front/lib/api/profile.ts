@@ -104,6 +104,29 @@ export async function updateDashboardOrder(order: string[] | null): Promise<{ da
   return { data: payload?.data?.preferences }
 }
 
+export type ChatsChannelsSelection = {
+  types: ("whatsapp" | "instagram" | "facebook" | "mail")[]
+  channel_ids: number[]
+}
+
+/** null vuelve a mostrar todos los canales. */
+export async function updateChatsChannels(
+  selection: ChatsChannelsSelection | null,
+): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/chats-channels", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ selection }),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudieron guardar los canales.") }
+  }
+
+  return { data: payload?.data?.preferences }
+}
+
 export async function uploadAvatar(file: File): Promise<{ avatar_url?: string; error?: string }> {
   const formData = new FormData()
   formData.append("avatar", file)
