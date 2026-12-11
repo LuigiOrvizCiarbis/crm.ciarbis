@@ -6,6 +6,7 @@ import { clearWorkspaceId, setWorkspaceId } from "@/lib/api/auth-token"
 import type { NavigationLabels } from "@/data/navigation"
 import type { WorkspaceSummary } from "@/lib/api/workspaces"
 import type { NotificationPreferences } from "@/lib/api/notifications"
+import type { ChatsChannelsSelection } from "@/lib/api/profile"
 
 /**
  * Identifica al usuario en Sentry para que cada error reportado indique
@@ -50,6 +51,8 @@ export interface UserPreferences {
   notifications?: NotificationPreferences
   /** Orden de las secciones del Panel elegido por el usuario; sin clave, el de fábrica. */
   dashboard_order?: string[]
+  /** Canales elegidos en Chats; sin clave, todos. */
+  chats_channels?: ChatsChannelsSelection
 }
 
 export interface User {

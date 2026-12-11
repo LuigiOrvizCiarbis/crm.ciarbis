@@ -43,34 +43,6 @@ export function channelTypeToFilterType(type: ChannelType | undefined): FilterTy
 }
 
 /**
- * Helper inverso para obtener ChannelType desde FilterType
- */
-export function filterTypeToChannelType(filter: FilterType): ChannelType | null {
-  switch (filter) {
-    case "whatsapp":
-      return ChannelType.WHATSAPP
-    case "instagram":
-      return ChannelType.INSTAGRAM
-    case "facebook":
-      return ChannelType.FACEBOOK
-    case "linkedin":
-      return ChannelType.LINKEDIN
-    case "telegram":
-      return ChannelType.TELEGRAM
-    case "web":
-      return ChannelType.WEB
-    case "mail":
-      return ChannelType.MAIL
-    case "manual":
-      return ChannelType.MANUAL
-    case "todos":
-      return null
-    default:
-      return null
-  }
-}
-
-/**
  * Helper para obtener nombre display amigable
  */
 export function getChannelDisplayName(type: ChannelType): string {

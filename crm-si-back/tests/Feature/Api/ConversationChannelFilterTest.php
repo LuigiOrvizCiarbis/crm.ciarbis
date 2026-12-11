@@ -86,7 +86,7 @@ class ConversationChannelFilterTest extends TestCase
 
         Sanctum::actingAs($admin);
 
-        $response = $this->getJson("/api/conversations?channel_id={$selectedChannel->id}");
+        $response = $this->getJson("/api/conversations?channel_ids={$selectedChannel->id}");
 
         $response->assertOk();
 
@@ -258,5 +258,75 @@ class ConversationChannelFilterTest extends TestCase
             ->merge(collect($secondPage->json('data'))->pluck('id'));
 
         $this->assertSame($conversationIds->reverse()->values()->all(), $returnedIds->all());
+    }
+
+    public function test_channel_ids_filter_list_and_counts_and_channel_counts_ignore_selection_and_view(): void
+    {
+        $tenant = $this->createTenantWithRoles();
+        $seller = User::factory()->create(['tenant_id' => $tenant->id, 'role' => UserRole::EMPLOYEE]);
+        $seller->assignRole('Member');
+        $other = User::factory()->create(['tenant_id' => $tenant->id, 'role' => UserRole::EMPLOYEE]);
+        $other->assignRole('Member');
+
+        $makeChannel = fn (User $owner, string $name) => Channel::create([
+            'tenant_id' => $tenant->id, 'user_id' => $owner->id, 'type' => ChannelType::WHATSAPP, 'name' => $name, 'status' => 'active',
+        ]);
+        $first = $makeChannel($seller, 'First');
+        $second = $makeChannel($seller, 'Second');
+        $hidden = $makeChannel($other, 'Hidden');
+
+        $makeConversation = function (Channel $channel, bool $unread) use ($tenant): Conversation {
+            $contact = Contact::create(['tenant_id' => $tenant->id, 'name' => 'C'.uniqid(), 'phone' => '+549'.random_int(1000000000, 9999999999), 'source' => 'whatsapp']);
+            $conversation = Conversation::create([
+                'tenant_id' => $tenant->id, 'channel_id' => $channel->id, 'contact_id' => $contact->id, 'status' => 'open', 'last_message_at' => now(),
+            ]);
+            if ($unread) {
+                Message::create([
+                    'tenant_id' => $tenant->id, 'conversation_id' => $conversation->id, 'sender_type' => SenderType::CONTACT,
+                    'sender_id' => $contact->id, 'content' => 'Hola', 'direction' => MessageDirection::INBOUND,
+                ]);
+            }
+
+            return $conversation;
+        };
+        $firstUnread = $makeConversation($first, true);
+        $firstRead = $makeConversation($first, false);
+        $secondUnread = $makeConversation($second, true);
+        $makeConversation($hidden, true);
+
+        Sanctum::actingAs($seller);
+
+        $ids = collect($this->getJson("/api/conversations?channel_ids={$first->id}")->assertOk()->json('data'))->pluck('id')->sort()->values();
+        $this->assertSame(collect([$firstUnread->id, $firstRead->id])->sort()->values()->all(), $ids->all());
+
+        $both = collect($this->getJson("/api/conversations?channel_ids={$first->id},{$second->id}")->assertOk()->json('data'));
+        $this->assertCount(3, $both);
+
+        $this->assertSame([], $this->getJson("/api/conversations?channel_ids={$hidden->id}")->assertOk()->json('data'));
+
+        $counts = $this->getJson("/api/conversations/counts?channel_ids={$first->id}&view=archived")->assertOk();
+        $counts->assertJsonPath('data.views.inbox', 2);
+        $counts->assertJsonPath('data.views.unread', 1);
+        $channels = $counts->json('data.channels');
+        $this->assertSame(1, $channels[$first->id]);
+        $this->assertSame(1, $channels[$second->id]);
+        $this->assertArrayNotHasKey($hidden->id, $channels);
+
+        $this->getJson("/api/conversations/counts?channel_ids={$hidden->id}")
+            ->assertOk()
+            ->assertJsonPath('data.views.inbox', 0);
+    }
+
+    public function test_channel_ids_is_validated(): void
+    {
+        $tenant = $this->createTenantWithRoles();
+        $admin = User::factory()->create(['tenant_id' => $tenant->id, 'role' => UserRole::ADMIN]);
+        $admin->assignRole('Admin');
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/conversations?channel_ids=1,abc')->assertUnprocessable()->assertJsonValidationErrors('channel_ids');
+        $this->getJson('/api/conversations/counts?channel_ids=1,')->assertUnprocessable();
+        $this->getJson('/api/conversations?channel_ids='.implode(',', range(1, 201)))->assertUnprocessable();
+        $this->getJson('/api/conversations?channel_ids='.implode(',', range(1, 200)))->assertOk();
     }
 }

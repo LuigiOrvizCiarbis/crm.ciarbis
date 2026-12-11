@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdReferralResource;
 use App\Jobs\SendBroadcastMessageJob;
 use App\Models\AdReferral;
-use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\ManualAiDraft;
 use App\Models\Message;
@@ -300,7 +299,27 @@ class ConversationController extends Controller
             'stages' => $this->stageCounts($this->filteredConversations($request, except: 'stages'), $request->user()),
             'ads' => $this->adCounts($this->filteredConversations($request, except: 'ads')),
             'views' => $this->viewCounts($this->filteredConversations($request, except: 'view')),
+            'channels' => $this->channelCounts($request),
         ]]);
+    }
+
+    /**
+     * Chats sin leer por canal, con los filtros activos salvo los canales
+     * elegidos y la vista: el selector de canales muestra cuántos esperan en cada uno.
+     *
+     * @return array<int, int>
+     */
+    private function channelCounts(Request $request): array
+    {
+        $query = $this->filteredConversations($request, except: ['channels', 'view']);
+        $this->applyViewFilter($query, 'unread');
+
+        return $query->reorder()
+            ->groupBy('conversations.channel_id')
+            ->selectRaw('conversations.channel_id, COUNT(*) AS total')
+            ->pluck('total', 'channel_id')
+            ->map(fn ($total) => (int) $total)
+            ->all();
     }
 
     /**
@@ -1063,7 +1082,11 @@ class ConversationController extends Controller
             ...$extra,
             'awaiting_human' => 'sometimes|boolean',
             'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
-            'channel_type' => 'sometimes|integer',
+            'channel_ids' => ['sometimes', 'string', 'max:2000', 'regex:/^\d+(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail) {
+                if (substr_count((string) $value, ',') >= 200) {
+                    $fail('channel_ids admite hasta 200 canales.');
+                }
+            }],
             'groups_only' => 'sometimes|boolean',
             'stages' => 'sometimes|string|max:1000',
             'ads' => 'sometimes|string|max:2000',
@@ -1075,10 +1098,13 @@ class ConversationController extends Controller
     /**
      * Chats visibles para el usuario con los filtros de la bandeja aplicados
      * (todos salvo `search`, la búsqueda en mensajes), compartido por index y
-     * counts. `$except` deja afuera un filtro para contar sus opciones.
+     * counts. `$except` deja afuera filtros para contar sus opciones.
+     *
+     * @param  string|list<string>|null  $except
      */
-    private function filteredConversations(Request $request, ?string $except = null): Builder
+    private function filteredConversations(Request $request, string|array|null $except = null): Builder
     {
+        $except = (array) $except;
         $user = $request->user();
         $query = Conversation::query()->visibleTo($user);
 
@@ -1093,12 +1119,9 @@ class ConversationController extends Controller
             $query->where('contact_id', $request->query('contact_id'));
         }
 
-        if ($request->filled('channel_id')) {
-            $query->where('conversations.channel_id', $request->integer('channel_id'));
-        }
-
-        if ($request->filled('channel_type')) {
-            $query->whereIn('conversations.channel_id', Channel::where('type', $request->integer('channel_type'))->select('id'));
+        if ($request->filled('channel_ids') && ! in_array('channels', $except, true)) {
+            $channelIds = array_values(array_unique(array_map('intval', explode(',', (string) $request->query('channel_ids')))));
+            $query->whereIn('conversations.channel_id', $channelIds);
         }
 
         if ($request->boolean('groups_only')) {
@@ -1129,15 +1152,15 @@ class ConversationController extends Controller
             $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
         }
 
-        if ($request->filled('ads') && $except !== 'ads') {
+        if ($request->filled('ads') && ! in_array('ads', $except, true)) {
             $this->applyAdFilter($query, (string) $request->query('ads'));
         }
 
-        if ($request->filled('view') && $except !== 'view') {
+        if ($request->filled('view') && ! in_array('view', $except, true)) {
             $this->applyViewFilter($query, (string) $request->query('view'));
         }
 
-        if ($except !== 'stages') {
+        if (! in_array('stages', $except, true)) {
             $this->applyStageFilter($query, $request);
         }
 
