@@ -4302,7 +4302,11 @@
         "auto": "The AI moves leads on its own when an exact quote or a system fact proves it. Everything else stays as a suggestion."
       },
       "context": "Business context",
-      "contextHint": "What you sell, how customers arrive and how a sale closes. The AI reads it before every chat.",
+      "contextHint": "What you sell, how customers arrive and how a sale closes. The AI reads it before every chat. When you turn the AI on, it fills itself in from the assistant prompt, the website and the catalog.",
+      "contextDrafted": "The AI wrote this from what you already had set up. Review it and fix anything that isn't right.",
+      "contextGenerate": "Generate with AI",
+      "contextRegenerate": "Regenerate",
+      "draftError": "The context couldn't be generated",
       "contextPlaceholder": "E.g.: Online baby clothing store. Customers come from Meta ads and sales close with the WhatsApp purchase form.",
       "save": "Save context",
       "saved": "AI qualification updated",
@@ -4354,7 +4358,10 @@
       "unlock": "Unlock {{name}} for the AI",
       "lockedHint": "Locked: the AI only suggests moving leads in or out of this stage.",
       "unlockedHint": "The AI can move leads into and out of this stage.",
-      "hint": "The criteria say when a lead belongs to the stage. Lock the stages only a person decides."
+      "hint": "The criteria say when a lead belongs to the stage. Lock the stages only a person decides.",
+      "suggestCriteria": "Suggest criteria for {{name}} with AI",
+      "suggestCriteriaHint": "The AI writes the criteria looking at the rest of the pipeline and saves them. It replaces the current ones.",
+      "suggestError": "The criteria couldn't be suggested"
     }
   }
 }
