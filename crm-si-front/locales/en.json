@@ -921,14 +921,9 @@
     "connectManual": "Create Manual Channel",
     "importTemplates": "Import templates",
     "newChat": "New chat",
-    "channels": "Channels",
     "connected": "Connected",
     "disconnected": "Disconnected",
-    "loadingChannels": "Loading channels...",
-    "errorChannels": "Error loading channels",
     "retry": "Retry",
-    "noChannels": "No channels available",
-    "noChannelsDesc": "You have no configured channels",
     "readOnly": "Read only",
     "disconnectedLabel": "Disconnected",
     "noSearchResults": "No results",
@@ -1265,6 +1260,37 @@
       "active": "Filtered stages",
       "remove": "Remove {{stage}}"
     },
+    "channelScope": {
+      "label": "Channels",
+      "triggerLabel": "Channels: {{value}}",
+      "loading": "Loading channels",
+      "all": "All channels",
+      "allOfType": "All {{type}}",
+      "count": "{{count}} channels",
+      "byType": "By type",
+      "channels": "Channels",
+      "disconnected": "Disconnected ({{count}})",
+      "reconnect": "Reconnect",
+      "manage": "Manage channels",
+      "search": "Search channel",
+      "noMatches": "No channel matches your search.",
+      "unreadElsewhere": "There are unread chats in channels you are not viewing",
+      "unreadCount": "{{count}} unread",
+      "loadError": "Channels could not be loaded.",
+      "done": "Done",
+      "showResults": "Show {{count}} chats",
+      "saveFailed": "We couldn't save your channel selection. It stays applied in this session.",
+      "emptySelection": {
+        "title": "No chats in this selection",
+        "description": "Try other channels or view them all together.",
+        "action": "View all channels"
+      },
+      "noChannels": {
+        "title": "No channels yet",
+        "adminDesc": "Connect WhatsApp, Instagram, Facebook or an email to start receiving chats.",
+        "employeeDesc": "You have no channels assigned yet. Ask an admin for them."
+      }
+    },
     "chatStageLabel": "Chat stage",
     "opportunities": "Opportunities",
     "opportunitiesOfChat": "Opportunities in this chat",
@@ -1504,7 +1530,6 @@
         "description": "Archived conversations stay here and return to the inbox if the contact writes again."
       }
     },
-    "openChannels": "Open channels",
     "headerActions": "Chat actions",
     "searchPlaceholder": "Search conversations…",
     "connectChannelNamed": "Connect {{name}}",
@@ -1815,15 +1840,14 @@
     "disconnect": "Disconnect",
     "integrationUpdated": "Integration updated",
     "integrationUpdatedDesc": "Integration status updated successfully",
-    "channels": "Contacts by channel",
-    "channelActive": "Active",
+    "channels": "Channels",
+    "channelsCard": {
+      "subtitle": "Rename your channels, turn AI on or off, set up handoffs and check contact imports.",
+      "empty": "No channels connected."
+    },
     "addChannel": "Add Channel",
     "contactSync": {
-      "whatsapp": "WhatsApp",
-      "subtitle": "Check whether each channel's contacts reached the CRM.",
       "refresh": "Refresh",
-      "empty": "No WhatsApp channels connected.",
-      "disconnected": "Disconnected",
       "loadError": "Could not check",
       "completed": "{{count}} contacts imported",
       "syncing": "Bringing in contacts…",

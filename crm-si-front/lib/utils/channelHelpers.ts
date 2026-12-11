@@ -52,13 +52,6 @@ export function isChannelConnected(channel: Channel): boolean {
 }
 
 /**
- * Obtiene el número de conversaciones del canal
- */
-export function getChannelConversationsCount(channel: Channel): number {
-  return channel.conversations_count || 0;
-}
-
-/**
  * Helper para determinar si un canal soporta envío automático de mensajes
  */
 export function canSendMessages(type: ChannelType): boolean {

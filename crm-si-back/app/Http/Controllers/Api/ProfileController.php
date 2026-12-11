@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 
 /**
@@ -132,6 +134,53 @@ class ProfileController extends Controller
             $preferences['dashboard_order'] = array_values($validated['order']);
         }
         $user->forceFill(['preferences' => $preferences])->save();
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
+    /**
+     * Canales elegidos en Chats en el workspace activo: tipos completos y
+     * canales sueltos. null la borra y la bandeja vuelve a mostrar todos.
+     * Cada workspace guarda la suya: elegir en uno no toca a los demás.
+     */
+    public function updateChatsChannels(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'selection' => ['present', 'nullable', 'array:types,channel_ids'],
+        ]);
+        // Una de las dos listas suele venir vacía (sólo canales sueltos o sólo tipos): `present`, no `required`.
+        if ($validated['selection'] !== null) {
+            $validated = $request->validate([
+                'selection' => ['array:types,channel_ids'],
+                'selection.types' => ['present', 'array', 'max:4'],
+                'selection.types.*' => ['string', 'distinct', Rule::in(['whatsapp', 'instagram', 'facebook', 'mail'])],
+                'selection.channel_ids' => ['present', 'array', 'max:200'],
+                'selection.channel_ids.*' => ['integer', 'min:1', 'distinct'],
+            ]);
+        }
+
+        // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
+        // para este pedido, y save() lo escribiría como workspace legado del usuario.
+        $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
+        $preferences = $stored->preferences ?? [];
+        $byWorkspace = $preferences[User::CHATS_CHANNELS_BY_WORKSPACE] ?? [];
+        if ($validated['selection'] === null) {
+            unset($byWorkspace[$user->tenant_id]);
+        } else {
+            $byWorkspace[$user->tenant_id] = [
+                'types' => array_values($validated['selection']['types']),
+                'channel_ids' => array_map('intval', array_values($validated['selection']['channel_ids'])),
+            ];
+        }
+        if ($byWorkspace === []) {
+            unset($preferences[User::CHATS_CHANNELS_BY_WORKSPACE]);
+        } else {
+            $preferences[User::CHATS_CHANNELS_BY_WORKSPACE] = $byWorkspace;
+        }
+        $stored->forceFill(['preferences' => $preferences])->save();
+        $user->setAttribute('preferences', $preferences);
 
         return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
     }

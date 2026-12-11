@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic"
 import { SidebarLayout } from "@/components/SidebarLayout"
 import { BrandPilot } from "@/components/brand/BrandPilot"
-import { ChatFilters } from "@/components/chat/ChatFilters"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -29,9 +28,9 @@ const NewGroupDialog = dynamic(
 )
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
-import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error"
-import { AiFeedbackRating, AiInterventionReason, FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
-import { ChannelType, filterTypeToChannelType } from "@/data/enums"
+import type { ChannelErrorDetail } from "@/lib/channel-error"
+import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { ChatQuickBar } from "@/components/ChatQuickBar"
@@ -98,14 +97,13 @@ import { MailMessageInput } from "@/components/chat/MailMessageInput"
 import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
 import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
-import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
-import { ChannelsList } from "@/components/chat/ChannelsList"
-import { getChannels, getChannelsWithAiStatus, updateChannelName, updateChannelHandoffSettings, updateChannelAiEnabled, syncMailChannel, disconnectChannel, type ChannelHandoffSettings, type TenantAiStatus } from "@/lib/api/channels"
+import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
+import { getChannels, getChannelsWithAiStatus, type TenantAiStatus } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
 import { updateWhatsAppGroup } from "@/lib/api/whatsapp-groups"
 import { isExpectedBusinessErrorMessage } from "@/lib/observability/sentry"
-import { ChannelHeader } from "@/components/chat/AccountHeader"
-import { useConversationFilters } from "@/hooks/useConversationFilters"
+import { useChatsChannelScope } from "@/hooks/useChatsChannelScope"
+import { normalizeScope, resolveScopeChannelIds, scopeTypeOf, type ScopeChannelType } from "@/lib/chats/channel-scope"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilterMenu"
 import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
@@ -147,7 +145,6 @@ import {
   MessageCircle,
   MailOpen,
   Megaphone,
-  Menu,
   MoreHorizontal,
   Search,
   Tags,
@@ -183,6 +180,14 @@ function matchesConversationView(conversation: Conversation, view: ConversationV
  */
 type ConnectableChannel = "whatsapp" | "instagram" | "messenger" | "mail"
 
+/** Reconectar un canal es volver a conectarlo con su proveedor: Facebook entra por Messenger. */
+const CONNECTABLE_BY_SCOPE_TYPE: Record<ScopeChannelType, ConnectableChannel> = {
+  whatsapp: "whatsapp",
+  instagram: "instagram",
+  facebook: "messenger",
+  mail: "mail",
+}
+
 type BroadcastTarget =
   | { channelId: number; ids: number[]; skippedCount: number }
   | { error: "mixedChannels" | "noWhatsApp" }
@@ -207,7 +212,6 @@ interface ChatsCompactHeaderProps {
   searchQuery: string
   onSearchChange: (query: string) => void
   onConnectChannel: (channelType?: ConnectableChannel) => void
-  onOpenChannels: () => void
   /**
    * En mobile la vista es una pila: al abrir un hilo, la lista de
    * conversaciones deja de estar en pantalla y este encabezado pierde sentido
@@ -221,7 +225,6 @@ function ChatsCompactHeader({
   searchQuery,
   onSearchChange,
   onConnectChannel,
-  onOpenChannels,
   hideOnMobile = false,
 }: ChatsCompactHeaderProps) {
   const { t } = useTranslation()
@@ -232,15 +235,6 @@ function ChatsCompactHeader({
       }`}
     >
       <div className="flex h-18.75 items-center gap-3 px-4 md:px-6">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onOpenChannels}
-          aria-label={t("chats.openChannels")}
-          className="md:hidden"
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
         {/* Sin ícono ni subtítulo: el ✦ es el símbolo de la IA, y "Bandeja omnicanal" repetía el título. */}
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-foreground">Chats</h1>
 
@@ -376,16 +370,12 @@ export default function ChatsPage() {
   const chatIdNumber = chatIdFromUrl ? parseInt(chatIdFromUrl, 10) : null
 
 
-  const [selectedChannel, setSelectedChannel] = useState<number | null>(null)
-  const [selectedChannelId, setSelectedChannelId] = useState<number | null>(null)
   const [isContactInfoOpen, setIsContactInfoOpen] = useState(false)
   // Conversación con el buscador del hilo abierto: con el id (y no un booleano) cambiar de chat lo cierra solo.
   const [threadSearchFor, setThreadSearchFor] = useState<number | null>(null)
   const contactInfoTriggerRef = useRef<HTMLElement | null>(null)
   const isLgViewport = useSyncExternalStore(subscribeToLgViewport, getLgViewportSnapshot, getLgViewportServerSnapshot)
-  const [isChannelsSheetOpen, setIsChannelsSheetOpen] = useState(false)
   const [isMailConnectOpen, setMailConnectOpen] = useState(false)
-  const [activeFilter, setActiveFilter] = useState<FilterType>("todos")
   const [tagFilterSlugs, setTagFilterSlugs] = useState<string[]>([])
   const [stageFilter, setStageFilter] = useState<string[]>([])
   const [adFilter, setAdFilter] = useState<string[]>([])
@@ -395,7 +385,8 @@ export default function ChatsPage() {
   const [messageSearchResults, setMessageSearchResults] = useState<Conversation[]>([])
   const [isSearchingMessages, setIsSearchingMessages] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [isChannelsLoading, setIsChannelsLoading] = useState(false)
+  // true desde el inicio: la bandeja espera los canales para resolver una selección por tipo.
+  const [isChannelsLoading, setIsChannelsLoading] = useState(true)
   // Escribe el borrador del composer sin suscribirse: tipear no re-renderiza la página.
   const setMessage = useComposerStore((state) => state.setDraft)
   const [channels, setChannels] = useState<Channel[]>([])
@@ -537,7 +528,6 @@ export default function ChatsPage() {
     }
   }, [selectedConversationId, addToast, t])
 
-  const activeChannel = useMemo(() => channels.find((channel) => channel.id === selectedChannelId), [channels, selectedChannelId])
 
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
@@ -608,11 +598,37 @@ export default function ChatsPage() {
     return () => clearTimeout(timer)
   }, [searchQuery])
 
+  // Canales de la bandeja: la selección guardada del usuario contra los canales que puede ver.
+  const [channelScope, setChannelScope] = useChatsChannelScope()
+  // "Todos los WhatsApp" son ids recién con los canales cargados: hasta entonces la lista espera (salvo con "Todos").
+  const scopeResolvable = channelScope === null || !isChannelsLoading || channels.length > 0
+  // La selección que vale: sin canales vigentes (ids viejos, carga fallida) cae a "Todos", y el menú muestra lo mismo que se pide.
+  const effectiveScope = useMemo(
+    () => (scopeResolvable ? normalizeScope(channelScope, channels) : channelScope),
+    [scopeResolvable, channelScope, channels],
+  )
+  const scopeChannelKey = useMemo(() => {
+    const ids = resolveScopeChannelIds(effectiveScope, channels)
+    return ids === null ? "all" : ids.join(",")
+  }, [effectiveScope, channels])
+  // Tildar varios canales seguidos es un solo pedido: la lista toma la selección cuando se calma.
+  const [settledChannelKey, setSettledChannelKey] = useState<string | null>(null)
+  if (settledChannelKey === null && scopeResolvable) setSettledChannelKey(scopeChannelKey)
+  useEffect(() => {
+    if (settledChannelKey === null || settledChannelKey === scopeChannelKey) return
+    const timer = setTimeout(() => setSettledChannelKey(scopeChannelKey), 300)
+    return () => clearTimeout(timer)
+  }, [scopeChannelKey, settledChannelKey])
+  const listReady = settledChannelKey !== null
+  const listChannelIds = useMemo(
+    () => (settledChannelKey && settledChannelKey !== "all" ? settledChannelKey.split(",").map(Number) : undefined),
+    [settledChannelKey],
+  )
+
   // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
-  const channelTypeFilter = filterTypeToChannelType(activeFilter)
   const listFilters = useMemo<ConversationListFilters>(
-    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, channelType: channelTypeFilter, groupsOnly, term: settledSearch }),
-    [tagFilterSlugs, stageFilter, adFilter, channelTypeFilter, groupsOnly, settledSearch],
+    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch }),
+    [tagFilterSlugs, stageFilter, adFilter, listChannelIds, groupsOnly, settledSearch],
   )
   const listFiltersRef = useRef(listFilters)
   useEffect(() => {
@@ -625,14 +641,15 @@ export default function ChatsPage() {
   const [chatCountsVersion, setChatCountsVersion] = useState(0)
   const refreshChatCounts = useCallback(() => setChatCountsVersion((version) => version + 1), [])
   useEffect(() => {
+    if (!listReady) return
     const controller = new AbortController()
-    getConversationCounts({ channelId: selectedChannelId, view: viewType, filters: listFilters }, controller.signal)
+    getConversationCounts({ view: viewType, filters: listFilters }, controller.signal)
       .then(setChatCounts)
       .catch(() => {
         if (!controller.signal.aborted) setChatCounts(undefined)
       })
     return () => controller.abort()
-  }, [selectedChannelId, viewType, listFilters, chatCountsVersion])
+  }, [listReady, viewType, listFilters, chatCountsVersion])
   // Lo que mostraría la vista actual con los filtros elegidos: el botón "Mostrar N resultados" de los menús.
   const viewResultCount = viewType === "review" ? undefined : chatCounts?.views[viewType]
   // Cada mensaje puede mover los números (no leídos, derivadas, chats nuevos): se piden de nuevo cuando la ráfaga se calma.
@@ -660,7 +677,7 @@ export default function ChatsPage() {
     const requestVersion = ++awaitingRequestVersion.current
     try {
       // Con los filtros de la lista: sin ellos, una búsqueda mostraría además todas las derivadas.
-      const result = await getConversationsCursorPage({ channelId: selectedChannelId, awaitingHuman: true, perPage: 100, filters: listFiltersRef.current })
+      const result = await getConversationsCursorPage({ awaitingHuman: true, perPage: 100, filters: listFiltersRef.current })
       if (requestVersion !== awaitingRequestVersion.current) return
       const waiting = new Map(result.data.map((conversation) => [conversation.id, conversation]))
       setConversations((current) => {
@@ -675,7 +692,7 @@ export default function ChatsPage() {
     } catch {
       // Es un complemento de la lista: si falla, la bandeja sigue con lo que ya cargó.
     }
-  }, [selectedChannelId])
+  }, [])
 
   const loadConversationPage = useCallback(async (reset = false) => {
     if (!reset && (!hasMoreConversationsRef.current || isLoadingMoreConversationsRef.current)) return
@@ -695,7 +712,6 @@ export default function ChatsPage() {
     try {
       const result = await getConversationsCursorPage({
         cursor: reset ? null : conversationCursorRef.current,
-        channelId: selectedChannelId,
         filters: listFilters,
       })
       if (requestVersion !== conversationRequestVersion.current) return
@@ -727,7 +743,7 @@ export default function ChatsPage() {
         isLoadingMoreConversationsRef.current = false
       }
     }
-  }, [addToast, selectedChannelId, listFilters, syncAwaitingHuman, t])
+  }, [addToast, listFilters, syncAwaitingHuman, t])
 
   const isTemplateFallbackContent = useCallback((content?: string) => {
     if (!content) return false;
@@ -919,9 +935,6 @@ export default function ChatsPage() {
     onCheckoutUpdated: () => setSystemEventsRefreshKey((k) => k + 1),
   });
 
-  const selectedChannelIdRef = useRef(selectedChannelId);
-  useEffect(() => { selectedChannelIdRef.current = selectedChannelId; }, [selectedChannelId]);
-
   const awaitingSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mergeLatestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => {
@@ -939,7 +952,7 @@ export default function ChatsPage() {
     clearTimeout(mergeLatestTimer.current)
     mergeLatestTimer.current = setTimeout(() => {
       const requestVersion = conversationRequestVersion.current
-      getConversationsCursorPage({ channelId: selectedChannelIdRef.current, filters: listFiltersRef.current })
+      getConversationsCursorPage({ filters: listFiltersRef.current })
         .then((page) => {
           if (requestVersion !== conversationRequestVersion.current) return
           const known = new Set(conversationsRef.current.map((conversation) => conversation.id))
@@ -947,11 +960,6 @@ export default function ChatsPage() {
           if (fresh.length === 0) return
           const freshIds = new Set(fresh.map((conversation) => conversation.id))
           setConversations((current) => [...fresh, ...current.filter((conversation) => !freshIds.has(conversation.id))])
-          // Puede ser un chat nuevo: el contador de cada canal cambia.
-          getChannelsWithAiStatus().then((result) => {
-            setChannels(result.channels)
-            setTenantAiStatus(result.aiStatus)
-          }).catch(() => {})
         })
         .catch(() => {})
     }, 1500)
@@ -1033,29 +1041,18 @@ export default function ChatsPage() {
   }, [addToast, hasMore, isLoadingMoreMessages, page, selectedConversationId, t])
 
 
-  const {
-    filteredConversations,
-    connectedChannels,
-    disconnectedChannels,
-  } = useConversationFilters({
-    conversations,
-    channels,
-    activeFilter,
-    selectedChannelId,
-  })
-
   const tagFilteredConversations = useMemo(() => {
-    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0) return filteredConversations
+    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0) return conversations
 
     const selected = new Set(tagFilterSlugs)
     const stages = new Set(stageFilter)
     const ads = new Set(adFilter)
-    return filteredConversations.filter((conversation) => (
+    return conversations.filter((conversation) => (
       (selected.size === 0 || conversation.tags?.some((tag) => selected.has(tag.slug)))
       && matchesStageFilter(conversation, stages)
       && matchesAdFilter(conversation, ads)
     ))
-  }, [filteredConversations, tagFilterSlugs, stageFilter, adFilter])
+  }, [conversations, tagFilterSlugs, stageFilter, adFilter])
 
   const conversationViewCounts = {
     inbox: chatCounts?.views.inbox ?? null,
@@ -1085,7 +1082,7 @@ export default function ChatsPage() {
 
     let cancelled = false
     setIsSearchingMessages(true)
-    searchConversationsByContent(settledSearch, { channelId: selectedChannelId, view: viewType, filters: listFilters })
+    searchConversationsByContent(settledSearch, { view: viewType, filters: listFilters })
       .then((results) => {
         if (!cancelled) setMessageSearchResults(results)
       })
@@ -1099,7 +1096,7 @@ export default function ChatsPage() {
     return () => {
       cancelled = true
     }
-  }, [settledSearch, selectedChannelId, viewType, listFilters])
+  }, [settledSearch, viewType, listFilters])
 
   // Channels and the first lightweight cursor page are independent.
   useEffect(() => {
@@ -1172,10 +1169,10 @@ export default function ChatsPage() {
     }
   }, [chatIdFromUrl])
 
-  // Reset the cursor whenever the active channel changes.
+  // Primera página con cada cambio de filtros (incluida la selección de canales), cuando ya se sabe cuáles son.
   useEffect(() => {
-    void loadConversationPage(true)
-  }, [loadConversationPage, selectedChannelId]);
+    if (listReady) void loadConversationPage(true)
+  }, [loadConversationPage, listReady]);
 
   // Single effect: fetch conversation with messages when selected
   useEffect(() => {
@@ -1223,7 +1220,7 @@ export default function ChatsPage() {
   // llega por paginación, loadConversationPage ya descarta ids repetidos.
   useEffect(() => {
     if (!currentConversation || currentConversation.id !== selectedConversationId) return;
-    if (selectedChannelId && currentConversation.channelId !== selectedChannelId) return;
+    if (listChannelIds && !listChannelIds.includes(currentConversation.channelId)) return;
     if (isLoading || conversations.some((c) => c.id === currentConversation.id)) return;
     // Con búsqueda, la lista es lo que encontró el backend: sumar el chat abierto la contradiría.
     if (settledSearch) return;
@@ -1237,7 +1234,7 @@ export default function ChatsPage() {
       if (index === -1) return [...prev, entry];
       return [...prev.slice(0, index), entry, ...prev.slice(index)];
     });
-  }, [conversations, currentConversation, isLoading, selectedChannelId, selectedConversationId, settledSearch]);
+  }, [conversations, currentConversation, isLoading, listChannelIds, selectedConversationId, settledSearch]);
 
   useEffect(() => {
     const userId = user?.id;
@@ -1321,15 +1318,6 @@ export default function ChatsPage() {
     }
   }
 
-  const handleFilterChange = (filter: FilterType) => {
-    setActiveFilter(filter)
-    setViewType("inbox")
-    setSelectedChannel(null)
-    setSelectedConversationId(null)
-    setSelectedChannelId(null)
-    router.replace("/chats")
-  }
-
   const handleConversationClick = useCallback((conversationId: number) => {
     setSelectedConversationId(conversationId)
     router.push(`/chats?chat=${conversationId}`)
@@ -1406,112 +1394,6 @@ export default function ChatsPage() {
   const handleThreadSearchOpenChange = useCallback((open: boolean) => {
     setThreadSearchFor(open ? selectedConversationId : null)
   }, [selectedConversationId])
-
-  const handleBackToChannels = useCallback(() => {
-    setSelectedChannel(null)
-    setSelectedChannelId(null)
-    setSelectedConversationId(null)
-    router.replace("/chats")
-  }, [router])
-
-  const handleChannelSelect = useCallback((channelId: number) => {
-    setSelectedChannel(channelId)
-    setSelectedChannelId(channelId)
-
-    setSelectedConversationId(null)
-
-    router.replace("/chats")
-
-  }, [router])
-
-  const handleRenameChannel = useCallback(async (channelId: number, name: string) => {
-    const trimmed = name.trim()
-    if (!trimmed) return
-    try {
-      const updated = await updateChannelName(channelId, trimmed)
-      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, name: updated.name } : c)))
-      addToast({ type: "success", title: t("chats.renameChannelSuccess") })
-    } catch {
-      addToast({ type: "error", title: t("chats.renameChannelError") })
-    }
-  }, [addToast, t])
-
-  // El diálogo se cierra sólo si esto no tira: ante un error queda abierto
-  // para que el usuario corrija o reintente.
-  const handleSaveHandoffSettings = useCallback(async (channelId: number, settings: ChannelHandoffSettings) => {
-    try {
-      const updated = await updateChannelHandoffSettings(channelId, settings)
-      setChannels((prev) => prev.map((c) => (c.id === channelId
-        ? {
-            ...c,
-            handoff_responsible_user_id: updated.handoff_responsible_user_id ?? null,
-            handoff_whatsapp_alert_enabled: updated.handoff_whatsapp_alert_enabled ?? c.handoff_whatsapp_alert_enabled,
-          }
-        : c)))
-      addToast({ type: "success", title: t("chats.handoffSettings.saved") })
-    } catch (err) {
-      addToast({
-        type: "error",
-        title: t("chats.handoffSettings.error"),
-        description: err instanceof Error ? err.message : undefined,
-      })
-      throw err
-    }
-  }, [addToast, t])
-
-  // Optimista: el switch responde al toque y vuelve atrás si el backend falla.
-  const handleToggleChannelAi = useCallback(async (channelId: number, enabled: boolean) => {
-    const name = channels.find((c) => c.id === channelId)?.name ?? ""
-    setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, ai_enabled: enabled } : c)))
-    try {
-      await updateChannelAiEnabled(channelId, enabled)
-      addToast({ type: "success", title: t(enabled ? "chats.channelAi.enabled" : "chats.channelAi.disabled", { name }) })
-    } catch (err) {
-      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, ai_enabled: !enabled } : c)))
-      addToast({
-        type: "error",
-        title: t("chats.channelAi.error"),
-        description: err instanceof Error ? err.message : undefined,
-      })
-    }
-  }, [channels, addToast, t])
-
-  // Sincronización manual de una casilla de email. El backend sólo encola el
-  // job, así que confirmamos el pedido: los mensajes llegan por websocket.
-  const handleSyncMailChannel = useCallback(async (channelId: number) => {
-    try {
-      await syncMailChannel(channelId)
-      addToast({ type: "success", title: t("chats.mailSyncQueued") })
-    } catch (err) {
-      const title = err instanceof ChannelError
-        ? (err.detail.message || (err.detail.code ? t(`chats.${err.detail.code}`) : t("chats.mailSyncError")))
-        : t("chats.mailSyncError")
-      addToast({ type: "error", title })
-    }
-  }, [addToast, t])
-
-  // Desconexión "blanda": el canal pasa a la sección "Desconectados" pero
-  // conserva su historial. Si era el canal seleccionado, hay que volver al
-  // listado — si no, la bandeja queda filtrada por un canal ya no clickeable.
-  const handleDisconnectChannel = useCallback(async (channelId: number) => {
-    try {
-      const { warnings } = await disconnectChannel(channelId)
-      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, status: "disconnected" } : c)))
-      if (selectedChannelIdRef.current === channelId) {
-        setSelectedChannel(null)
-        setSelectedChannelId(null)
-        setSelectedConversationId(null)
-      }
-      if (warnings.length > 0) {
-        addToast({ type: "info", title: t("chats.disconnectChannelWarning"), description: warnings.join(" ") })
-      } else {
-        addToast({ type: "success", title: t("chats.disconnectChannelSuccess") })
-      }
-    } catch (err) {
-      const title = err instanceof Error && err.message ? err.message : t("chats.disconnectChannelError")
-      addToast({ type: "error", title })
-    }
-  }, [addToast, t])
 
   // Devuelve el rollback que TemplatePicker invoca si el envío falla.
   const handleSendTemplate = (content: string) => {
@@ -2444,21 +2326,52 @@ export default function ChatsPage() {
       </div>
   )
 
-  const renderChannelsSidebar = (
-    onChannelSelect: (channelId: number) => void,
-    onConnectChannelClick: (channelType?: ConnectableChannel) => void,
-    { withViewTabs }: { withViewTabs: boolean },
-  ) => (
+  const canManageChannels = canUpdateChannels || canDisconnectChannels
+
+  /** Desplegable de canales; "bar" va sobre la lista ancha, "rail" encabeza la columna con un chat abierto. */
+  const renderChannelScopeMenu = (variant: "bar" | "rail") => (
+    <ChannelScopeMenu
+      channels={channels}
+      scope={effectiveScope}
+      onChange={setChannelScope}
+      loading={isChannelsLoading}
+      loadFailed={channelsLoadFailed}
+      onRetry={() => setChannelsReloadKey((key) => key + 1)}
+      unreadByChannel={chatCounts?.channels}
+      variant={variant}
+      canManage={canManageChannels}
+      onReconnect={canUpdateChannels ? (channel) => {
+        const type = scopeTypeOf(channel)
+        if (type) handleConnectChannel(CONNECTABLE_BY_SCOPE_TYPE[type])
+      } : undefined}
+      resultCount={viewResultCount}
+      footerAction={(
+        // En escritorio "Conectar canal" ya está en el encabezado; en el teléfono va al pie del selector.
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" className="w-full justify-center gap-2 bg-transparent">
+              <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+              {t("chats.connectChannel")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-[--radix-dropdown-menu-trigger-width]">
+            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
+              <DropdownMenuItem key={key} onClick={() => handleConnectChannel(key)}>
+                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} aria-hidden="true" />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    />
+  )
+
+  /** Sobre la lista ancha: canales y filtros en una fila, las vistas debajo. */
+  const renderListHeader = () => (
     <>
-      {withViewTabs && renderViewTabs()}
-
-      <ChatFilters
-        activeFilter={activeFilter}
-        onFilterChange={handleFilterChange}
-        availableChannelTypes={["whatsapp", "instagram", "facebook"]}
-      />
-
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5">
+        {renderChannelScopeMenu("bar")}
         <TagFilterMenu
           selectedSlugs={tagFilterSlugs}
           onChange={setTagFilterSlugs}
@@ -2471,70 +2384,21 @@ export default function ChatsPage() {
           counts={chatCounts?.stages}
           countsLoading={chatCounts === null}
           resultCount={viewResultCount}
-          onShowResults={() => setIsChannelsSheetOpen(false)}
         />
         <AdFilterMenu
           selected={adFilter}
           onChange={setAdFilter}
           counts={chatCounts?.ads}
           resultCount={viewResultCount}
-          onShowResults={() => setIsChannelsSheetOpen(false)}
         />
       </div>
-
-      <div className="flex-1 overflow-y-auto">
-        <ChannelsList
-          channels={connectedChannels.concat(disconnectedChannels)}
-          selectedChannel={selectedChannel}
-          activeFilter={activeFilter}
-          isLoading={isChannelsLoading}
-          error={channelsLoadFailed ? new Error(t("chats.loadAccountsErrorDesc")) : null}
-          onRetry={() => setChannelsReloadKey((key) => key + 1)}
-          onChannelSelect={onChannelSelect}
-          onRenameChannel={canUpdateChannels ? handleRenameChannel : undefined}
-          onSyncMailChannel={canUpdateChannels ? handleSyncMailChannel : undefined}
-          onDisconnectChannel={canDisconnectChannels ? handleDisconnectChannel : undefined}
-          onSaveHandoffSettings={canUpdateChannels ? handleSaveHandoffSettings : undefined}
-          onToggleChannelAi={canUpdateChannels ? handleToggleChannelAi : undefined}
-          tenantAiStatus={tenantAiStatus}
-        />
-      </div>
-
-      {/* En escritorio "Conectar canal" ya está en el encabezado; acá sólo hace falta en el menú del teléfono. */}
-      <div className="border-t border-border p-4 md:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" className="w-full justify-center gap-2 bg-transparent">
-              <Zap className="h-4 w-4 text-primary" />
-              {t("chats.connectChannel")}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[--radix-dropdown-menu-trigger-width]">
-            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
-              <DropdownMenuItem key={key} onClick={() => onConnectChannelClick(key)}>
-                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
-                {label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {renderViewTabs()}
     </>
   )
-
-  const handleMobileChannelSelect = (channelId: number) => {
-    handleChannelSelect(channelId)
-    setIsChannelsSheetOpen(false)
-  }
 
   const listedConversations = groupsOnly
     ? visibleConversations.filter((c) => c.kind === "group")
     : visibleConversations
-
-  const handleMobileConnectChannel = (channelType?: ConnectableChannel) => {
-    setIsChannelsSheetOpen(false)
-    handleConnectChannel(channelType)
-  }
 
   return (
     <SidebarLayout>
@@ -2543,19 +2407,8 @@ export default function ChatsPage() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onConnectChannel={handleConnectChannel}
-        onOpenChannels={() => setIsChannelsSheetOpen(true)}
         hideOnMobile={Boolean(selectedConversationId)}
       />
-
-      <Sheet open={isChannelsSheetOpen} onOpenChange={setIsChannelsSheetOpen}>
-        <SheetContent
-          side="left"
-          className="flex w-[320px] flex-col gap-0 p-0 sm:max-w-[360px] md:hidden"
-        >
-          <SheetTitle className="sr-only">{t("chats.channels")}</SheetTitle>
-          {renderChannelsSidebar(handleMobileChannelSelect, handleMobileConnectChannel, { withViewTabs: false })}
-        </SheetContent>
-      </Sheet>
 
       {/* `flex-1 min-h-0` en vez de `h-[calc(100vh-75px)]`: el 75px era un
           número mágico que sólo valía para el encabezado de escritorio. En
@@ -2563,59 +2416,49 @@ export default function ChatsPage() {
           todo con un hilo abierto, así que ninguna constante sirve para los
           tres casos. El flex mide lo que sobra, siempre. */}
       <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
-        {/* Con un hilo abierto, la columna de canales cede su lugar a la
-            lista de conversaciones (salvo en pantallas muy anchas, donde
-            entran las tres): saltar de un chat a otro no debería obligar a
-            volver atrás. */}
-        <div
-          className={`hidden w-[360px] flex-col border-r border-border bg-card lg:w-[380px] ${
-            selectedConversationId ? "2xl:flex" : "md:flex"
-          }`}
-        >
-          {renderChannelsSidebar(handleChannelSelect, handleConnectChannel, { withViewTabs: true })}
-        </div>
-
         {selectedConversationId && (
           <aside
             aria-label={t("chats.conversationRail.label")}
             className="hidden w-[300px] shrink-0 flex-col border-r border-border bg-card md:flex lg:w-[340px]"
           >
-            {/* Con un chat abierto la columna de filtros no está: la vista se cambia desde acá. */}
-            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2 text-sm font-semibold" aria-label={t("chats.views.switch")}>
-                    <span className="truncate">{t(`chats.views.${viewType}`)}</span>
-                    {activeChannel && <span className="truncate font-normal text-muted-foreground">· {activeChannel.name}</span>}
-                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-56">
-                  <DropdownMenuRadioGroup value={viewType} onValueChange={(value) => selectView(value as ConversationView)}>
-                    {viewOptions.map((item) => (
-                      <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
-                        <span className="flex-1">{item.label}</span>
-                        <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
-                          {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
-                        </span>
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
-              {viewResultCount !== undefined && (
-                <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                  {viewResultCount}
-                </span>
-              )}
+            {/* Con un chat abierto, la columna lleva arriba los canales y la vista: se cambian sin cerrar el chat. */}
+            <div className="flex shrink-0 flex-col gap-0.5 border-b border-border px-2 py-2">
+              {renderChannelScopeMenu("rail")}
+              <div className="flex items-center justify-between gap-2">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2 text-sm font-semibold" aria-label={t("chats.views.switch")}>
+                      <span className="truncate">{t(`chats.views.${viewType}`)}</span>
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-56">
+                    <DropdownMenuRadioGroup value={viewType} onValueChange={(value) => selectView(value as ConversationView)}>
+                      {viewOptions.map((item) => (
+                        <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
+                          <span className="flex-1">{item.label}</span>
+                          <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
+                            {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
+                          </span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
+                {viewResultCount !== undefined && (
+                  <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                    {viewResultCount}
+                  </span>
+                )}
+              </div>
             </div>
             <ConversationList
               compact
               conversations={listedConversations}
               channels={channels}
               aiActive={tenantAiStatus === "active"}
-              isLoading={isLoading && listedConversations.length === 0}
+              isLoading={(isLoading || !listReady) && listedConversations.length === 0}
               selectedConversationId={selectedConversationId}
               onConversationClick={handleConversationClick}
               messageResults={messageSearchResults}
@@ -2632,22 +2475,7 @@ export default function ChatsPage() {
         {/* Panel principal */}
         <div className="flex-1 bg-background flex flex-col overflow-hidden min-h-0">
 
-          {/* En el teléfono no hay columna de filtros: las vistas se muestran sobre la lista. */}
-          {!selectedConversationId && <div className="md:hidden">{renderViewTabs()}</div>}
-
-          {!selectedChannelId && !selectedConversationId && (
-            <div className="hidden md:block">
-              <FilteredConversationsHeader view={viewType} activeFilter={activeFilter} />
-            </div>
-          )}
-
-          {selectedChannelId && !selectedConversationId && activeChannel && (
-
-            <ChannelHeader
-              channel={activeChannel}
-              onBack={handleBackToChannels}
-            />
-          )}
+          {!selectedConversationId && renderListHeader()}
 
           {!selectedConversationId && viewType === "review" && (
             <MailReviewInbox
@@ -2804,7 +2632,7 @@ export default function ChatsPage() {
                 conversations={listedConversations}
                 channels={channels}
                 aiActive={tenantAiStatus === "active"}
-                isLoading={isLoading}
+                isLoading={isLoading || !listReady}
                 selectedConversationId={selectedConversationId}
                 onConversationClick={handleConversationClick}
                 selectionMode={selectionMode}
@@ -2833,6 +2661,21 @@ export default function ChatsPage() {
                             setAdFilter([])
                           },
                         },
+                      }
+                    // Lo que se pidió de verdad: una selección guardada sin canales vigentes ya cayó a "Todos".
+                    : listChannelIds !== undefined
+                    ? {
+                        title: t("chats.channelScope.emptySelection.title"),
+                        description: t("chats.channelScope.emptySelection.description"),
+                        action: { label: t("chats.channelScope.emptySelection.action"), onClick: () => setChannelScope(null) },
+                      }
+                    : !isChannelsLoading && !channelsLoadFailed && channels.length === 0
+                    ? {
+                        title: t("chats.channelScope.noChannels.title"),
+                        description: t(canManageChannels ? "chats.channelScope.noChannels.adminDesc" : "chats.channelScope.noChannels.employeeDesc"),
+                        action: canManageChannels
+                          ? { label: t("chats.connectChannel"), onClick: () => handleConnectChannel() }
+                          : undefined,
                       }
                     : { title: t(`chats.empty.${viewType}.title`), description: t(`chats.empty.${viewType}.description`) }
                 }
@@ -3175,7 +3018,7 @@ export default function ChatsPage() {
         open={newGroupOpen}
         onOpenChange={setNewGroupOpen}
         channels={channels}
-        defaultChannelId={selectedChannelId ?? undefined}
+        defaultChannelId={listChannelIds?.length === 1 ? listChannelIds[0] : undefined}
         onCreated={async () => {
           await refreshConversations()
         }}
