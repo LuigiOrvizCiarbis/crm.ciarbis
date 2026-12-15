@@ -14,6 +14,12 @@ class PermissionSeeder extends Seeder
     {
         // Permissions are global (team-agnostic). Only roles + pivots are team-scoped.
         app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+        // findOrCreate busca en la caché de permisos (Redis, 24 h), no en la DB.
+        // Una migración que crea permisos limpia esa caché antes de su commit:
+        // si en ese momento un request la reconstruye, queda sin los permisos
+        // nuevos y acá se intentarían insertar de nuevo (unique violation en el
+        // deploy). Se reconstruye desde la DB ya commiteada.
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         foreach (PermissionCatalog::all() as $name) {
             Permission::findOrCreate($name, 'web');
