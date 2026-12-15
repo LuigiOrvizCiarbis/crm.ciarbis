@@ -47,7 +47,11 @@ services:
       resources:
         limits:
           cpus: "1.0"
-          memory: 512M
+          # Va con MaxRequestWorkers en docker/apache/mpm_prefork.conf: con 512M
+          # y 256 workers el contenedor vivía en el límite y el kernel mataba
+          # procesos (OOM). Las tareas de artisan del deploy corren en un
+          # contenedor aparte (docker compose run), no dentro de este.
+          memory: 1536M
     healthcheck:
       # /api/health valida DB + Redis (no solo que PHP responda). 503 si algo está caído.
       test: ["CMD", "curl", "-f", "http://localhost:80/api/health"]
