@@ -145,16 +145,18 @@ function compareCustomValues(
   return String(a).localeCompare(String(b), undefined, { numeric: true }) * dir
 }
 
-// Lo manual y lo importado son datos propios: neutro. Lo sincronizado va en el tono informativo
-// porque cambia cómo se edita (sus campos viven en la tienda). Violeta no: es de la IA.
+// Lo manual y lo importado son datos propios: neutro. Lo sincronizado va en tono propio por
+// integración porque cambia cómo se edita (sus campos viven afuera). Violeta no: es de la IA.
 const SOURCE_CHIP_CLASS: Record<string, string> = {
   woocommerce: "border-info/30 bg-info/10 text-info",
+  zonaprop: "border-primary/30 bg-primary/10 text-primary",
 }
 const NEUTRAL_CHIP_CLASS = "border-border bg-muted text-muted-foreground"
 const SOURCE_LABEL_KEY: Record<string, string> = {
   manual: "catalog.source_manual",
   import: "catalog.source_import",
   woocommerce: "catalog.source_woocommerce",
+  zonaprop: "catalog.source_zonaprop",
 }
 
 export function ProductsList() {
@@ -176,7 +178,7 @@ export function ProductsList() {
   const [editing, setEditing] = useState<Product | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
-  // Datos que trae una integración (WooCommerce): se muestran bloqueados.
+  // Datos que trae una integración (WooCommerce, ZonaProp): se muestran bloqueados.
   const managedFields = useMemo(() => new Set(editing?.managed_fields ?? []), [editing])
 
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null)
@@ -810,7 +812,7 @@ export function ProductsList() {
           <div className="space-y-4 py-2">
             {editing && editing.managed_fields.length > 0 && (
               <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
-                {t("catalog.managedByWoo")}
+                {t(editing.source === "zonaprop" ? "catalog.managedByZonaProp" : "catalog.managedByWoo")}
               </p>
             )}
 

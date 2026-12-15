@@ -81,6 +81,7 @@ use App\Http\Controllers\Api\WhatsAppTemplateController;
 use App\Http\Controllers\Api\WooCommerceConfigController;
 use App\Http\Controllers\Api\WooCommerceWebhookController;
 use App\Http\Controllers\Api\WorkspaceController;
+use App\Http\Controllers\Api\ZonaPropConfigController;
 use App\Http\Controllers\FacebookDataDeletionController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\InstagramController;
@@ -605,6 +606,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('woocommerce-config/sync', [WooCommerceConfigController::class, 'sync']);
     Route::post('woocommerce-config/whatsapp-checkout/install', WhatsAppCheckoutInstallController::class);
     Route::post('woocommerce-config/webhooks', [WooCommerceConfigController::class, 'webhooks']);
+
+    // Perfil de ZonaProp por tenant (importa sus avisos al catálogo vía Apify).
+    Route::get('zonaprop-config', [ZonaPropConfigController::class, 'show']);
+    Route::put('zonaprop-config', [ZonaPropConfigController::class, 'update']);
+    Route::post('zonaprop-config/sync', [ZonaPropConfigController::class, 'sync']);
+    Route::post('zonaprop-config/confirm', [ZonaPropConfigController::class, 'confirm']);
+    Route::post('zonaprop-config/reject', [ZonaPropConfigController::class, 'reject']);
 
     // Config de Mercado Pago por tenant (cobro de la compra por WhatsApp).
     Route::get('mercadopago-config', [MercadoPagoConfigController::class, 'show']);

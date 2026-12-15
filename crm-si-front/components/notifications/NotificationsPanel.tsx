@@ -7,6 +7,7 @@ import { enUS, es } from "date-fns/locale"
 import {
   AlertTriangle,
   Bell,
+  Building2,
   CalendarX,
   CheckCheck,
   ClipboardCheck,
@@ -42,9 +43,11 @@ const TYPE_ICONS: Record<NotificationType, LucideIcon> = {
   "scheduled_message.failed": CalendarX,
   "lead.stage_suggested": Sparkles,
   "lead.stage_changed": GitBranch,
+  "zonaprop.found": Building2,
+  "zonaprop.failed": Building2,
 }
 
-const ATTENTION_TYPES = new Set<NotificationType>(["handoff.requested", "import.failed", "channel.token_invalid", "trial.expiring", "scheduled_message.failed"])
+const ATTENTION_TYPES = new Set<NotificationType>(["handoff.requested", "import.failed", "channel.token_invalid", "trial.expiring", "scheduled_message.failed", "zonaprop.failed"])
 
 interface NotificationsPanelProps {
   /** Se llama al abrir una notificación (para cerrar el popover/sheet). */
@@ -70,7 +73,16 @@ export function NotificationsPanel({ onNavigate, className, headerClassName }: N
   const open = (notification: AppNotification) => {
     markRead(notification.id).catch(() => {})
     onNavigate?.()
-    if (notification.data?.url) router.push(notification.data.url)
+    const url = notification.data?.url
+    if (!url) return
+    // router.push a la misma página solo con otro #hash no dispara hashchange
+    // (usa pushState): las secciones que abren un detalle por hash no se enteran.
+    const [path, hash] = url.split("#")
+    if (hash && path === window.location.pathname) {
+      window.location.assign(`#${hash}`)
+    } else {
+      router.push(url)
+    }
   }
 
   const rows = useMemo(

@@ -16,6 +16,8 @@ enum NotificationType: string
     case SCHEDULED_MESSAGE_FAILED = 'scheduled_message.failed';
     case LEAD_STAGE_SUGGESTED = 'lead.stage_suggested';
     case LEAD_STAGE_CHANGED = 'lead.stage_changed';
+    case ZONAPROP_FOUND = 'zonaprop.found';
+    case ZONAPROP_FAILED = 'zonaprop.failed';
 
     /**
      * Obtener todos los valores posibles

@@ -59,6 +59,18 @@ export function IntegrationsSection() {
     void refreshStatuses()
   }, [refreshStatuses, visibleIntegrations])
 
+  useEffect(() => {
+    // Un enlace con #<id> abierto estando ya en esta página (p. ej. desde una notificación).
+    const openFromHash = () => {
+      const detailId = window.location.hash.slice(1)
+      if (detailId && visibleIntegrations.some((def) => def.id === detailId)) {
+        setOpenId(detailId)
+      }
+    }
+    window.addEventListener("hashchange", openFromHash)
+    return () => window.removeEventListener("hashchange", openFromHash)
+  }, [visibleIntegrations])
+
   const openDetail = (id: string) => {
     setOpenId(id)
     window.history.replaceState(null, "", `#${id}`)
