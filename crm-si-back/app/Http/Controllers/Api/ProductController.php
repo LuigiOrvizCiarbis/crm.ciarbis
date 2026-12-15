@@ -8,8 +8,8 @@ use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\ProductField;
 use App\Rules\ValidProductCustomData;
+use App\Services\Catalog\ManagedProductFields;
 use App\Services\ProductImportService;
-use App\Services\WooCommerceCatalogWriter;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -82,9 +82,7 @@ class ProductController extends Controller
 
         $validated = $request->validate($this->rules($request, $product, $providedCustomKeys));
 
-        if ($product->source === WooCommerceCatalogWriter::SOURCE) {
-            $this->assertWooManagedUnchanged($product, $validated);
-        }
+        $this->assertManagedUnchanged($product, $validated);
 
         if (array_key_exists('custom_data', $validated)) {
             $validated['custom_data'] = array_replace(
@@ -109,14 +107,19 @@ class ProductController extends Controller
     }
 
     /**
-     * Los datos que trae el sync de WooCommerce se editan en la tienda: un cambio
-     * hecho acá se perdería en el próximo sync. Se aceptan si vienen sin cambios
-     * (la UI puede reenviar el formulario completo).
+     * Los datos que trae un sync externo (WooCommerce, ZonaProp) se editan en la
+     * fuente: un cambio hecho acá se perdería en el próximo sync. Se aceptan si
+     * vienen sin cambios (la UI puede reenviar el formulario completo).
      *
      * @param  array<string, mixed>  $validated
      */
-    private function assertWooManagedUnchanged(Product $product, array $validated): void
+    private function assertManagedUnchanged(Product $product, array $validated): void
     {
+        $managedKeys = ManagedProductFields::forProduct($product);
+        if ($managedKeys === []) {
+            return;
+        }
+
         $current = [
             'name' => $product->name,
             'price' => $product->price === null ? null : (float) $product->price,
@@ -131,12 +134,11 @@ class ProductController extends Controller
             $incoming['is_active'] = (bool) $incoming['is_active'];
         }
 
-        $managedKeys = WooCommerceCatalogWriter::managedKeys($product->tenant_id);
         $customData = (array) ($validated['custom_data'] ?? []);
 
         $changed = [];
         foreach ($managedKeys as $key) {
-            if (in_array($key, WooCommerceCatalogWriter::MANAGED_COLUMNS, true)) {
+            if (in_array($key, ManagedProductFields::COLUMNS, true)) {
                 if (array_key_exists($key, $incoming) && $incoming[$key] !== $current[$key]) {
                     $changed[] = $key;
                 }
@@ -148,7 +150,7 @@ class ProductController extends Controller
         if ($changed !== []) {
             throw ValidationException::withMessages(array_fill_keys(
                 $changed,
-                'Este dato se sincroniza desde WooCommerce: modificalo en la tienda.',
+                ManagedProductFields::lockedMessage($product->source),
             ));
         }
     }

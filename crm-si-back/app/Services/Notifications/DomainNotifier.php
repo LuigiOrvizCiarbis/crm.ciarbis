@@ -14,6 +14,7 @@ use App\Models\ScheduledMessage;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\ZonaPropConfig;
 use Illuminate\Support\Collection;
 
 /**
@@ -117,6 +118,45 @@ class DomainNotifier
                 'result' => $import->status === 'completed' ? $import->result : null,
                 'url' => $import->resource === 'contacts' ? '/contactos' : '/catalogo',
             ],
+        );
+    }
+
+    /**
+     * La búsqueda de ZonaProp encontró la inmobiliaria y espera confirmación.
+     * Solo a quien la inició: es quien está esperando la respuesta.
+     */
+    public function zonaPropFound(ZonaPropConfig $config): void
+    {
+        if ($config->sync_requested_by === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($config->tenant_id, [$config->sync_requested_by]),
+            $config->tenant_id,
+            NotificationType::ZONAPROP_FOUND,
+            [
+                'publisher_name' => $config->preview['publisher_name'] ?? null,
+                'total' => $config->preview['total'] ?? null,
+                'url' => '/configuracion/integraciones#zonaprop',
+            ],
+        );
+    }
+
+    /**
+     * La búsqueda de ZonaProp que inició la persona no encontró nada o falló.
+     */
+    public function zonaPropFailed(ZonaPropConfig $config, string $error): void
+    {
+        if ($config->sync_requested_by === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($config->tenant_id, [$config->sync_requested_by]),
+            $config->tenant_id,
+            NotificationType::ZONAPROP_FAILED,
+            ['error' => $error, 'url' => '/configuracion/integraciones#zonaprop'],
         );
     }
 
