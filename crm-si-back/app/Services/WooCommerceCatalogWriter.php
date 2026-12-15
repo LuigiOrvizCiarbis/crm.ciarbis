@@ -6,6 +6,7 @@ use App\Enums\ContactFieldType;
 use App\Models\Product;
 use App\Models\ProductField;
 use App\Models\ProductVariant;
+use App\Services\Catalog\ManagedProductFields;
 use Illuminate\Support\Str;
 
 /**
@@ -32,9 +33,6 @@ class WooCommerceCatalogWriter
         'product_url' => ['label' => 'Link en la tienda', 'type' => ContactFieldType::Url],
     ];
 
-    /** Columnas de products que gestiona el sync en productos de WooCommerce. */
-    public const MANAGED_COLUMNS = ['name', 'price', 'description', 'is_active'];
-
     private const STOCK_STATUS_LABELS = [
         'instock' => 'En stock',
         'outofstock' => 'Sin stock',
@@ -43,72 +41,26 @@ class WooCommerceCatalogWriter
 
     private const MAX_CHOICE_LENGTH = 120;
 
-    /**
-     * Claves que el sync pisa en los productos de WooCommerce del tenant: las
-     * columnas propias y los campos gestionados que existen con el tipo
-     * esperado. Un campo propio del tenant con la misma clave y otro tipo no lo
-     * escribe el sync (ver prepareFields), así que sigue siendo editable.
-     *
-     * @return list<string>
-     */
-    public static function managedKeys(int $tenantId): array
-    {
-        $fields = ProductField::forTenant($tenantId)->keyBy('key');
-        $customKeys = array_filter(
-            array_keys(self::MANAGED_FIELDS),
-            fn (string $key): bool => $fields->get($key)?->type === self::MANAGED_FIELDS[$key]['type'],
-        );
-
-        return [...self::MANAGED_COLUMNS, ...$customKeys];
-    }
+    public function __construct(private ManagedProductFields $managedFields) {}
 
     /**
-     * Deja listos los campos gestionados: crea los que faltan y suma a las
-     * opciones de los select los valores nuevos (p. ej. una categoría nueva).
-     * No resucita campos que el tenant borró ni pisa uno propio con otro tipo:
-     * esos se omiten y se informan como skipped.
+     * Deja listos los campos gestionados (ver ManagedProductFields::prepare),
+     * con las categorías nuevas de la página como opciones.
      *
      * @param  list<array<string, mixed>>  $items  Productos de la página.
      * @return array{fields: array<string, ProductField>, skipped: list<string>}
      */
     public function prepareFields(int $tenantId, array $items): array
     {
-        $existing = ProductField::withoutGlobalScopes()
-            ->where('tenant_id', $tenantId)
-            ->whereIn('key', array_keys(self::MANAGED_FIELDS))
-            ->get()
-            ->keyBy('key');
-
         $categories = [];
         foreach ($items as $item) {
             array_push($categories, ...$this->categoryNames($item));
         }
-        $requiredChoices = [
+
+        return $this->managedFields->prepare($tenantId, self::MANAGED_FIELDS, [
             'stock_status' => array_values(self::STOCK_STATUS_LABELS),
             'categories' => array_values(array_unique($categories)),
-        ];
-
-        $fields = [];
-        $skipped = [];
-        foreach (self::MANAGED_FIELDS as $key => $definition) {
-            $field = $existing->get($key);
-
-            if ($field?->trashed()) {
-                continue;
-            }
-
-            if ($field && $field->type !== $definition['type']) {
-                $skipped[] = $field->label;
-
-                continue;
-            }
-
-            $field ??= $this->createField($tenantId, $key, $definition);
-            $this->ensureChoices($field, $requiredChoices[$key] ?? []);
-            $fields[$key] = $field;
-        }
-
-        return ['fields' => $fields, 'skipped' => $skipped];
+        ]);
     }
 
     /**
@@ -211,50 +163,6 @@ class WooCommerceCatalogWriter
             ->where('is_active', true)
             ->where(fn ($query) => $query->whereNull('external_sync_run_id')->orWhere('external_sync_run_id', '!=', $runId))
             ->update(['is_active' => false, 'updated_at' => now()]);
-    }
-
-    /**
-     * @param  array{label: string, type: ContactFieldType}  $definition
-     */
-    private function createField(int $tenantId, string $key, array $definition): ProductField
-    {
-        $type = $definition['type'];
-
-        return ProductField::create([
-            'tenant_id' => $tenantId,
-            'key' => $key,
-            'label' => $definition['label'],
-            'type' => $type,
-            'options' => $type->requiresOptions() ? ['choices' => []] : null,
-            'is_required' => false,
-            'is_unique' => false,
-            'display_order' => (int) ProductField::withoutGlobalScopes()->where('tenant_id', $tenantId)->max('display_order') + 1,
-        ]);
-    }
-
-    /**
-     * Un valor de select que no está entre las opciones del campo no pasa la
-     * validación al editar el producto: se agregan antes de escribirlo.
-     *
-     * @param  list<string>  $choices
-     */
-    private function ensureChoices(ProductField $field, array $choices): void
-    {
-        if (! in_array($field->type, [ContactFieldType::Select, ContactFieldType::MultiSelect], true)) {
-            return;
-        }
-
-        $options = $field->options ?? [];
-        $current = array_values(array_filter((array) ($options['choices'] ?? []), 'is_string'));
-        $missing = array_values(array_diff($choices, $current));
-
-        if ($missing === []) {
-            return;
-        }
-
-        $options['choices'] = [...$current, ...$missing];
-        $field->options = $options;
-        $field->save();
     }
 
     /**

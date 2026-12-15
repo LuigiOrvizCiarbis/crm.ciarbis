@@ -97,3 +97,5 @@ Schedule::command('notifications:trial-reminders')->dailyAt('10:00')->withoutOve
 // Mercado Libre, diario: renueva el token de cada cuenta conectada (aunque no
 // sincronice) y resincroniza las que sí, cubriendo los updates masivos sin eventos.
 Schedule::command('mercadolibre:sync')->dailyAt('05:00')->withoutOverlapping(30);
+// Avisos de ZonaProp de los tenants con sync diario (corre en Apify; se paga por aviso).
+Schedule::command('zonaprop:sync')->dailyAt('05:30')->withoutOverlapping(30);

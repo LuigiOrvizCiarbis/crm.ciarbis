@@ -48,6 +48,11 @@ export function describeNotification(notification: AppNotification, t: Translate
       return { title: t(`${key}.title`, { name, stage: data.to_stage ?? "" }), body: data.reason || t(`${key}.body`) }
     case "scheduled_message.failed":
       return { title: t(`${key}.title`, { name }), body: data.error_message || t(`${key}.body`) }
+    case "zonaprop.found":
+      return { title: t(`${key}.title`), body: t(`${key}.body`) }
+    case "zonaprop.failed":
+      // El back manda el motivo en español listo para mostrar.
+      return { title: t(`${key}.title`), body: data.error ?? "" }
     default:
       return { title: t("notifications.title"), body: "" }
   }
