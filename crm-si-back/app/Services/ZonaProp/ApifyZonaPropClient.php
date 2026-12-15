@@ -2,6 +2,7 @@
 
 namespace App\Services\ZonaProp;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -37,19 +38,31 @@ class ApifyZonaPropClient
     /**
      * Inicia la corrida del actor sobre el listado del perfil. Devuelve su id.
      *
+     * No es idempotente: si la conexión se corta, Apify pudo haber creado la
+     * corrida igual y un reintento lanzaría otra (y se pagarían las dos). Por
+     * eso un error de conexión acá no se reintenta: la persona vuelve a
+     * intentar a mano. La corrida huérfana, si existió, la corta el timeout de
+     * Apify (RUN_TIMEOUT_SECONDS) y el tope de avisos.
+     *
      * @throws ZonaPropSyncException
      */
     public function startRun(string $profileUrl): string
     {
         $actor = (string) config('services.apify.zonaprop_actor');
-        $response = $this->send(fn (PendingRequest $http) => $http->post(
-            '/acts/'.rawurlencode($actor).'/runs?timeout='.self::RUN_TIMEOUT_SECONDS,
-            [
-                // El input del actor declara startUrls como lista de strings (editor stringList).
-                'startUrls' => [$profileUrl],
-                'maxResults' => self::maxResults(),
-            ],
-        ));
+        try {
+            $response = $this->send(fn (PendingRequest $http) => $http->post(
+                '/acts/'.rawurlencode($actor).'/runs?timeout='.self::RUN_TIMEOUT_SECONDS,
+                [
+                    // El input del actor declara startUrls como lista de strings (editor stringList).
+                    'startUrls' => [$profileUrl],
+                    'maxResults' => self::maxResults(),
+                ],
+            ));
+        } catch (ConnectionException $exception) {
+            Log::warning('Se cortó la conexión al iniciar la corrida de Apify', ['error' => $exception->getMessage()]);
+
+            throw new ZonaPropSyncException(ZonaPropSyncException::UNREACHABLE);
+        }
 
         $runId = $response->json('data.id');
         if (! is_string($runId) || $runId === '') {
@@ -71,22 +84,36 @@ class ApifyZonaPropClient
     }
 
     /**
-     * Una página del dataset de la corrida.
+     * Una página del dataset de la corrida y el total de items del dataset.
      *
-     * @return list<array<string, mixed>>
+     * Sin clean=true: con él Apify saltea items vacíos y una página intermedia
+     * puede volver más corta que $limit, que se confundiría con la última. El
+     * fin se decide con el total (X-Apify-Pagination-Total); las filas sin
+     * listingId las descarta el sync.
+     *
+     * @return array{items: list<array<string, mixed>>, total: int}
      *
      * @throws ZonaPropSyncException
      */
     public function datasetItems(string $runId, int $offset, int $limit): array
     {
-        $items = $this->send(fn (PendingRequest $http) => $http->get('/actor-runs/'.rawurlencode($runId).'/dataset/items', [
+        $response = $this->send(fn (PendingRequest $http) => $http->get('/actor-runs/'.rawurlencode($runId).'/dataset/items', [
             'format' => 'json',
-            'clean' => 'true',
             'offset' => $offset,
             'limit' => $limit,
-        ]))->json();
+        ]));
 
-        return is_array($items) ? array_values(array_filter($items, 'is_array')) : [];
+        $total = $response->header('X-Apify-Pagination-Total');
+        if (! is_numeric($total)) {
+            throw new ZonaPropSyncException(ZonaPropSyncException::UNREACHABLE, retryable: true);
+        }
+
+        $items = $response->json();
+
+        return [
+            'items' => is_array($items) ? array_values(array_filter($items, 'is_array')) : [],
+            'total' => (int) $total,
+        ];
     }
 
     /**

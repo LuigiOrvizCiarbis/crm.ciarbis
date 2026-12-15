@@ -210,8 +210,7 @@ class ZonaPropCatalogSync
 
         if (in_array($status, ApifyZonaPropClient::PENDING_STATUSES, true)) {
             if ($config->sync_started_at?->lt(now()->subMinutes(self::MAX_RUN_MINUTES))) {
-                $this->apify->abortRun($config->apify_run_id);
-
+                // fail() corta la corrida en Apify.
                 throw new ZonaPropSyncException(ZonaPropSyncException::UNREACHABLE);
             }
 
@@ -246,8 +245,8 @@ class ZonaPropCatalogSync
      */
     public function importPage(ZonaPropConfig $config, int $offset): void
     {
-        $rows = $this->apify->datasetItems((string) $config->apify_run_id, $offset, self::PAGE_SIZE);
-        $listings = $this->listings($rows);
+        $page = $this->apify->datasetItems((string) $config->apify_run_id, $offset, self::PAGE_SIZE);
+        $listings = $this->listings($page['items']);
         $own = $this->ownListings($listings, $config);
 
         $result = $config->sync_result ?? self::emptyResult();
@@ -266,8 +265,8 @@ class ZonaPropCatalogSync
             }
         }
 
-        if (count($rows) < self::PAGE_SIZE) {
-            $this->complete($config, $result, $offset + count($rows));
+        if ($offset + self::PAGE_SIZE >= $page['total']) {
+            $this->complete($config, $result, $page['total']);
 
             return;
         }
@@ -279,8 +278,10 @@ class ZonaPropCatalogSync
 
     /**
      * Marca la corrida como fallida. Sin desactivar avisos: con un sync
-     * incompleto no se sabe cuáles faltan de verdad. Si era una búsqueda, se
-     * le avisa a quien la inició (puede haber cerrado la pantalla).
+     * incompleto no se sabe cuáles faltan de verdad. Corta la lectura en Apify
+     * si sigue andando (se paga por aviso leído; abortar una terminada no hace
+     * nada). Si era una búsqueda, se le avisa a quien la inició (puede haber
+     * cerrado la pantalla).
      */
     public function fail(int $tenantId, string $runId, string $message): void
     {
@@ -301,6 +302,9 @@ class ZonaPropCatalogSync
         }
 
         $config = ZonaPropConfig::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('sync_run_id', $runId)->first();
+        if ($config?->apify_run_id !== null) {
+            $this->apify->abortRun($config->apify_run_id);
+        }
         if ($config?->sync_mode === ZonaPropConfig::MODE_SEARCH) {
             $this->notifier->zonaPropFailed($config, $message);
         }
@@ -328,9 +332,9 @@ class ZonaPropCatalogSync
         $samplesWithoutPhoto = [];
 
         for ($offset = 0; ; $offset += self::PAGE_SIZE) {
-            $rows = $this->apify->datasetItems((string) $config->apify_run_id, $offset, self::PAGE_SIZE);
+            $page = $this->apify->datasetItems((string) $config->apify_run_id, $offset, self::PAGE_SIZE);
 
-            foreach ($this->ownListings($this->listings($rows), $config) as $row) {
+            foreach ($this->ownListings($this->listings($page['items']), $config) as $row) {
                 $total++;
                 $publisherName ??= is_string($row['publisherName'] ?? null) && trim($row['publisherName']) !== '' ? trim($row['publisherName']) : null;
                 // Primero las que tienen foto: es lo que la persona reconoce.
@@ -343,7 +347,7 @@ class ZonaPropCatalogSync
                 }
             }
 
-            if (count($rows) < self::PAGE_SIZE) {
+            if ($offset + self::PAGE_SIZE >= $page['total']) {
                 break;
             }
         }
@@ -406,10 +410,11 @@ class ZonaPropCatalogSync
      * sin desactivar nada.
      *
      * @param  array<string, mixed>  $result
+     * @param  int  $datasetTotal  Items del dataset (no los leídos de a página).
      *
      * @throws ZonaPropSyncException
      */
-    private function complete(ZonaPropConfig $config, array $result, int $rowsRead): void
+    private function complete(ZonaPropConfig $config, array $result, int $datasetTotal): void
     {
         if ($result['total'] === 0) {
             throw new ZonaPropSyncException(ZonaPropSyncException::NOT_FOUND);
@@ -417,7 +422,7 @@ class ZonaPropCatalogSync
 
         // Al tope de avisos por corrida la lista quedó cortada: lo que falta
         // puede seguir publicado.
-        $result['truncated'] = $rowsRead >= ApifyZonaPropClient::maxResults();
+        $result['truncated'] = $datasetTotal >= ApifyZonaPropClient::maxResults();
 
         DB::transaction(function () use ($config, $result): void {
             $currentRun = ZonaPropConfig::withoutGlobalScopes()

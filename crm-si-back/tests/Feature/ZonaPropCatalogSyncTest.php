@@ -34,7 +34,7 @@ class ZonaPropCatalogSyncTest extends TestCase
     /** @var list<array<string, mixed>> filas del dataset del actor */
     private array $rows = [];
 
-    /** @var list<string> estados que devuelve Apify en cada consulta, en orden */
+    /** @var list<string|int> estados que devuelve Apify en cada consulta, en orden (un int = código de error HTTP) */
     private array $statuses = ['RUNNING', 'SUCCEEDED'];
 
     /** @var list<array<string, mixed>> inputs con que se inició el actor */
@@ -46,8 +46,14 @@ class ZonaPropCatalogSyncTest extends TestCase
     /** @var ?array{status: int, body: array<string, mixed>} respuesta forzada al iniciar el actor */
     private ?array $startResponse = null;
 
+    /** Se corta la conexión al iniciar el actor (Apify pudo haber creado la corrida igual). */
+    private bool $startConnectionDrops = false;
+
     /** Jobs ya ejecutados por runQueuedSync (sigue entre varias corridas del mismo test). */
     private int $handledJobs = 0;
+
+    /** La primera página del dataset vuelve con un item menos que el limit. */
+    private bool $shortFirstPage = false;
 
     protected function setUp(): void
     {
@@ -299,6 +305,37 @@ class ZonaPropCatalogSyncTest extends TestCase
             ->assertJsonPath('data.sync.error', ZonaPropSyncException::UNAVAILABLE);
     }
 
+    public function test_a_failed_sync_aborts_its_apify_run(): void
+    {
+        $this->configure();
+        // La consulta de estado falla hasta agotar los reintentos con la corrida todavía andando.
+        $this->statuses = [503];
+
+        $this->postJson('/api/zonaprop-config/sync')->assertStatus(202);
+        $this->runQueuedSync();
+
+        $this->assertSame(['run-1'], $this->aborted);
+        $this->getJson('/api/zonaprop-config')
+            ->assertJsonPath('data.sync.status', 'failed')
+            ->assertJsonPath('data.sync.error', ZonaPropSyncException::UNREACHABLE);
+    }
+
+    public function test_a_dropped_connection_when_starting_is_not_retried(): void
+    {
+        $this->configure();
+        $this->startConnectionDrops = true;
+
+        $this->postJson('/api/zonaprop-config/sync')->assertStatus(202);
+        // Sin try/catch: un error reintentable relanzaría la excepción y la cola volvería a iniciar otra corrida.
+        app()->call([Queue::pushed(SyncZonaPropCatalogJob::class)->first(), 'handle']);
+
+        $this->assertCount(1, $this->startedInputs);
+        $this->assertCount(1, Queue::pushed(SyncZonaPropCatalogJob::class));
+        $this->getJson('/api/zonaprop-config')
+            ->assertJsonPath('data.sync.status', 'failed')
+            ->assertJsonPath('data.sync.error', ZonaPropSyncException::UNREACHABLE);
+    }
+
     public function test_a_listing_is_deactivated_only_after_missing_two_syncs_in_a_row(): void
     {
         $this->configure();
@@ -347,6 +384,23 @@ class ZonaPropCatalogSyncTest extends TestCase
         $this->getJson('/api/zonaprop-config')
             ->assertJsonPath('data.sync.status', 'completed')
             ->assertJsonPath('data.sync.result.created', 201);
+    }
+
+    public function test_a_short_page_mid_dataset_is_not_taken_as_the_last_one(): void
+    {
+        $this->configure();
+        $missing = $this->listingProduct('1201', ['is_active' => true]);
+        $this->rows = array_map(fn (int $i): array => $this->row((string) (1000 + $i)), range(1, 201));
+        // Apify devuelve menos que el limit en una página intermedia (p. ej.
+        // items vacíos salteados) pero el total dice que hay más.
+        $this->shortFirstPage = true;
+
+        $this->postJson('/api/zonaprop-config/sync')->assertStatus(202);
+        $this->runQueuedSync();
+
+        $this->getJson('/api/zonaprop-config')->assertJsonPath('data.sync.status', 'completed');
+        $this->assertTrue($missing->fresh()->is_active);
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'clean='));
     }
 
     public function test_restarting_a_stalled_run_aborts_its_apify_run(): void
@@ -504,6 +558,10 @@ class ZonaPropCatalogSyncTest extends TestCase
         if ($request->method() === 'POST' && $path === '/v2/acts/solidcode~zonaprop-scraper/runs') {
             $this->startedInputs[] = $request->data();
 
+            if ($this->startConnectionDrops) {
+                return Http::failedConnection();
+            }
+
             return $this->startResponse
                 ? Http::response($this->startResponse['body'], $this->startResponse['status'])
                 : Http::response(['data' => ['id' => 'run-1', 'status' => 'READY']], 201);
@@ -516,13 +574,22 @@ class ZonaPropCatalogSyncTest extends TestCase
         }
 
         if ($path === '/v2/actor-runs/run-1') {
-            return Http::response(['data' => ['id' => 'run-1', 'status' => array_shift($this->statuses) ?? 'SUCCEEDED']]);
+            $status = array_shift($this->statuses) ?? 'SUCCEEDED';
+
+            return is_int($status)
+                ? Http::response(['error' => ['type' => 'internal-error']], $status)
+                : Http::response(['data' => ['id' => 'run-1', 'status' => $status]]);
         }
 
         if ($path === '/v2/actor-runs/run-1/dataset/items') {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return Http::response(array_slice($this->rows, (int) $query['offset'], (int) $query['limit']));
+            $items = array_slice($this->rows, (int) $query['offset'], (int) $query['limit']);
+            if ($this->shortFirstPage && (int) $query['offset'] === 0) {
+                array_pop($items);
+            }
+
+            return Http::response($items, 200, ['X-Apify-Pagination-Total' => (string) count($this->rows)]);
         }
 
         return Http::response(['error' => 'unexpected '.$request->method().' '.$path], 500);
