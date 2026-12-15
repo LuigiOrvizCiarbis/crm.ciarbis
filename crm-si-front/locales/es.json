@@ -2278,6 +2278,7 @@
       "updating": "Actualizando…",
       "changePublisher": "Cambiar de inmobiliaria",
       "connectionError": "No pudimos conectarnos con ZonaProp. Probá de nuevo en un rato.",
+      "noPermission": "No tenés permiso para usar ZonaProp. Pedíselo al dueño de la cuenta.",
       "expiredError": "La búsqueda venció. Buscá tus propiedades de nuevo.",
       "retry": "Intentar de nuevo"
     },

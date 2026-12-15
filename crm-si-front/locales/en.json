@@ -2278,6 +2278,7 @@
       "updating": "Updating…",
       "changePublisher": "Change agency",
       "connectionError": "We couldn't connect to ZonaProp. Please try again in a while.",
+      "noPermission": "You don't have permission to use ZonaProp. Ask the account owner for access.",
       "expiredError": "The search expired. Look for your properties again.",
       "retry": "Try again"
     },

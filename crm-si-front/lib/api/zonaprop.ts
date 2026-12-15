@@ -53,15 +53,19 @@ export interface ZonaPropSyncState {
   preview: ZonaPropPreview | null
 }
 
-export async function getZonaPropConfig(): Promise<ZonaPropConfig | null> {
+/**
+ * Config de ZonaProp. forbidden = el usuario no tiene zonaprop.view ni
+ * zonaprop.manage (403): la UI lo dice en vez de mostrarlo como falla de conexión.
+ */
+export async function getZonaPropConfig(): Promise<{ config: ZonaPropConfig | null; forbidden: boolean }> {
   const res = await fetch("/api/zonaprop-config", {
     headers: { Accept: "application/json" },
     cache: "no-store",
   })
 
-  if (!res.ok) return null
+  if (!res.ok) return { config: null, forbidden: res.status === 403 }
   const json = await res.json()
-  return json.data ?? null
+  return { config: json.data ?? null, forbidden: false }
 }
 
 export async function updateZonaPropConfig(
