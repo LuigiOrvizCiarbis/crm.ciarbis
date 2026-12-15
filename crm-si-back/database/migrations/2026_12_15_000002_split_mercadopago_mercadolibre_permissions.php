@@ -1,10 +1,8 @@
 <?php
 
-use App\Models\Tenant;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -12,6 +10,12 @@ use Spatie\Permission\PermissionRegistrar;
  * tener sus propios permisos. Para que nadie pierda acceso, cada rol existente
  * (de sistema o personalizado) recibe los nuevos según los de WooCommerce que
  * ya tenía: woocommerce.view → *.view, woocommerce.manage → *.manage.
+ *
+ * Una sentencia SQL por permiso, sin cargar roles ni recorrer tenants: corre en
+ * el contenedor de la app (512M) junto con Apache, y la versión que iteraba
+ * roles con Eloquent se quedó sin memoria en producción. role_has_permissions
+ * no depende del team (el tenant está en el rol), así que copiar las filas
+ * alcanza para todos los tenants. Idempotente: se puede volver a correr.
  */
 return new class extends Migration
 {
@@ -25,32 +29,32 @@ return new class extends Migration
     {
         /** @var PermissionRegistrar $registrar */
         $registrar = app(PermissionRegistrar::class);
-        // Los permisos son globales; los pivots role/permission son por team.
         $registrar->setPermissionsTeamId(null);
-        $registrar->forgetCachedPermissions();
 
-        foreach (array_merge(...array_values(self::SPLIT)) as $name) {
-            Permission::findOrCreate($name, 'web');
+        foreach (self::SPLIT as $source => $targets) {
+            $sourceId = Permission::query()->where('name', $source)->where('guard_name', 'web')->value('id');
+
+            foreach ($targets as $target) {
+                $targetId = Permission::findOrCreate($target, 'web')->id;
+
+                if ($sourceId === null) {
+                    continue;
+                }
+
+                DB::statement(
+                    'INSERT INTO role_has_permissions (permission_id, role_id)
+                     SELECT ?, source.role_id
+                     FROM role_has_permissions AS source
+                     WHERE source.permission_id = ?
+                       AND NOT EXISTS (
+                           SELECT 1 FROM role_has_permissions AS existing
+                           WHERE existing.role_id = source.role_id AND existing.permission_id = ?
+                       )',
+                    [$targetId, $sourceId, $targetId],
+                );
+            }
         }
 
-        Tenant::query()->select(['id'])->each(function (Tenant $tenant) use ($registrar): void {
-            $registrar->setPermissionsTeamId($tenant->id);
-
-            Role::query()
-                ->where('tenant_id', $tenant->id)
-                ->with('permissions:id,name')
-                ->get()
-                ->each(function (Role $role): void {
-                    $owned = $role->permissions->pluck('name')->all();
-                    foreach (self::SPLIT as $source => $targets) {
-                        if (in_array($source, $owned, true)) {
-                            $role->givePermissionTo($targets);
-                        }
-                    }
-                });
-        });
-
-        $registrar->setPermissionsTeamId(null);
         $registrar->forgetCachedPermissions();
     }
 
