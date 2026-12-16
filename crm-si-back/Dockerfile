@@ -67,10 +67,14 @@ COPY ./docker/apache/mpm_prefork.conf /etc/apache2/mods-available/mpm_prefork.co
 
 RUN a2enconf servername
 
-# Un solo MPM (prefork, el que usa mod_php). La php:8.4-apache del 24/11/2026
-# trae mpm_event y mpm_prefork habilitados a la vez y Apache no arranca
-# ("More than one MPM loaded"). Se borran los otros y el build verifica.
-RUN rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* \
+# Un solo MPM (prefork, el que usa mod_php). En Railway Apache no arrancaba
+# ("More than one MPM loaded"): su runtime no respeta los borrados entre capas
+# y el mpm_event que la imagen base deshabilita vuelve a aparecer. Por eso no
+# se borra: se pisa con archivos vacíos (una capa nueva sí se respeta).
+RUN for m in mpm_event mpm_worker; do \
+        rm -f /etc/apache2/mods-enabled/$m.load /etc/apache2/mods-enabled/$m.conf; \
+        : > /etc/apache2/mods-enabled/$m.load; : > /etc/apache2/mods-enabled/$m.conf; \
+    done \
     && ln -sf ../mods-available/mpm_prefork.load /etc/apache2/mods-enabled/mpm_prefork.load \
     && ln -sf ../mods-available/mpm_prefork.conf /etc/apache2/mods-enabled/mpm_prefork.conf \
     && . /etc/apache2/envvars && apache2 -t && apache2 -M 2>/dev/null | grep -c mpm_ | grep -qx 1
