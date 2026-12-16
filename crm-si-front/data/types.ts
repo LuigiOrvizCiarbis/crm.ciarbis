@@ -598,7 +598,7 @@ export interface ScheduledMessage {
   conversation_id: number
   user_id: number
   user?: { id: number; name: string }
-  message_type: "text" | "image" | "audio"
+  message_type: "text" | "image" | "audio" | "document"
   content: string | null
   media_url: string | null
   media_mime: string | null

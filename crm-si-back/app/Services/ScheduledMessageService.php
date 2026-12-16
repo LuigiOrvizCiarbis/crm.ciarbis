@@ -9,6 +9,7 @@ use App\Exceptions\ContactBlockedException;
 use App\Models\Conversation;
 use App\Models\ScheduledMessage;
 use App\Models\User;
+use App\Support\OutboundDocument;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -38,9 +39,11 @@ class ScheduledMessageService
         $voice = (bool) ($data['voice'] ?? false);
         $this->ensureSchedulable($conversation, $type, $voice, $file);
 
-        [$mediaPath, $mediaMime] = $file !== null
-            ? $this->storeMedia($file, $conversation->tenant_id, $voice)
-            : [null, null];
+        [$mediaPath, $mediaMime] = match (true) {
+            $file === null => [null, null],
+            $type === 'document' => OutboundDocument::store($file, $conversation->tenant_id),
+            default => $this->storeMedia($file, $conversation->tenant_id, $voice),
+        };
 
         $scheduledMessage = ScheduledMessage::create([
             'tenant_id' => $conversation->tenant_id,
@@ -124,6 +127,10 @@ class ScheduledMessageService
         if ($type === 'audio' && $channelType === ChannelType::INSTAGRAM
             && ! in_array($file?->getMimeType(), $instagramAudio, true)) {
             throw new InvalidArgumentException('Instagram no admite este formato de audio. Usá AAC, M4A o WAV.');
+        }
+
+        if ($type === 'document' && $file !== null && ($reason = OutboundDocument::rejectionFor($channelType, $file)) !== null) {
+            throw new InvalidArgumentException($reason);
         }
     }
 
