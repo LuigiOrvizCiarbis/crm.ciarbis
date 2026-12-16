@@ -118,6 +118,10 @@ class MessengerMessageService
             }
 
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            if ($isEcho) {
+                // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+                $conversation->markReadByNativeAppReply(now());
+            }
 
             $extracted = $this->extractContent($message, $tenantId);
 
