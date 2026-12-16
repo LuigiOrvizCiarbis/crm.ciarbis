@@ -45,6 +45,51 @@ export function getChannelIdentifier(channel: Channel): string | undefined {
 }
 
 /**
+ * Número de WhatsApp sin el código de país, para que su inicio distinga la línea:
+ * "+54 9 11 2345-6789" → "11 2345-6789". En Argentina el 9 de celular solo va en el
+ * formato internacional y taparía la característica, así que también se saca.
+ */
+function localPhoneLabel(raw: string): { short: string; full: string } {
+  const normalized = raw.trim().startsWith("+") ? raw.trim() : `+${raw.replace(/\D/g, "")}`;
+  const parsed = parsePhoneNumberFromString(normalized);
+  if (!parsed?.isValid()) return { short: raw, full: raw };
+  const full = parsed.formatInternational();
+  const local = full.slice(`+${parsed.countryCallingCode} `.length);
+  return { short: parsed.country === "AR" ? local.replace(/^9 /, "") : local, full };
+}
+
+/**
+ * Etiqueta del canal para las vistas que mezclan canales: nombre de Ajustes › Canales más su
+ * número o cuenta. `short` va en el chip (se corta con CSS); `full`, en el tooltip.
+ * Los ids internos (phone_number_id, page_id) no le dicen nada al usuario y quedan afuera.
+ */
+export function getChannelLabel(channel: Channel): { short: string; full: string } {
+  let identifier: { short: string; full: string } | undefined;
+  switch (channel.type) {
+    case ChannelType.WHATSAPP: {
+      const phone = channel.whatsapp_config?.display_phone_number;
+      if (phone) identifier = localPhoneLabel(phone);
+      break;
+    }
+    case ChannelType.INSTAGRAM:
+    case ChannelType.MAIL: {
+      const account = channel.type === ChannelType.INSTAGRAM
+        ? (channel.instagram_config?.username ? `@${channel.instagram_config.username}` : undefined)
+        : channel.mail_config?.email_address;
+      if (account) identifier = { short: account, full: account };
+      break;
+    }
+  }
+  // Nombres como "Ventas 11 2345-6789" ya traen el número (con otro formato, quizás): no se repite.
+  const identifierDigits = identifier?.short.replace(/\D/g, "") ?? "";
+  const named = identifier
+    && (channel.name.includes(identifier.short)
+      || (identifierDigits.length >= 6 && channel.name.replace(/\D/g, "").includes(identifierDigits)));
+  if (!identifier || named) return { short: channel.name, full: channel.name };
+  return { short: `${channel.name} - ${identifier.short}`, full: `${channel.name} - ${identifier.full}` };
+}
+
+/**
  * Verifica si un canal está conectado
  */
 export function isChannelConnected(channel: Channel): boolean {

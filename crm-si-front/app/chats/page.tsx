@@ -624,6 +624,8 @@ export default function ChatsPage() {
     () => (settledChannelKey && settledChannelKey !== "all" ? settledChannelKey.split(",").map(Number) : undefined),
     [settledChannelKey],
   )
+  // Con un solo canal en la lista ya se sabe de dónde es cada chat; si mezcla varios, cada tarjeta lo dice.
+  const listMixesChannels = listChannelIds ? listChannelIds.length > 1 : channels.length !== 1
 
   // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
   const listFilters = useMemo<ConversationListFilters>(
@@ -2473,6 +2475,7 @@ export default function ChatsPage() {
               onLoadMore={() => { void loadConversationPage() }}
               loadFailed={conversationsLoadFailed}
               onRetryLoad={() => { void loadConversationPage(true) }}
+              showChannelLabel={listMixesChannels}
             />
           </aside>
         )}
@@ -2643,6 +2646,7 @@ export default function ChatsPage() {
                 selectionMode={selectionMode}
                 selectedIds={selectedConversationIds}
                 onToggleSelect={handleToggleSelectConversation}
+                showChannelLabel={listMixesChannels}
                 messageResults={messageSearchResults}
                 isSearchingMessages={isSearchingMessages}
                 hasMore={hasMoreConversations}
