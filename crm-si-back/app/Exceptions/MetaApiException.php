@@ -79,6 +79,12 @@ class MetaApiException extends RuntimeException
                 || str_contains($lowerMessage, 'outside the allowed window')
                 || str_contains($lowerMessage, '24 hour') => self::REASON_WINDOW_CLOSED,
             $code === 131009 => self::REASON_REACTION_TARGET_INVALID,
+            // También antes del brazo de OAuth: Meta manda estos rechazos de
+            // archivo con type=OAuthException. 131053: WhatsApp no pudo procesar
+            // el archivo (mime que no coincide con el contenido). "Param file must
+            // be a file with one of the following types" (code 100) es el rechazo
+            // de formato del upload a /media.
+            $code === 131053 || str_contains($lowerMessage, 'param file') => self::REASON_UNSUPPORTED_MEDIA,
             $code === 190 || $type === 'OAuthException' => self::REASON_TOKEN_INVALID,
             str_contains($lowerMessage, 'permission') => self::REASON_MISSING_PERMISSION,
             str_contains($lowerMessage, 'attachment') || str_contains($lowerMessage, 'media')

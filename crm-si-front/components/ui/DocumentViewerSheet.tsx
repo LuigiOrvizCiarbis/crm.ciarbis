@@ -172,6 +172,8 @@ export function DocumentViewerSheet({
   useEffect(() => releaseObjectUrl, [releaseObjectUrl])
 
   const canManageAsset = source?.kind === "asset" && !!onValueChange
+  // Excel, PowerPoint y CSV no se embeben: se ofrece sólo la descarga.
+  const isPdf = source?.kind !== "message" || !source.mimeType || source.mimeType === "application/pdf"
 
   const handleReplace = async (file: File | undefined) => {
     if (!file || contactId === null || !onValueChange) return
@@ -255,7 +257,14 @@ export function DocumentViewerSheet({
             </div>
           )}
 
-          {state.kind === "ready" && (
+          {state.kind === "ready" && !isPdf && (
+            <StatusPanel
+              title="Este formato no tiene vista previa."
+              description="Descargalo para abrirlo con tu aplicación."
+            />
+          )}
+
+          {state.kind === "ready" && isPdf && (
             <object data={state.url} type="application/pdf" className="h-full w-full" aria-label={`Documento ${fileName}`}>
               {/* Fallback del propio <object>: lo muestra el navegador que no
                   puede embeber PDFs. No es un error. */}

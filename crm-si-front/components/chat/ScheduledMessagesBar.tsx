@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { format } from "date-fns"
 import { enUS, es } from "date-fns/locale"
-import { AlertCircle, CalendarClock, ChevronDown, Image as ImageIcon, Loader2, Music2, Pencil, Trash2 } from "lucide-react"
+import { AlertCircle, CalendarClock, ChevronDown, FileText, Image as ImageIcon, Loader2, Music2, Pencil, Trash2 } from "lucide-react"
 import type { ScheduledMessage } from "@/data/types"
 import {
   AlertDialog,
@@ -157,7 +157,13 @@ function ScheduledMessageItem({ item, when, manageable, editing, windowExpiresAt
   const [draft, setDraft] = useState(item.content ?? "")
   const isFailed = item.status === "failed"
   const isInFlight = item.status === "queued" || item.status === "sending"
-  const MediaIcon = item.message_type === "image" ? ImageIcon : item.message_type === "audio" ? Music2 : null
+  const MediaIcon = item.message_type === "image" ? ImageIcon : item.message_type === "audio" ? Music2 : item.message_type === "document" ? FileText : null
+  const mediaLabel = item.message_type === "image"
+    ? t("chats.scheduledImage")
+    : item.message_type === "audio"
+      ? t("chats.scheduledAudio")
+      // El documento se guarda con su nombre original: es lo que el contacto va a recibir.
+      : item.media_url?.split("/").pop() || t("chats.scheduledDocument")
   const contentChanged = draft.trim() !== (item.content ?? "")
 
   return (
@@ -173,7 +179,7 @@ function ScheduledMessageItem({ item, when, manageable, editing, windowExpiresAt
             {MediaIcon ? (
               <span className="mr-1 inline-flex items-center gap-1 text-muted-foreground">
                 <MediaIcon className="h-3.5 w-3.5" />
-                {item.message_type === "image" ? t("chats.scheduledImage") : t("chats.scheduledAudio")}
+                {mediaLabel}
               </span>
             ) : null}
             {item.content}
