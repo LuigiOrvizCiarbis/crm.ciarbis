@@ -8,7 +8,7 @@ import { EmojiPicker } from "./EmojiPicker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
-import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Image as ImageIcon, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart } from "lucide-react"
+import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart } from "lucide-react"
 import { KeyboardEvent, SyntheticEvent, useMemo, useRef, useState, useEffect } from "react"
 import dynamic from "next/dynamic"
 import Image from "next/image"
@@ -30,6 +30,8 @@ import { ContactBlockedBanner } from "./ContactBlockedBanner"
 import { useComposerStore } from "@/store/useComposerStore"
 import type { MessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { ChannelType } from "@/data/enums"
+import { attachmentAccept, attachmentKind, attachmentProblem, documentExtensionsFor } from "@/lib/chat-attachments"
+import { formatFileSize } from "@/lib/api/media-assets"
 
 const TemplatePicker = dynamic(
   () => import("./TemplatePicker").then(m => m.TemplatePicker),
@@ -167,7 +169,8 @@ export function MessageInput({
       setIsSendingCatalog(false)
     }
   }
-  const isAudio = !!selectedMedia?.type.startsWith("audio/")
+  const selectedKind = selectedMedia ? attachmentKind(selectedMedia) : null
+  const isAudio = selectedKind === "audio"
 
   useEffect(() => {
     let cancelled = false
@@ -212,7 +215,8 @@ export function MessageInput({
       inputRef.current?.setSelectionRange(cursor, cursor)
     })
   }
-  const isImage = !!selectedMedia?.type.startsWith("image/")
+  const isImage = selectedKind === "image"
+  const isDocument = selectedKind === "document"
 
   useEffect(() => {
     if (selectedMedia) {
@@ -359,14 +363,30 @@ export function MessageInput({
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
+  // El aviso sale al adjuntar, antes de enviar: formato que el canal no
+  // recibe o archivo por encima del tope.
   const acceptMediaFile = (file: File) => {
-    if (file.size > 10 * 1024 * 1024) {
-      addToast({ type: "error", title: t("chats.fileTooLarge") || "El archivo es demasiado grande (máx. 10MB)" })
+    const problem = attachmentProblem(file, channelType)
+    if (problem?.kind === "tooLarge") {
+      addToast({ type: "error", title: t("chats.attachmentTooLarge", { mb: problem.maxMb }), description: file.name })
       return false
     }
-
-    if (!file.type.startsWith("image/") && !file.type.startsWith("audio/")) {
-      addToast({ type: "error", title: t("chats.onlyImagesOrAudio") || "Solo se permiten imágenes o audios" })
+    if (problem?.kind === "documentChannel") {
+      addToast({
+        type: "error",
+        title: channelType === ChannelType.INSTAGRAM ? t("chats.documentInstagramPdfOnly") : t("chats.documentChannelUnsupported"),
+        description: file.name,
+      })
+      return false
+    }
+    if (problem?.kind === "unsupported") {
+      // La pista lista sólo lo que este canal recibe.
+      const hint = documentExtensionsFor(channelType).length === 0
+        ? t("chats.attachmentFormatsHintMediaOnly")
+        : channelType === ChannelType.INSTAGRAM
+          ? t("chats.attachmentFormatsHintInstagram")
+          : t("chats.attachmentFormatsHint")
+      addToast({ type: "error", title: t("chats.attachmentUnsupported"), description: hint })
       return false
     }
 
@@ -493,9 +513,9 @@ export function MessageInput({
   /** Acciones de la hoja inferior, en grilla. Sólo móvil. */
   const composerActions = [
     {
-      key: "gallery",
-      label: t("chats.attachImage"),
-      Icon: ImageIcon,
+      key: "attach",
+      label: t("chats.attachFile"),
+      Icon: Paperclip,
       tone: "bg-primary/10 text-primary",
       disabled: composerDisabled,
       onClick: () => {
@@ -642,6 +662,14 @@ export function MessageInput({
                 height={120}
                 className="rounded-lg object-cover max-h-[120px] w-auto"
               />
+            ) : isDocument ? (
+              <div className="flex min-w-[220px] max-w-[320px] items-center gap-2 rounded-lg border border-border bg-background p-2.5">
+                <FileText className="h-8 w-8 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium" title={selectedMedia?.name}>{selectedMedia?.name}</span>
+                  <span className="block text-xs text-muted-foreground">{formatFileSize(selectedMedia?.size)}</span>
+                </span>
+              </div>
             ) : (
               <div className="min-w-[240px] max-w-[320px] rounded-lg border border-border bg-background p-3">
                 <AudioPlayer src={mediaPreview} filename={selectedMedia?.name} />
@@ -695,7 +723,7 @@ export function MessageInput({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,audio/*"
+                accept={attachmentAccept(channelType)}
                 className="hidden"
                 onChange={handleFileSelect}
               />

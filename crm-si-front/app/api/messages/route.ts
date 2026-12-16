@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
       type: fetchBody.get("type"),
       hasImage: fetchBody.has("image"),
       hasAudio: fetchBody.has("audio"),
+      hasDocument: fetchBody.has("document"),
     };
   } else {
     const jsonBody = await req.json();

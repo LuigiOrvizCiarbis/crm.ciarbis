@@ -128,6 +128,7 @@ import { useNotificationsStore } from "@/store/useNotificationsStore"
 import { useScheduledMessages } from "@/hooks/useScheduledMessages"
 import { useMessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { createScheduledMessage, supportsScheduledMessages } from "@/lib/api/scheduled-messages"
+import { attachmentKind } from "@/lib/chat-attachments"
 import { ScheduledMessagesBar } from "@/components/chat/ScheduledMessagesBar"
 import { EmptyState } from "@/components/EmptyState"
 import { SkeletonList } from "@/components/Skeleton"
@@ -302,6 +303,32 @@ function ChatsCompactHeader({
 }
 
 const EMPTY_MESSAGES: Message[] = []
+
+/** Lo necesario para reintentar un envío fallido sin volver a adjuntar el archivo. */
+interface PendingSend {
+  conversationId: number
+  content: string
+  media?: File
+  voice: boolean
+  replyTo: Message | null
+  /** Vista previa de la conversación antes del envío, para volver a ella si falla. */
+  previousPreview?: string
+  /** blob: del adjunto que muestra la burbuja optimista; se revoca cuando la burbuja ya no lo usa. */
+  previewUrl?: string
+}
+
+/** Vista previa del último mensaje en la lista de conversaciones. */
+function outgoingPreview(content: string, media?: File): string {
+  if (!media) return content
+  switch (attachmentKind(media)) {
+    case "audio":
+      return "🎵 Audio"
+    case "document":
+      return `📄 ${content || media.name}`
+    default:
+      return `📷 ${content || "Imagen"}`
+  }
+}
 
 /**
  * Reemplaza sólo el mensaje que coincide. Sin coincidencia o sin cambios devuelve
@@ -590,6 +617,12 @@ export default function ChatsPage() {
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+  // Hilo visible para los envíos en vuelo: al volver a un chat se recarga del
+  // back y los optimistas ya no están.
+  const currentConversationRef = useRef(currentConversation);
+  useEffect(() => {
+    currentConversationRef.current = currentConversation;
+  }, [currentConversation]);
 
   // La búsqueda se aplica en el backend cuando se deja de escribir, así no se pide la lista en cada tecla.
   const [settledSearch, setSettledSearch] = useState("")
@@ -813,8 +846,13 @@ export default function ChatsPage() {
           if (m.status !== 'sending') return false;
           const timeDiff = Math.abs(new Date(m.created_at).getTime() - new Date(newMessage.created_at).getTime());
           if (timeDiff > 10000) return false;
+          // El epígrafe de un documento de Instagram/Messenger llega como texto
+          // aparte con el mismo contenido: no debe ocupar el lugar del documento.
+          if (m.message_type && newMessage.message_type && m.message_type !== newMessage.message_type) return false;
           // Exact match
           if (m.content === newMessage.content) return true;
+          // Ahí el documento vuelve sin epígrafe: se reconoce por el nombre del archivo.
+          if (m.message_type === 'document' && m.media_filename === newMessage.media_filename) return true;
           // Template match: both start with 📋
           if (m.content?.startsWith('📋') && newMessage.content?.startsWith('📋')) return true;
           return false;
@@ -1761,95 +1799,79 @@ export default function ChatsPage() {
     }
   }, [addToast, t]);
 
-  const handleSendMessage = async (content: string, media?: File, voice = false) => {
-    if (!content && !media) return;
-    if (!selectedConversationId) return;
-
-    const textToSend = content;
-    const replyTarget = replyingTo;
-    const mediaType = media?.type.startsWith("audio/") ? "audio" : media ? "image" : "text";
-
-    setMessage("");
-    setReplyingTo(null);
-
-    const tempId = `temp-${Date.now()}-${Math.random()}`;
-    const optimisticMessage: any = {
-      id: tempId,
-      content: textToSend,
-      message_type: mediaType,
-      media_url: media ? URL.createObjectURL(media) : null,
-      media_filename: media?.name ?? null,
-      created_at: new Date().toISOString(),
-      status: "sending",
-      conversation_id: selectedConversationId,
-      direction: "outbound",
-      sender_type: "user",
-      sender_id: currentUserId,
-      reply_to_message_id: replyTarget?.id ?? null,
-      reply_to: replyTarget ? toReplyPreview(replyTarget) : null,
+  /**
+   * Envíos fallidos que siguen en el hilo con su error. El archivo vive acá
+   * (el optimista no se persiste) para reintentar sin volver a adjuntarlo.
+   */
+  const failedSendsRef = useRef(new Map<string, PendingSend>());
+  // Un fallido cuya burbuja dejó el hilo (cambio de chat, recarga) ya no se
+  // puede reintentar: se suelta con su blob. Se poda contra el hilo y no contra
+  // el chat elegido, porque el fallo puede guardarse justo antes de que el hilo
+  // se reemplace.
+  useEffect(() => {
+    const failed = failedSendsRef.current;
+    if (failed.size === 0) return;
+    const inThread = new Set((currentConversation?.messages ?? []).map((m) => String(m.id)));
+    for (const [tempId, pending] of failed) {
+      if (inThread.has(tempId)) continue;
+      if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl);
+      failed.delete(tempId);
+    }
+  }, [currentConversation]);
+  useEffect(() => {
+    const failed = failedSendsRef.current;
+    return () => {
+      for (const pending of failed.values()) {
+        if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl);
+      }
     };
+  }, []);
 
-    setCurrentConversation((prev) => {
-      if (!prev) return prev;
-      return { ...prev, messages: [...(prev.messages || []), optimisticMessage] };
-    });
-
-    const sidebarText = mediaType === "audio"
-      ? "🎵 Audio"
-      : mediaType === "image"
-        ? `📷 ${textToSend || 'Imagen'}`
-        : textToSend;
-    setConversations((prevConversations) => {
-      const index = prevConversations.findIndex(c => c.id === selectedConversationId);
-      if (index === -1) return prevConversations;
-
-      const updatedConversation = {
-        ...prevConversations[index],
-        last_message: sidebarText,
-        updated_at: new Date().toISOString(),
-      };
-
-      const newConversations = [...prevConversations];
-      newConversations.splice(index, 1);
-      return [updatedConversation, ...newConversations];
-    });
+  const deliverMessage = useCallback(async (tempId: string, pending: PendingSend) => {
+    const { conversationId, content, media, voice, replyTo, previewUrl } = pending;
+    const isTemp = (m: Message) => String(m.id) === tempId;
 
     try {
-      const savedMessage = await sendMessage(selectedConversationId, textToSend, media, voice, replyTarget?.id);
+      const savedMessage = await sendMessage(conversationId, content, media, voice, replyTo?.id);
+      // La burbuja pasa a la URL del servidor (o ya no está): el blob sobra.
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
 
       setCurrentConversation((prev) => {
-        if (!prev) return prev;
-
-        return {
-          ...prev,
-          // Handoff: al responder un agente, el backend apaga la auto-respuesta
-          // IA. Reflejarlo aquí para que el switch no quede encendido (estado
-          // obsoleto) hasta un refetch.
-          aiAutoreplyEnabled: false,
-          messages: (prev.messages || []).map((m: Message) =>
-            String(m.id) === tempId
-              ? {
-                  ...savedMessage,
-                  content: normalizeIncomingTemplateContent(savedMessage.content, textToSend),
-                }
-              : m
-          ),
-        };
+        // Si el usuario cambió de chat mientras se enviaba, el hilo abierto es otro.
+        if (!prev || prev.id !== conversationId) return prev;
+        // Handoff: al responder un agente, el backend apaga la auto-respuesta
+        // IA. Reflejarlo aquí para que el switch no quede encendido (estado
+        // obsoleto) hasta un refetch.
+        const next = { ...prev, aiAutoreplyEnabled: false };
+        // MessageSent llega por el socket antes que esta respuesta. Si no pudo
+        // reemplazar al optimista (reintento, upload de más de 10 s), el mensaje
+        // real ya está en el hilo: sólo sobra el temporal.
+        const messages = prev.messages || [];
+        if (messages.some((m) => m.id === savedMessage.id)) {
+          return { ...next, messages: messages.filter((m) => !isTemp(m)) };
+        }
+        // En Instagram/Messenger el epígrafe de un documento llega como texto
+        // propio y su MessageSent puede haber reemplazado ya al optimista: el
+        // documento se agrega en vez de perderse.
+        if (!messages.some(isTemp)) {
+          return { ...next, messages: [...messages, savedMessage] };
+        }
+        return patchConversationMessage(
+          next,
+          isTemp,
+          () => ({ ...savedMessage, content: normalizeIncomingTemplateContent(savedMessage.content, content) }),
+        );
       });
 
       setConversations((prevConversations) => {
-        const index = prevConversations.findIndex(c => c.id === selectedConversationId);
+        const index = prevConversations.findIndex(c => c.id === conversationId);
         if (index === -1) return prevConversations;
 
         const updatedConversation = {
           ...prevConversations[index],
           aiAutoreplyEnabled: false,
           last_message: normalizeIncomingTemplateContent(
-            mediaType === "audio"
-              ? "🎵 Audio"
-              : mediaType === "image"
-                ? `📷 ${savedMessage.content || "Imagen"}`
-                : savedMessage.content,
+            outgoingPreview(savedMessage.content ?? "", media),
             prevConversations[index].last_message
           ),
           updated_at: savedMessage.created_at,
@@ -1866,39 +1888,129 @@ export default function ChatsPage() {
         console.error('[ChatsPage] Error sending message:', error);
       }
 
-      if (optimisticMessage.media_url) {
-        URL.revokeObjectURL(optimisticMessage.media_url);
+      // El error queda en la burbuja. Si la burbuja ya no está en el hilo
+      // visible (otro chat abierto, o se salió y se volvió y el hilo se
+      // recargó sin el optimista), el aviso es el toast.
+      const visible = currentConversationRef.current;
+      if (visible?.id === conversationId && (visible.messages || []).some(isTemp)) {
+        failedSendsRef.current.set(tempId, pending);
+        setCurrentConversation((prev) =>
+          patchConversationMessage(prev, isTemp, (m) => ({
+            ...m,
+            // Fuera de "sending": un MessageSent ajeno no debe confundirlo con un envío en curso.
+            status: "failed",
+            failed_at: new Date().toISOString(),
+            error_message: errorMessage || t("chats.sendMessageErrorDesc"),
+          })),
+        );
+      } else {
+        // Sin burbuja no hay reintento: el toast nombra qué no salió.
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        addToast({
+          type: "error",
+          title: t("chats.sendMessageError"),
+          description: [media?.name ?? content, errorMessage || t("chats.sendMessageErrorDesc")].filter(Boolean).join(" · "),
+        });
       }
 
-      addToast({
-        type: "error",
-        title: t("chats.sendMessageError"),
-        description: errorMessage || t("chats.sendMessageErrorDesc")
-      });
-
-      setMessage(textToSend);
-      restoreReplyTarget(replyTarget);
-
-      setCurrentConversation((prev) => {
-        if (!prev) return prev;
-        return { ...prev, messages: (prev.messages || []).filter((m: any) => m.id !== tempId) };
-      });
-
-      setConversations((prevConversations) => {
-        const index = prevConversations.findIndex(c => c.id === selectedConversationId);
-        if (index === -1) return prevConversations;
-
-        const conversation = prevConversations[index];
-        const previousMessage = conversation.messages?.[conversation.messages.length - 2];
-
-        return prevConversations.map(c =>
-          c.id === selectedConversationId
-            ? { ...c, last_message: previousMessage?.content || '', updated_at: previousMessage?.created_at }
-            : c
-        );
-      });
+      // La lista vuelve a mostrar el último mensaje real, salvo que ya haya llegado otro.
+      const { previousPreview } = pending;
+      if (previousPreview !== undefined) {
+        const failedPreview = outgoingPreview(content, media);
+        setConversations((prev) => prev.map((c) => (
+          c.id === conversationId && c.last_message === failedPreview ? { ...c, last_message: previousPreview } : c
+        )));
+      }
     }
+  }, [addToast, t, normalizeIncomingTemplateContent]);
+
+  const handleSendMessage = async (content: string, media?: File, voice = false) => {
+    if (!content && !media) return;
+    if (!selectedConversationId) return;
+
+    const pending: PendingSend = {
+      conversationId: selectedConversationId,
+      content,
+      media,
+      voice,
+      replyTo: replyingTo,
+      previousPreview: conversationsRef.current.find((c) => c.id === selectedConversationId)?.last_message,
+      previewUrl: media ? URL.createObjectURL(media) : undefined,
+    };
+
+    setMessage("");
+    setReplyingTo(null);
+
+    const tempId = `temp-${Date.now()}-${Math.random()}`;
+    // Hasta que responde el back, el id es temporal (string): las burbujas lo
+    // tratan como envío local.
+    const optimisticMessage = {
+      id: tempId,
+      content,
+      message_type: media ? attachmentKind(media) : "text",
+      media_url: pending.previewUrl ?? null,
+      media_filename: media?.name ?? null,
+      media_mime_type: media?.type || null,
+      created_at: new Date().toISOString(),
+      // handleRealTimeMessage reemplaza al optimista "sending" cuando llega su MessageSent.
+      status: "sending",
+      conversation_id: selectedConversationId,
+      direction: "outbound",
+      sender_type: "user",
+      sender_id: currentUserId,
+      reply_to_message_id: pending.replyTo?.id ?? null,
+      reply_to: pending.replyTo ? toReplyPreview(pending.replyTo) : null,
+    } as unknown as Message;
+
+    setCurrentConversation((prev) => {
+      if (!prev) return prev;
+      return { ...prev, messages: [...(prev.messages || []), optimisticMessage] };
+    });
+
+    setConversations((prevConversations) => {
+      const index = prevConversations.findIndex(c => c.id === selectedConversationId);
+      if (index === -1) return prevConversations;
+
+      const updatedConversation = {
+        ...prevConversations[index],
+        last_message: outgoingPreview(content, media),
+        updated_at: new Date().toISOString(),
+      };
+
+      const newConversations = [...prevConversations];
+      newConversations.splice(index, 1);
+      return [updatedConversation, ...newConversations];
+    });
+
+    await deliverMessage(tempId, pending);
   };
+
+  const handleRetrySend = useCallback((failed: Message) => {
+    const tempId = String(failed.id);
+    const pending = failedSendsRef.current.get(tempId);
+    if (!pending) return;
+    failedSendsRef.current.delete(tempId);
+    setCurrentConversation((prev) =>
+      // created_at nuevo: el realtime sólo empareja optimistas dentro de ±10 s.
+      patchConversationMessage(prev, (m) => String(m.id) === tempId, (m) => ({
+        ...m,
+        status: "sending",
+        created_at: new Date().toISOString(),
+        failed_at: null,
+        error_message: null,
+      })),
+    );
+    void deliverMessage(tempId, pending);
+  }, [deliverMessage]);
+
+  const handleDiscardFailedSend = useCallback((failed: Message) => {
+    const tempId = String(failed.id);
+    failedSendsRef.current.delete(tempId);
+    if (failed.media_url?.startsWith("blob:")) URL.revokeObjectURL(failed.media_url);
+    setCurrentConversation((prev) =>
+      prev ? { ...prev, messages: (prev.messages || []).filter((m) => String(m.id) !== tempId) } : prev,
+    );
+  }, []);
 
   const handleScheduleMessage = async (content: string, scheduledFor: Date, media?: File): Promise<boolean> => {
     if (!selectedConversationId) return false;
@@ -2800,6 +2912,8 @@ export default function ChatsPage() {
                   onReplyMessage={handleReplyMessage}
                   contactName={activeConversation.contact?.name}
                   onSaveContact={handleSaveSharedContact}
+                  onRetrySend={handleRetrySend}
+                  onDiscardFailedSend={handleDiscardFailedSend}
                   currentUserId={currentUserId}
                   isAdmin={isAdmin}
                   canSendMessage={canSendMessage}
