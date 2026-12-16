@@ -1,0 +1,42 @@
+%PDF-1.4
+%????
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 583 >>
+stream
+BT /F1 20 Tf 50 780 Td (Presupuesto N° 0001-DEMO) Tj ET
+BT /F1 11 Tf 50 740 Td (Cliente: \(datos de prueba\)) Tj ET
+BT /F1 11 Tf 50 722 Td (Validez: 7 días) Tj ET
+BT /F1 11 Tf 50 704 Td () Tj ET
+BT /F1 11 Tf 50 686 Td (1 x Aire Split Inverter 3000 fg ........ $ 1.249.000) Tj ET
+BT /F1 11 Tf 50 668 Td (1 x Instalación estándar ............... $   180.000) Tj ET
+BT /F1 11 Tf 50 650 Td () Tj ET
+BT /F1 11 Tf 50 632 Td (Total ................................... $ 1.429.000) Tj ET
+BT /F1 11 Tf 50 614 Td (10% off pagando por transferencia: $ 1.286.100) Tj ET
+50 760 m 545 760 l S
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000344 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+977
+%%EOF
