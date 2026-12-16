@@ -59,6 +59,7 @@
     "zustand": "5.0.15"
   },
   "devDependencies": {
+    "@netlify/plugin-nextjs": "^5.16.12",
     "@tailwindcss/postcss": "^4.1.16",
     "@types/node": "^22.18.13",
     "@types/react": "^18.3.26",

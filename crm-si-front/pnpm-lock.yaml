@@ -150,6 +150,9 @@ importers:
         specifier: 5.0.15
         version: 5.0.15(@types/react@18.3.28)(immer@11.1.18)(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
     devDependencies:
+      '@netlify/plugin-nextjs':
+        specifier: ^5.16.12
+        version: 5.16.12
       '@tailwindcss/postcss':
         specifier: ^4.1.16
         version: 4.2.2
@@ -577,6 +580,10 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
       '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
+
+  '@netlify/plugin-nextjs@5.16.12':
+    resolution: {integrity: sha512-NTRVwAdRMSs0zFRLOw0J9W4StYz3t1ctI1Vr1kQLOVkdGybcX0fKItF72SxT1IJ/Jg72wNDPsQIkEOzEDz5GPg==}
+    engines: {node: '>=18.0.0'}
 
   '@next/env@16.2.2':
     resolution: {integrity: sha512-LqSGz5+xGk9EL/iBDr2yo/CgNQV6cFsNhRR2xhSXYh7B/hb4nePCxlmDvGEKG30NMHDFf0raqSyOZiQrO7BkHQ==}
@@ -4132,6 +4139,8 @@ snapshots:
       '@emnapi/runtime': 1.10.0
       '@tybys/wasm-util': 0.10.3
     optional: true
+
+  '@netlify/plugin-nextjs@5.16.12': {}
 
   '@next/env@16.2.2': {}
 
