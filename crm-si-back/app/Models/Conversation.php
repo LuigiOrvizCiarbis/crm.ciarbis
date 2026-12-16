@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
@@ -362,5 +363,24 @@ class Conversation extends Model
     public function unarchive(): void
     {
         $this->update(['archived_at' => null]);
+    }
+
+    /**
+     * Meta no avisa cuando el negocio lee un chat en la app nativa (WhatsApp
+     * Business/Web en coexistencia, Instagram, Messenger): no hay webhook de
+     * lectura del lado del negocio. El único indicio es que responda desde ahí,
+     * así que un eco marca leído lo que el contacto había enviado hasta entonces.
+     */
+    public function markReadByNativeAppReply(\DateTimeInterface $repliedAt): void
+    {
+        $this->messages()
+            ->where('direction', MessageDirection::INBOUND)
+            ->whereNull('read_at')
+            ->whereRaw('COALESCE(delivered_at, created_at) <= ?', [$repliedAt])
+            ->update(['read_at' => $repliedAt]);
+
+        if ($this->manual_unread) {
+            $this->update(['manual_unread' => false]);
+        }
     }
 }

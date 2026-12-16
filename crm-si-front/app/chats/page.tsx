@@ -974,6 +974,10 @@ export default function ChatsPage() {
     }
     // Cualquier respuesta de una persona cierra la derivación en el backend.
     const answeredByHuman = message.sender_type === "user" && message.direction === "outbound"
+    // Respuesta desde WhatsApp Web / app (coexistencia): el backend marcó leído el chat,
+    // porque Meta no avisa de lecturas hechas ahí.
+    const readInNativeApp = answeredByHuman && Boolean(message.sent_from_native_app)
+    if (readInNativeApp) window.dispatchEvent(new Event("conversations:unread-changed"))
     if (!conversationsRef.current.some((conversation) => conversation.id === message.conversation_id)) {
       mergeLatestConversations()
       return
@@ -984,6 +988,7 @@ export default function ChatsPage() {
       const updated = {
         ...prev[idx],
         ...(answeredByHuman ? { humanHandoff: null } : {}),
+        ...(readInNativeApp ? { unread: false, unread_count: 0, manual_unread: false } : {}),
         last_message: getRealtimeMessagePreview(
           message,
           prev[idx].last_message
