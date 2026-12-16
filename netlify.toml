@@ -1,0 +1,13 @@
+# Staging de Luigi (rama staging-luigi y las que salen de ella).
+# Prod NO usa este archivo: el front de prod se construye con Docker en el VPS.
+# El back de staging vive en Railway; las URLs y claves van como variables del
+# sitio en Netlify (API_INTERNAL_URL, NEXT_PUBLIC_REVERB_*), no acá.
+
+[build]
+  base = "crm-si-front"
+  command = "pnpm build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
