@@ -70,7 +70,17 @@ RUN a2enconf servername
 WORKDIR /var/www/html
 EXPOSE 80 443
 
+# ── Development (code via bind mount, no build stages needed) ──
+FROM base AS dev
+
+RUN a2ensite default-ssl || true
+
+CMD ["apache2-foreground"]
+
 # ── Production ──
+# Va última a propósito: Railway (staging) no deja elegir target y construye la
+# última etapa. Los compose y el deploy de prod piden el target por nombre, así
+# que el orden no les cambia nada.
 FROM base AS production
 
 # --chown en el COPY: un chown -R posterior duplicaría todo el árbol (vendor
@@ -87,11 +97,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD curl -f http://localhost:80/api/health || exit 1
 
 ENTRYPOINT ["entrypoint.sh"]
-CMD ["apache2-foreground"]
-
-# ── Development (code via bind mount, no build stages needed) ──
-FROM base AS dev
-
-RUN a2ensite default-ssl || true
-
 CMD ["apache2-foreground"]
