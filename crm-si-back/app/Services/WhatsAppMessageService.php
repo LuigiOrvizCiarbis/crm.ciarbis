@@ -1769,6 +1769,10 @@ class WhatsAppMessageService
 
             $contact = $this->findOrCreateContact(null, $customerPhone, $channel);
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            $sentAt = $this->parseWebhookTimestamp($echo['timestamp'] ?? null);
+
+            // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+            $conversation->markReadByNativeAppReply($sentAt);
 
             $extracted = $this->extractMessageData($echo);
             $mediaFields = [];
@@ -1797,7 +1801,7 @@ class WhatsAppMessageService
                 'direction' => MessageDirection::OUTBOUND,
                 'sent_from_native_app' => true,
                 'external_id' => $externalId,
-                'delivered_at' => $this->parseWebhookTimestamp($echo['timestamp'] ?? null),
+                'delivered_at' => $sentAt,
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->id, $echo['context']['id'] ?? null),
             ]);
         }
