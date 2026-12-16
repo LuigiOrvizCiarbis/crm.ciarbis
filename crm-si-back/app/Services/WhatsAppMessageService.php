@@ -391,19 +391,7 @@ class WhatsAppMessageService
         ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
             $this->resolveOutboundWhatsAppContext($conversation);
 
-        $uploadResponse = Http::withToken($businessToken)
-            ->timeout(30)
-            ->attach('file', Storage::disk('public')->get($localMediaPath), basename($localMediaPath), ['Content-Type' => $mimeType])
-            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/media", [
-                'messaging_product' => 'whatsapp',
-                'type' => $mimeType,
-            ]);
-
-        if (! $uploadResponse->successful()) {
-            throw new \RuntimeException('Error subiendo imagen a WhatsApp: '.$uploadResponse->body());
-        }
-
-        $whatsappMediaId = $uploadResponse->json('id');
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $mimeType, 'imagen');
 
         $messagePayload = [
             'messaging_product' => 'whatsapp',
@@ -465,6 +453,119 @@ class WhatsAppMessageService
         }
 
         return $message;
+    }
+
+    /**
+     * Documento (PDF, Excel, PowerPoint, CSV). El cliente lo recibe con el
+     * nombre del archivo: OutboundDocument lo guarda con su nombre original,
+     * así que basename() del path es ese nombre.
+     */
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $filename = basename($localMediaPath);
+        // Cloud API no lista text/csv entre los documentos admitidos: un CSV es
+        // texto plano, y el cliente lo ve igual como .csv por el filename.
+        $uploadMime = $mimeType === 'text/csv' ? 'text/plain' : $mimeType;
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $uploadMime, 'documento');
+
+        $document = ['id' => $whatsappMediaId, 'filename' => $filename];
+        if ($caption) {
+            $document['caption'] = $caption;
+        }
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(10)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'document',
+                'document' => $document,
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando documento por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => $caption ?? '',
+            'message_type' => MessageType::Document,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => $filename,
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '📄 '.($caption ?: $filename),
+            // Handoff: si un humano responde, el bot se apaga en esta conversación.
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound document message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
+     * Sube un archivo del disco `public` a /media y devuelve el media id.
+     * $label sólo nombra el tipo en el error ("imagen", "documento").
+     */
+    private function uploadMedia(string $businessPhoneId, string $businessToken, string $localMediaPath, string $mimeType, string $label): string
+    {
+        $uploadResponse = Http::withToken($businessToken)
+            ->timeout(30)
+            ->attach('file', Storage::disk('public')->get($localMediaPath), basename($localMediaPath), ['Content-Type' => $mimeType])
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/media", [
+                'messaging_product' => 'whatsapp',
+                'type' => $mimeType,
+            ]);
+
+        if (! $uploadResponse->successful()) {
+            $this->throwIfMediaRejected($uploadResponse);
+            throw new \RuntimeException("Error subiendo {$label} a WhatsApp: ".$uploadResponse->body());
+        }
+
+        return (string) $uploadResponse->json('id');
+    }
+
+    /**
+     * Meta rechazó el archivo (formato o mime): se tipa para que el usuario lea
+     * que el problema es el adjunto y no la configuración del canal.
+     */
+    private function throwIfMediaRejected(Response $response): void
+    {
+        $error = MetaApiException::fromGraphResponse(ChannelType::WHATSAPP, $response->json());
+        if ($error->reason === MetaApiException::REASON_UNSUPPORTED_MEDIA) {
+            throw $error;
+        }
     }
 
     /**
@@ -1769,6 +1870,10 @@ class WhatsAppMessageService
 
             $contact = $this->findOrCreateContact(null, $customerPhone, $channel);
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            $sentAt = $this->parseWebhookTimestamp($echo['timestamp'] ?? null);
+
+            // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+            $conversation->markReadByNativeAppReply($sentAt);
 
             $extracted = $this->extractMessageData($echo);
             $mediaFields = [];
@@ -1797,7 +1902,7 @@ class WhatsAppMessageService
                 'direction' => MessageDirection::OUTBOUND,
                 'sent_from_native_app' => true,
                 'external_id' => $externalId,
-                'delivered_at' => $this->parseWebhookTimestamp($echo['timestamp'] ?? null),
+                'delivered_at' => $sentAt,
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->id, $echo['context']['id'] ?? null),
             ]);
         }

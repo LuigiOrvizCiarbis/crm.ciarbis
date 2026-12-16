@@ -69,6 +69,8 @@ interface MessageBubbleProps {
   onDelete?: (message: Message) => void
   onReact?: (message: Message, emoji: string) => void
   onSaveContact?: (message: Message, index: number) => void
+  onRetrySend?: (message: Message) => void
+  onDiscardFailedSend?: (message: Message) => void
   canEdit: boolean
   canDelete: boolean
   canTranslate: boolean
@@ -123,6 +125,8 @@ export const MessageBubble = memo(function MessageBubble({
   isGroupConversation = false,
   channelType,
   onSaveContact,
+  onRetrySend,
+  onDiscardFailedSend,
   aiRating = null,
   onRateAi,
   aiRatingPending = false,
@@ -142,6 +146,8 @@ export const MessageBubble = memo(function MessageBubble({
   const isOwn = isUser || isBot
   const isDeleted = !!msg.deleted_at
   const isEdited = !!msg.edited_at && !isDeleted
+  // Optimista: id temporal hasta que el back confirma el envío.
+  const isLocal = typeof msg.id !== "number"
   const hasOriginalContent =
     isEdited && !!msg.original_content && msg.original_content !== msg.content
 
@@ -489,7 +495,7 @@ export const MessageBubble = memo(function MessageBubble({
   ) : isDocument ? (
     <div className="space-y-1">
       <MessageBubbleDocument
-        messageId={msg.id}
+        messageId={isLocal ? null : msg.id}
         filename={msg.media_filename}
         mimeType={msg.media_mime_type}
         onAccent={onAccent}
@@ -705,6 +711,28 @@ export const MessageBubble = memo(function MessageBubble({
               {msg.error_message ? `${t("chats.messageFailed")}: ${msg.error_message}` : t("chats.messageFailed")}
             </span>
           </p>
+        )}
+        {msg.direction === "outbound" && msg.failed_at && isLocal && (onRetrySend || onDiscardFailedSend) && (
+          <div className="mt-0.5 flex items-center gap-3 text-xs font-medium">
+            {onRetrySend && (
+              <button
+                type="button"
+                className="rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onRetrySend(msg)}
+              >
+                {t("chats.retrySend")}
+              </button>
+            )}
+            {onDiscardFailedSend && (
+              <button
+                type="button"
+                className="rounded-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onDiscardFailedSend(msg)}
+              >
+                {t("chats.discardFailedSend")}
+              </button>
+            )}
+          </div>
         )}
 
         {/* Siempre visible (no sólo al hover) para que funcione en mobile. */}

@@ -5,6 +5,11 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  experimental: {
+    // proxy.ts lee el body de /api/*: con el default (10 MB) Next trunca el
+    // multipart y un documento del chat (hasta 25 MB) llega roto a Laravel.
+    proxyClientMaxBodySize: "30mb",
+  },
   async redirects() {
     return [
       // El módulo de cobranzas (SI-27) reemplaza a esta sección: era una

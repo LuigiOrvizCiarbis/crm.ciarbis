@@ -11,7 +11,7 @@ import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
-import { formatPhoneNumber, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
+import { channelChipClass, formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 interface ConversationCardProps {
   conversation: Conversation
@@ -27,6 +27,8 @@ interface ConversationCardProps {
   isChecked?: boolean
   onToggleSelect?: (id: number) => void
   compact?: boolean
+  /** La vista mezcla canales: el chip dice a qué canal (y número) entró el chat. */
+  showChannelLabel?: boolean
 }
 
 const ConversationCard = memo(function ConversationCard({
@@ -41,8 +43,10 @@ const ConversationCard = memo(function ConversationCard({
   isChecked = false,
   onToggleSelect,
   compact = false,
+  showChannelLabel = false,
 }: ConversationCardProps) {
   const { t, language } = useTranslation()
+  const channelLabel = showChannelLabel && channel ? getChannelLabel(channel) : null
   const cardRef = useRef<HTMLDivElement>(null)
 
   // En la columna lateral, el chat abierto (p. ej. desde un deep-link) puede
@@ -227,10 +231,13 @@ const ConversationCard = memo(function ConversationCard({
           {!compact && conversation.tags && conversation.tags.length > 0 && (
             <TagChips tags={conversation.tags} maxVisible={2} className="mt-2" />
           )}
-          {channel && !compact && (
-            <p className="text-xs text-muted-foreground truncate">
-              {channel.name}
-            </p>
+          {channel && channelLabel && (
+            <span
+              title={channelLabel.full}
+              className={`mt-1.5 block w-fit max-w-full truncate rounded-full border px-1.5 text-[11px] font-medium leading-4 tabular-nums ${channelChipClass(channel.type)}`}
+            >
+              {channelLabel.short}
+            </span>
           )}
         </div>
       </div>
@@ -249,6 +256,7 @@ interface ConversationListboxProps {
   selectedIds?: Set<number>
   onToggleSelect?: (conversationId: number) => void
   compact: boolean
+  showChannelLabel: boolean
   className: string
 }
 
@@ -269,6 +277,7 @@ function ConversationListbox({
   selectedIds,
   onToggleSelect,
   compact,
+  showChannelLabel,
   className,
 }: ConversationListboxProps) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -338,6 +347,7 @@ function ConversationListbox({
           isChecked={selectedIds?.has(conversation.id) ?? false}
           onToggleSelect={onToggleSelect}
           compact={compact}
+          showChannelLabel={showChannelLabel}
         />
         )
       })}
@@ -371,6 +381,8 @@ interface ConversationListProps {
   onLoadMore?: () => void
   /** Variante angosta para la columna junto a un hilo abierto. */
   compact?: boolean
+  /** La lista junta chats de más de un canal: cada tarjeta muestra el suyo. */
+  showChannelLabel?: boolean
 }
 
 export function ConversationList({
@@ -392,6 +404,7 @@ export function ConversationList({
   isLoadingMore = false,
   onLoadMore,
   compact = false,
+  showChannelLabel = false,
 }: ConversationListProps) {
   const { t } = useTranslation()
   const resolvedEmptyState: NonNullable<ConversationListProps["emptyState"]> = emptyState ?? {
@@ -493,6 +506,7 @@ export function ConversationList({
         selectedIds={selectedIds}
         onToggleSelect={onToggleSelect}
         compact={compact}
+        showChannelLabel={showChannelLabel}
         className={`${compact ? 'space-y-1' : 'space-y-2'} brand:space-y-0`}
       />
       {hasMore && (
@@ -516,6 +530,7 @@ export function ConversationList({
             selectedConversationId={selectedConversationId}
             onConversationClick={onConversationClick}
             compact={compact}
+            showChannelLabel={showChannelLabel}
             className="space-y-2 brand:space-y-0"
           />
         </div>

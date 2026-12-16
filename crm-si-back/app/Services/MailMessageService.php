@@ -938,6 +938,26 @@ class MailMessageService
         );
     }
 
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user
+    ): Message {
+        return $this->sendAttachmentFromCRM(
+            $conversation,
+            $localMediaPath,
+            $mediaUrl,
+            $mimeType,
+            $caption ?? '',
+            $user,
+            MessageType::Document,
+            '📄 '.($caption ?: basename($localMediaPath)),
+        );
+    }
+
     public function sendAudioMessageFromCRM(
         Conversation $conversation,
         string $localMediaPath,
