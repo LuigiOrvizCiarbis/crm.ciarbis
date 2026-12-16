@@ -48,10 +48,7 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
 
 COPY --from=deps /usr/bin/composer /usr/bin/composer
 
-# Un solo MPM (prefork, el que usa mod_php). Si la imagen base trae otro
-# habilitado, Apache no arranca: "More than one MPM loaded" (pasó en Railway).
-RUN a2dismod -f mpm_event mpm_worker >/dev/null 2>&1 || true \
-    && a2enmod mpm_prefork rewrite ssl headers
+RUN a2enmod rewrite ssl headers
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
@@ -69,6 +66,14 @@ COPY ./docker/apache/default-ssl.conf /etc/apache2/sites-available/default-ssl.c
 COPY ./docker/apache/mpm_prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
 
 RUN a2enconf servername
+
+# Un solo MPM (prefork, el que usa mod_php). La php:8.4-apache del 24/11/2026
+# trae mpm_event y mpm_prefork habilitados a la vez y Apache no arranca
+# ("More than one MPM loaded"). Se borran los otros y el build verifica.
+RUN rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* \
+    && ln -sf ../mods-available/mpm_prefork.load /etc/apache2/mods-enabled/mpm_prefork.load \
+    && ln -sf ../mods-available/mpm_prefork.conf /etc/apache2/mods-enabled/mpm_prefork.conf \
+    && . /etc/apache2/envvars && apache2 -t && apache2 -M 2>/dev/null | grep -c mpm_ | grep -qx 1
 
 WORKDIR /var/www/html
 EXPOSE 80 443
