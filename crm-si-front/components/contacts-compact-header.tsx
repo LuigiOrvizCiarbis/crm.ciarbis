@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/select"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
-import { CustomFieldFilterMenu } from "@/components/contacts/CustomFieldFilterMenu"
-import type { ContactsAudience, CustomFieldFilters } from "@/components/contacts/contactFilters"
+import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
+import type { CustomFieldFilters } from "@/components/filters/customFieldFilters"
+import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactsAudience } from "@/components/contacts/contactFilters"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -175,6 +176,7 @@ export function ContactsCompactHeader({
           {/* En teléfono "Campos" va junto al buscador (ver /contactos): acá desbordaba la fila del título. */}
           {!isMobile && (
             <CustomFieldFilterMenu
+              triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
               fields={contactFields}
               value={customFilters}
               onChange={(value) => onCustomFilters?.(value)}

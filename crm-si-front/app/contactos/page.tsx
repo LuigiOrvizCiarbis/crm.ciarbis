@@ -13,35 +13,19 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import { ContactsMobileFilters } from "@/components/contacts/ContactsMobileFilters"
-import { CustomFieldFilterMenu } from "@/components/contacts/CustomFieldFilterMenu"
+import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
+import { pruneCustomFilters, syncFilterParamsToUrl } from "@/components/filters/customFieldFilters"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
 import { useContactStageCounts } from "@/components/contacts/useContactStageCounts"
 import {
+  CONTACTS_CUSTOM_FILTER_TRIGGER_ID,
   contactFiltersFromParams,
   contactFiltersToParams,
   isContactFilterParam,
-  pruneCustomFilters,
   type ContactFilters,
 } from "@/components/contacts/contactFilters"
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import ContactosLoading from "./loading"
-
-/**
- * Refleja los filtros en la URL (sobreviven a recargar y se pueden compartir)
- * sin sumar entradas al historial ni pisar parámetros ajenos a los filtros.
- */
-function syncFiltersToUrl(filters: ContactFilters): void {
-  const params = new URLSearchParams(window.location.search)
-  for (const name of Array.from(params.keys())) {
-    if (isContactFilterParam(name)) params.delete(name)
-  }
-  contactFiltersToParams(filters).forEach((value, name) => params.append(name, value))
-
-  const query = params.toString()
-  const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`
-  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (nextUrl !== currentUrl) window.history.replaceState(null, "", nextUrl)
-}
 
 function ContactosView() {
   const { t } = useTranslation()
@@ -66,7 +50,7 @@ function ContactosView() {
   const stageCounts = useContactStageCounts(filters, stageMenuOpen, refreshKey)
 
   useEffect(() => {
-    syncFiltersToUrl(filters)
+    syncFilterParamsToUrl(contactFiltersToParams(filters), isContactFilterParam)
   }, [filters])
 
   const patchFilters = useCallback((patch: Partial<ContactFilters>) => {
@@ -173,6 +157,7 @@ function ContactosView() {
               />
               <CustomFieldFilterMenu
                 compact
+                triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
                 fields={contactFields}
                 value={filters.custom}
                 onChange={(custom) => patchFilters({ custom })}

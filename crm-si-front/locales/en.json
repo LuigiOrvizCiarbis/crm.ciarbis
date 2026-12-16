@@ -225,7 +225,68 @@
     "variantsCount_one": "{{count}} variant",
     "variantsCount_other": "{{count}} variants",
     "bulkSkippedManaged_one": "{{count}} WooCommerce product was not changed: its status is managed in the store.",
-    "bulkSkippedManaged_other": "{{count}} WooCommerce products were not changed: their status is managed in the store."
+    "bulkSkippedManaged_other": "{{count}} WooCommerce products were not changed: their status is managed in the store.",
+    "filters": {
+      "title": "Filters",
+      "description": "Choose which products to show.",
+      "button": "Filters",
+      "buttonActive": "Filters, {{count}} active",
+      "clear": "Clear",
+      "done": "Done",
+      "status": "Status",
+      "allStatuses": "All statuses",
+      "active": "Active",
+      "inactive": "Inactive",
+      "source": "Source",
+      "allSources": "All sources",
+      "all": "All",
+      "noResultsTitle": "No products match these filters",
+      "noResultsBody": "Try removing one or widening a range.",
+      "results_one": "{{count}} product",
+      "results_other": "{{count}} products"
+    }
+  },
+  "fieldFilters": {
+    "label": "Fields",
+    "labelActive": "Fields, {{count}} active",
+    "menuTitle": "Filter by field",
+    "search": "Search field",
+    "noFields": "No field matches.",
+    "back": "Back to field list",
+    "remove": "Remove filter",
+    "operators": {
+      "any": "is any of",
+      "anyMulti": "contains any of",
+      "contains": "contains",
+      "boolean": "is",
+      "range": "between",
+      "empty": "is empty"
+    },
+    "searchChoices": "Search option",
+    "noChoices": "No option matches.",
+    "yes": "Yes",
+    "no": "No",
+    "noIncludesEmpty": "\"No\" also includes the ones with no value.",
+    "containsPlaceholder": "Type some text",
+    "from": "From",
+    "to": "To",
+    "invalidRange": "From can't be greater than To.",
+    "currency": "Currency",
+    "currencyRequired": "Pick a currency first: ARS and USD amounts aren't compared together.",
+    "empty": "No value",
+    "summary": {
+      "contains": "contains \"{{text}}\"",
+      "more": "{{first}} +{{count}}",
+      "between": "{{from}} → {{to}}",
+      "atLeast": "≥ {{value}}",
+      "atMost": "≤ {{value}}"
+    },
+    "active": {
+      "label": "Active filters",
+      "edit": "Edit filter {{field}}: {{value}}",
+      "remove": "Remove filter {{field}}",
+      "clearAll": "Clear filters"
+    }
   },
   "customFieldValue": {
     "elements_one": "{{count}} item",
@@ -473,43 +534,7 @@
       "qualified": "Qualified",
       "customer": "Customer",
       "inactive": "Inactive",
-      "custom": {
-        "label": "Fields",
-        "labelActive": "Fields, {{count}} active",
-        "menuTitle": "Filter by field",
-        "search": "Search field",
-        "noFields": "No field matches.",
-        "back": "Back to field list",
-        "remove": "Remove filter",
-        "operators": {
-          "any": "is any of",
-          "anyMulti": "contains any of",
-          "contains": "contains",
-          "boolean": "is",
-          "range": "between"
-        },
-        "searchChoices": "Search option",
-        "noChoices": "No option matches.",
-        "yes": "Yes",
-        "no": "No",
-        "noIncludesEmpty": "\"No\" includes contacts with no value.",
-        "containsPlaceholder": "Type some text",
-        "from": "From",
-        "to": "To",
-        "invalidRange": "From can't be greater than To.",
-        "summary": {
-          "contains": "contains \"{{text}}\"",
-          "more": "{{first}} +{{count}}",
-          "between": "{{from}} → {{to}}",
-          "atLeast": "≥ {{value}}",
-          "atMost": "≤ {{value}}"
-        }
-      },
       "active": {
-        "label": "Active filters",
-        "edit": "Edit filter {{field}}: {{value}}",
-        "remove": "Remove filter {{field}}",
-        "clearAll": "Clear filters",
         "tags": "Tags",
         "noResults": "No contacts match these filters",
         "results_one": "{{count}} contact",

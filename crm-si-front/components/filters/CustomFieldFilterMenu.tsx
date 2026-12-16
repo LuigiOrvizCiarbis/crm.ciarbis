@@ -5,31 +5,39 @@ import { ListFilter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { useTranslation } from "@/hooks/useTranslation"
-import type { ContactField } from "@/lib/api/contact-fields"
-import { filterKindForField, withCustomFilter, type CustomFieldFilters } from "./contactFilters"
+import { cn } from "@/lib/utils"
+import { isFilterableField, withCustomFilter, type CustomFieldFilters, type FilterableField } from "./customFieldFilters"
 import { CustomFieldFilterEditor, FieldTypeIcon, FilterSurface, summarizeCustomFilter } from "./CustomFieldFilterEditor"
-
-/** La barra de filtros activos devuelve el foco acá al quitar el último chip. */
-export const CUSTOM_FILTER_TRIGGER_ID = "contacts-custom-filter-trigger"
 
 const FIELD_SEARCH_THRESHOLD = 7
 
 interface CustomFieldFilterMenuProps {
-  fields: ContactField[]
+  fields: FilterableField[]
   value: CustomFieldFilters
   onChange: (value: CustomFieldFilters) => void
+  /** La barra de filtros activos devuelve el foco a este id al quitar el último chip. */
+  triggerId: string
   align?: "start" | "center" | "end"
-  /** Teléfono: botón de ícono de 44px junto al buscador, como el de filtros. */
+  /** Teléfono: botón de ícono de 44px junto al buscador. */
   compact?: boolean
+  triggerClassName?: string
 }
 
-/** "Campos": elegir un campo custom y editar su filtro, en dos pasos dentro del mismo popover. */
-export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", compact = false }: CustomFieldFilterMenuProps) {
+/** "Campos": elegir un campo y editar su filtro, en dos pasos dentro del mismo popover. */
+export function CustomFieldFilterMenu({
+  fields,
+  value,
+  onChange,
+  triggerId,
+  align = "end",
+  compact = false,
+  triggerClassName,
+}: CustomFieldFilterMenuProps) {
   const { t, language } = useTranslation()
   const [open, setOpen] = useState(false)
   const [activeKey, setActiveKey] = useState<string | null>(null)
 
-  const filterableFields = useMemo(() => fields.filter((field) => filterKindForField(field) !== null), [fields])
+  const filterableFields = useMemo(() => fields.filter(isFilterableField), [fields])
 
   if (filterableFields.length === 0) return null
 
@@ -41,12 +49,12 @@ export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", 
     if (!next) setActiveKey(null)
   }
 
-  const label = t("contactsPage.filters.custom.label")
-  const accessibleLabel = activeCount > 0 ? t("contactsPage.filters.custom.labelActive", { count: activeCount }) : label
+  const label = t("fieldFilters.label")
+  const accessibleLabel = activeCount > 0 ? t("fieldFilters.labelActive", { count: activeCount }) : label
 
   const trigger = compact ? (
     <Button
-      id={CUSTOM_FILTER_TRIGGER_ID}
+      id={triggerId}
       variant="outline"
       className="relative size-11 shrink-0 bg-transparent"
       aria-label={accessibleLabel}
@@ -62,7 +70,13 @@ export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", 
       )}
     </Button>
   ) : (
-    <Button id={CUSTOM_FILTER_TRIGGER_ID} variant="outline" size="sm" className="gap-2 bg-transparent" aria-label={accessibleLabel}>
+    <Button
+      id={triggerId}
+      variant="outline"
+      size="sm"
+      className={cn("gap-2 bg-transparent", triggerClassName)}
+      aria-label={accessibleLabel}
+    >
       <ListFilter className="h-4 w-4" aria-hidden="true" />
       {label}
       {activeCount > 0 && (
@@ -78,7 +92,7 @@ export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", 
       open={open}
       onOpenChange={handleOpenChange}
       trigger={trigger}
-      title={t("contactsPage.filters.custom.menuTitle")}
+      title={t("fieldFilters.menuTitle")}
       align={align}
       onEscapeKeyDown={(event) => {
         // Esc primero vuelve a la lista; recién desde la lista cierra.
@@ -97,12 +111,10 @@ export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", 
         />
       ) : (
         <Command>
-          {filterableFields.length > FIELD_SEARCH_THRESHOLD && (
-            <CommandInput placeholder={t("contactsPage.filters.custom.search")} />
-          )}
+          {filterableFields.length > FIELD_SEARCH_THRESHOLD && <CommandInput placeholder={t("fieldFilters.search")} />}
           <CommandList>
-            <CommandEmpty>{t("contactsPage.filters.custom.noFields")}</CommandEmpty>
-            <CommandGroup heading={t("contactsPage.filters.custom.menuTitle")}>
+            <CommandEmpty>{t("fieldFilters.noFields")}</CommandEmpty>
+            <CommandGroup heading={t("fieldFilters.menuTitle")}>
               {filterableFields.map((field) => {
                 const filter = value[field.key]
                 return (

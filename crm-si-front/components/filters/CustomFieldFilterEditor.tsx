@@ -13,7 +13,9 @@ import {
   List,
   ListChecks,
   Mail,
+  Paperclip,
   Phone,
+  Rows3,
   ToggleLeft,
   Type,
   type LucideIcon,
@@ -28,9 +30,10 @@ import { formatCustomChoice } from "@/components/CustomFieldInput"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { formatCurrency } from "@/lib/currency"
-import type { ContactField, ContactFieldType } from "@/lib/api/contact-fields"
+import type { ContactFieldType } from "@/lib/api/contact-fields"
 import type { Language } from "@/lib/i18n"
-import { filterKindForField, type CustomFieldFilter } from "./contactFilters"
+import { cn } from "@/lib/utils"
+import { filterKindForField, type CustomFieldFilter, type FilterableField } from "./customFieldFilters"
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
 
@@ -45,6 +48,8 @@ const FIELD_TYPE_ICONS: Partial<Record<ContactFieldType, LucideIcon>> = {
   boolean: ToggleLeft,
   select: List,
   multi_select: ListChecks,
+  file: Paperclip,
+  repeater: Rows3,
 }
 
 export function FieldTypeIcon({ type, className }: { type: ContactFieldType; className?: string }) {
@@ -89,16 +94,17 @@ function useDebouncedApply<T>(apply: (value: T) => void) {
   return { schedule, flush }
 }
 
-function operatorLabel(field: ContactField, t: Translate): string {
+function operatorLabel(field: FilterableField, value: CustomFieldFilter | undefined, t: Translate): string {
+  if (value?.kind === "empty") return t("fieldFilters.operators.empty")
   const kind = filterKindForField(field)
   if (kind === "any") {
-    return t(`contactsPage.filters.custom.operators.${field.type === "multi_select" ? "anyMulti" : "any"}`)
+    return t(`fieldFilters.operators.${field.type === "multi_select" ? "anyMulti" : "any"}`)
   }
-  return kind ? t(`contactsPage.filters.custom.operators.${kind}`) : ""
+  return kind ? t(`fieldFilters.operators.${kind}`) : ""
 }
 
 interface EditorProps<F extends CustomFieldFilter> {
-  field: ContactField
+  field: FilterableField
   value: F | undefined
   onChange: (filter: CustomFieldFilter | undefined) => void
 }
@@ -125,8 +131,8 @@ function AnyEditor({ field, value, onChange }: EditorProps<Extract<CustomFieldFi
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("contactsPage.filters.custom.searchChoices")}
-          aria-label={t("contactsPage.filters.custom.searchChoices")}
+          placeholder={t("fieldFilters.searchChoices")}
+          aria-label={t("fieldFilters.searchChoices")}
           className="mb-1 h-8"
         />
       )}
@@ -149,7 +155,7 @@ function AnyEditor({ field, value, onChange }: EditorProps<Extract<CustomFieldFi
           )
         })}
         {visibleChoices.length === 0 && (
-          <p className="px-2 py-3 text-sm text-muted-foreground">{t("contactsPage.filters.custom.noChoices")}</p>
+          <p className="px-2 py-3 text-sm text-muted-foreground">{t("fieldFilters.noChoices")}</p>
         )}
       </div>
     </div>
@@ -169,13 +175,13 @@ function BooleanEditor({ field, value, onChange }: EditorProps<Extract<CustomFie
         aria-label={field.label}
       >
         <ToggleGroupItem value="true" size="sm" className="flex-1 pointer-coarse:h-11">
-          {t("contactsPage.filters.custom.yes")}
+          {t("fieldFilters.yes")}
         </ToggleGroupItem>
         <ToggleGroupItem value="false" size="sm" className="flex-1 pointer-coarse:h-11">
-          {t("contactsPage.filters.custom.no")}
+          {t("fieldFilters.no")}
         </ToggleGroupItem>
       </ToggleGroup>
-      <p className="text-xs text-muted-foreground">{t("contactsPage.filters.custom.noIncludesEmpty")}</p>
+      <p className="text-xs text-muted-foreground">{t("fieldFilters.noIncludesEmpty")}</p>
     </div>
   )
 }
@@ -200,14 +206,14 @@ function ContainsEditor({ field, value, onChange }: EditorProps<Extract<CustomFi
       onKeyDown={(event) => {
         if (event.key === "Enter") flush()
       }}
-      placeholder={t("contactsPage.filters.custom.containsPlaceholder")}
+      placeholder={t("fieldFilters.containsPlaceholder")}
       aria-label={field.label}
       className="h-9 pointer-coarse:h-11 pointer-coarse:text-base"
     />
   )
 }
 
-function isRangeInverted(field: ContactField, from: string, to: string): boolean {
+function isRangeInverted(field: FilterableField, from: string, to: string): boolean {
   if (!from || !to) return false
   if (field.type === "date") return from > to
   return Number(from) > Number(to)
@@ -217,21 +223,31 @@ function RangeEditor({ field, value, onChange }: EditorProps<Extract<CustomField
   const { t } = useTranslation()
   const [from, setFrom] = useState(value?.from ?? "")
   const [to, setTo] = useState(value?.to ?? "")
+  const currencies = field.rangeCurrencies ?? []
+  const [currency, setCurrency] = useState(value?.currency ?? (currencies.length === 1 ? currencies[0] : ""))
+  const needsCurrency = currencies.length > 0 && !currency
   const inverted = isRangeInverted(field, from, to)
   const applyRange = useCallback(
-    (range: { from: string; to: string }) =>
-      onChange({ kind: "range", from: range.from || undefined, to: range.to || undefined }),
+    (range: { from: string; to: string; currency: string }) =>
+      onChange({
+        kind: "range",
+        from: range.from || undefined,
+        to: range.to || undefined,
+        currency: range.currency || undefined,
+      }),
     [onChange],
   )
   const { schedule, flush } = useDebouncedApply(applyRange)
   const inputType = field.type === "date" ? "date" : "number"
   const errorId = `custom-filter-${field.key}-range-error`
+  const currencyHintId = `custom-filter-${field.key}-currency-hint`
 
-  const update = (nextFrom: string, nextTo: string) => {
+  const update = (nextFrom: string, nextTo: string, nextCurrency: string) => {
     setFrom(nextFrom)
     setTo(nextTo)
+    setCurrency(nextCurrency)
     // Un rango invertido no devuelve nada: se espera a que lo corrijan.
-    if (!isRangeInverted(field, nextFrom, nextTo)) schedule({ from: nextFrom, to: nextTo })
+    if (!isRangeInverted(field, nextFrom, nextTo)) schedule({ from: nextFrom, to: nextTo, currency: nextCurrency })
   }
 
   const renderInput = (bound: "from" | "to") => {
@@ -239,21 +255,22 @@ function RangeEditor({ field, value, onChange }: EditorProps<Extract<CustomField
     return (
       <div className="space-y-1">
         <label htmlFor={id} className="text-xs text-muted-foreground">
-          {t(`contactsPage.filters.custom.${bound}`)}
+          {t(`fieldFilters.${bound}`)}
         </label>
         <Input
           id={id}
           type={inputType}
           inputMode={inputType === "number" ? "decimal" : undefined}
           value={bound === "from" ? from : to}
+          disabled={needsCurrency}
           onChange={(event) =>
-            bound === "from" ? update(event.target.value, to) : update(from, event.target.value)
+            bound === "from" ? update(event.target.value, to, currency) : update(from, event.target.value, currency)
           }
           onKeyDown={(event) => {
             if (event.key === "Enter") flush()
           }}
           aria-invalid={inverted || undefined}
-          aria-describedby={inverted ? errorId : undefined}
+          aria-describedby={inverted ? errorId : needsCurrency ? currencyHintId : undefined}
           className="h-9 pointer-coarse:h-11 pointer-coarse:text-base"
         />
       </div>
@@ -262,13 +279,40 @@ function RangeEditor({ field, value, onChange }: EditorProps<Extract<CustomField
 
   return (
     <div className="space-y-2">
+      {currencies.length > 1 && (
+        <div className="space-y-1">
+          <span className="text-xs text-muted-foreground">{t("fieldFilters.currency")}</span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={currency}
+            // Deseleccionar dejaría el rango sin moneda: se ignora.
+            onValueChange={(next) => {
+              if (next) update(from, to, next)
+            }}
+            className="w-full gap-1.5"
+            aria-label={t("fieldFilters.currency")}
+          >
+            {currencies.map((code) => (
+              <ToggleGroupItem key={code} value={code} size="sm" className="flex-1 pointer-coarse:h-11">
+                {code}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {renderInput("from")}
         {renderInput("to")}
       </div>
+      {needsCurrency && (
+        <p id={currencyHintId} className="text-xs text-muted-foreground">
+          {t("fieldFilters.currencyRequired")}
+        </p>
+      )}
       {inverted && (
         <p id={errorId} role="alert" className="text-xs text-destructive">
-          {t("contactsPage.filters.custom.invalidRange")}
+          {t("fieldFilters.invalidRange")}
         </p>
       )}
     </div>
@@ -276,7 +320,7 @@ function RangeEditor({ field, value, onChange }: EditorProps<Extract<CustomField
 }
 
 interface CustomFieldFilterEditorProps {
-  field: ContactField
+  field: FilterableField
   value: CustomFieldFilter | undefined
   onChange: (filter: CustomFieldFilter | undefined) => void
   /** Presente cuando el editor vive dentro de la lista de campos. */
@@ -286,21 +330,41 @@ interface CustomFieldFilterEditorProps {
 export function CustomFieldFilterEditor({ field, value, onChange, onBack }: CustomFieldFilterEditorProps) {
   const { t } = useTranslation()
   const kind = filterKindForField(field)
+  const emptySelected = value?.kind === "empty"
+  // Con "Sin dato" marcado, lo que el editor de valor tenía pendiente de
+  // aplicar (texto a medio tipear) no debe pisar el filtro.
+  const emptySelectedRef = useRef(emptySelected)
+  useEffect(() => {
+    emptySelectedRef.current = emptySelected
+  }, [emptySelected])
+  const onValueChange = useCallback(
+    (filter: CustomFieldFilter | undefined) => {
+      if (!emptySelectedRef.current) onChange(filter)
+    },
+    [onChange],
+  )
 
-  const renderBody = () => {
+  const setEmpty = (checked: boolean) => {
+    emptySelectedRef.current = checked
+    onChange(checked ? { kind: "empty" } : undefined)
+  }
+
+  const renderValueEditor = () => {
     switch (kind) {
       case "any":
-        return <AnyEditor field={field} value={value?.kind === "any" ? value : undefined} onChange={onChange} />
+        return <AnyEditor field={field} value={value?.kind === "any" ? value : undefined} onChange={onValueChange} />
       case "boolean":
-        return <BooleanEditor field={field} value={value?.kind === "boolean" ? value : undefined} onChange={onChange} />
+        return <BooleanEditor field={field} value={value?.kind === "boolean" ? value : undefined} onChange={onValueChange} />
       case "contains":
-        return <ContainsEditor field={field} value={value?.kind === "contains" ? value : undefined} onChange={onChange} />
+        return <ContainsEditor field={field} value={value?.kind === "contains" ? value : undefined} onChange={onValueChange} />
       case "range":
-        return <RangeEditor field={field} value={value?.kind === "range" ? value : undefined} onChange={onChange} />
+        return <RangeEditor field={field} value={value?.kind === "range" ? value : undefined} onChange={onValueChange} />
       default:
         return null
     }
   }
+
+  const emptyId = `custom-filter-${field.key}-empty`
 
   return (
     <div className="flex flex-col">
@@ -312,15 +376,32 @@ export function CustomFieldFilterEditor({ field, value, onChange, onBack }: Cust
             size="icon"
             className="size-7 text-muted-foreground pointer-coarse:size-10"
             onClick={onBack}
-            aria-label={t("contactsPage.filters.custom.back")}
+            aria-label={t("fieldFilters.back")}
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
           </Button>
         )}
         <span className={onBack ? "truncate text-sm font-medium" : "truncate pl-1 text-sm font-medium"}>{field.label}</span>
-        <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground">{operatorLabel(field, t)}</span>
+        <span className="ml-auto shrink-0 pr-1 text-xs text-muted-foreground">{operatorLabel(field, value, t)}</span>
       </div>
-      <div className="p-2">{renderBody()}</div>
+      {kind && (
+        // El valor queda a la vista pero inactivo: al desmarcar "Sin dato" se retoma desde ahí.
+        <fieldset
+          disabled={emptySelected}
+          className={cn("p-2 transition-opacity duration-150 motion-reduce:transition-none", emptySelected && "opacity-50")}
+        >
+          {renderValueEditor()}
+        </fieldset>
+      )}
+      <div className={cn("p-1", kind && "border-t")}>
+        <label
+          htmlFor={emptyId}
+          className="flex min-h-8 cursor-pointer items-center gap-2.5 rounded-sm px-2 text-sm hover:bg-accent pointer-coarse:min-h-11"
+        >
+          <Checkbox id={emptyId} checked={emptySelected} onCheckedChange={(checked) => setEmpty(checked === true)} />
+          <span>{t("fieldFilters.empty")}</span>
+        </label>
+      </div>
       {value && (
         <div className="border-t p-1">
           <Button
@@ -328,9 +409,9 @@ export function CustomFieldFilterEditor({ field, value, onChange, onBack }: Cust
             variant="ghost"
             size="sm"
             className="w-full justify-start text-muted-foreground pointer-coarse:h-11"
-            onClick={() => onChange(undefined)}
+            onClick={() => setEmpty(false)}
           >
-            {t("contactsPage.filters.custom.remove")}
+            {t("fieldFilters.remove")}
           </Button>
         </div>
       )}
@@ -389,31 +470,33 @@ function formatDateValue(value: string, language: Language): string {
   return format(date, pattern, { locale: language === "en" ? enUS : es })
 }
 
-function formatRangeValue(value: string, field: ContactField, language: Language): string {
+function formatRangeValue(value: string, field: FilterableField, currency: string | undefined, language: Language): string {
   if (field.type === "date") return formatDateValue(value, language)
-  if (field.type === "currency") return formatCurrency(value, field.options?.currency)
+  if (field.type === "currency") return formatCurrency(value, currency ?? field.options?.currency)
   const amount = Number(value)
   return Number.isFinite(amount) ? new Intl.NumberFormat(language === "en" ? "en-US" : "es-AR").format(amount) : value
 }
 
 /** Texto corto del valor de un filtro para su chip ("Pro, Enterprise", "≥ 1.000"). */
-export function summarizeCustomFilter(filter: CustomFieldFilter, field: ContactField, t: Translate, language: Language): string {
+export function summarizeCustomFilter(filter: CustomFieldFilter, field: FilterableField, t: Translate, language: Language): string {
   switch (filter.kind) {
     case "any": {
       const labels = filter.values.map(formatCustomChoice)
       if (labels.length <= 2) return labels.join(", ")
-      return t("contactsPage.filters.custom.summary.more", { first: labels[0], count: labels.length - 1 })
+      return t("fieldFilters.summary.more", { first: labels[0], count: labels.length - 1 })
     }
     case "contains":
-      return t("contactsPage.filters.custom.summary.contains", { text: filter.text.trim() })
+      return t("fieldFilters.summary.contains", { text: filter.text.trim() })
     case "boolean":
-      return t(`contactsPage.filters.custom.${filter.value ? "yes" : "no"}`)
+      return t(`fieldFilters.${filter.value ? "yes" : "no"}`)
+    case "empty":
+      return t("fieldFilters.empty")
     case "range": {
-      const from = filter.from ? formatRangeValue(filter.from, field, language) : null
-      const to = filter.to ? formatRangeValue(filter.to, field, language) : null
-      if (from && to) return t("contactsPage.filters.custom.summary.between", { from, to })
-      if (from) return t("contactsPage.filters.custom.summary.atLeast", { value: from })
-      return t("contactsPage.filters.custom.summary.atMost", { value: to ?? "" })
+      const from = filter.from ? formatRangeValue(filter.from, field, filter.currency, language) : null
+      const to = filter.to ? formatRangeValue(filter.to, field, filter.currency, language) : null
+      if (from && to) return t("fieldFilters.summary.between", { from, to })
+      if (from) return t("fieldFilters.summary.atLeast", { value: from })
+      return t("fieldFilters.summary.atMost", { value: to ?? "" })
     }
   }
 }
