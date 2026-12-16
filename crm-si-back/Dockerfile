@@ -48,7 +48,10 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
 
 COPY --from=deps /usr/bin/composer /usr/bin/composer
 
-RUN a2enmod rewrite ssl headers
+# Un solo MPM (prefork, el que usa mod_php). Si la imagen base trae otro
+# habilitado, Apache no arranca: "More than one MPM loaded" (pasó en Railway).
+RUN a2dismod -f mpm_event mpm_worker >/dev/null 2>&1 || true \
+    && a2enmod mpm_prefork rewrite ssl headers
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
