@@ -1241,6 +1241,14 @@
     "chatArchivedDesc": "El chat ha sido archivado",
     "priorityUpdated": "Prioridad actualizada",
     "priorityChangedTo": "Prioridad cambiada a:",
+    "emptyPanel": {
+      "title": "Elegí un chat para empezar",
+      "description": "Abrí una conversación de la lista para leerla y responder.",
+      "connectChannel": "Conectar canal",
+      "newGroup": "Nuevo grupo",
+      "contacts": "Contactos",
+      "footer": "Tus conversaciones de WhatsApp, Instagram, Messenger y mail, en un solo lugar."
+    },
     "priorityUpdateError": "No se pudo cambiar la prioridad",
     "prioritiesLoadError": "No se cargaron las prioridades",
     "chatAssigned": "Chat derivado",

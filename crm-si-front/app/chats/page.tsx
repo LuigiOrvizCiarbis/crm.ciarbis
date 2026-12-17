@@ -34,6 +34,7 @@ import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { ChatQuickBar } from "@/components/ChatQuickBar"
+import { ChatEmptyPanel } from "@/components/chat/ChatEmptyPanel"
 import {
   archiveConversation,
   setAiAutoreply,
@@ -2545,9 +2546,19 @@ export default function ChatsPage() {
         {/* Panel principal */}
         <div className="flex-1 bg-background flex flex-col overflow-hidden min-h-0">
 
-          {!selectedConversationId && renderListHeader()}
+          {/* Sin chat abierto, en escritorio la lista conserva su columna y a la derecha va el panel vacío
+              (como WhatsApp Web). "Por revisar" son mails y sigue a todo el ancho; en el teléfono, la lista ocupa todo. */}
+          {!selectedConversationId && (
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
+              viewType === "review" ? "" : "md:w-[380px] md:flex-none md:shrink-0 md:border-r md:border-border lg:w-[420px] xl:w-[460px]"
+            }`}
+          >
 
-          {!selectedConversationId && viewType === "review" && (
+          {renderListHeader()}
+
+          {viewType === "review" && (
             <MailReviewInbox
               onCountChange={setMailReviewCount}
               canManageRules={canUpdateChannels}
@@ -2558,7 +2569,7 @@ export default function ChatsPage() {
             />
           )}
 
-          {!selectedConversationId && viewType !== "review" && (
+          {viewType !== "review" && (
             <>
               {selectionMode ? (
                 // Modo selección: arriba qué está elegido (y "Eliminar", separado del resto); abajo las acciones.
@@ -2751,6 +2762,16 @@ export default function ChatsPage() {
                 }
               />
             </>
+          )}
+          </div>
+          {viewType !== "review" && (
+            <ChatEmptyPanel
+              className="hidden md:flex"
+              onConnectChannel={canManageChannels ? () => handleConnectChannel() : undefined}
+              onNewGroup={canCreateGroups ? () => setNewGroupOpen(true) : undefined}
+            />
+          )}
+          </div>
           )}
 
           {/* El encabezado y el composer quedan montados al cambiar de chat: sólo el hilo espera al detalle. */}
