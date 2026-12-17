@@ -72,6 +72,9 @@ class StagingSeeder extends Seeder
 
     private int $pipelineId;
 
+    /** Nombre del embudo predeterminado: es el título de las oportunidades sembradas. */
+    private string $pipelineName = 'Ventas';
+
     /** @var array<string, int> nombre => id */
     private array $tags = [];
 
@@ -304,6 +307,7 @@ class StagingSeeder extends Seeder
         // no corrió: se crea el pipeline predeterminado con sus etapas.
         $pipeline = Pipeline::defaultFor($this->tenantId);
         $this->pipelineId = (int) $pipeline->id;
+        $this->pipelineName = (string) ($pipeline->name ?: 'Ventas');
         if (! PipelineStage::withoutGlobalScopes()->where('pipeline_id', $pipeline->id)->exists()) {
             $ts = date('Y-m-d H:i:s', $this->now);
             PipelineStage::insert(array_map(fn (array $s) => [
@@ -771,6 +775,12 @@ class StagingSeeder extends Seeder
         };
     }
 
+    /**
+     * Una oportunidad por contacto (como máximo), simple: el título es el nombre
+     * del embudo, sin producto ni monto. Sólo algunas (una de cada cuatro de las
+     * que llegaron a negociación/cierre/ganado y una de cada diez de las demás)
+     * traen producto y precio, para que el demo tenga montos reales.
+     */
     private function opportunityRow(array $plan, int $contactId, int $convId): ?array
     {
         $stage = $plan['stage'];
@@ -778,14 +788,13 @@ class StagingSeeder extends Seeder
             return null;
         }
         $stageKey = $stage === 'soporte' ? 'ganado' : $stage;
-        [$productName, $price, , $short] = Catalog::PRODUCTS[$plan['product']];
+        [$productName, $price] = Catalog::PRODUCTS[$plan['product']];
+        $advanced = in_array($stageKey, ['negociacion', 'cierre', 'reserva', 'ganado'], true);
+        $withProduct = $stageKey !== 'partner' && $plan['rand'][4] % ($advanced ? 4 : 10) === 0;
         $unit = $plan['qty'] >= 5 ? round($price * 0.82 / 100) * 100 : $price;
-        $value = match (true) {
-            $stageKey === 'partner' => null,
-            $stageKey === 'lead' && $plan['rand'][4] % 2 === 0 => null,
-            in_array($stageKey, ['negociacion', 'cierre', 'reserva', 'ganado'], true) => round($unit * 0.9 / 1000) * 1000 * $plan['qty'],
-            default => $unit * $plan['qty'],
-        };
+        $value = $withProduct
+            ? ($advanced ? round($unit * 0.9 / 1000) * 1000 * $plan['qty'] : $unit * $plan['qty'])
+            : null;
         $outcome = match ($stageKey) {
             'ganado' => 'won',
             'perdido' => 'lost',
@@ -793,17 +802,17 @@ class StagingSeeder extends Seeder
         };
         $first = $plan['turns'][0]['at'];
         $last = end($plan['turns'])['at'];
-        $title = $plan['qty'] >= 5
-            ? "{$plan['qty']} x {$short} - {$plan['full']}"
-            : ($stageKey === 'partner' ? "Proveedor - {$plan['full']}" : "{$productName} - {$plan['full']}");
 
         return [
             'tenant_id' => $this->tenantId, 'branch_id' => null, 'pipeline_id' => $this->pipelineId,
             'contact_id' => $contactId, 'conversation_id' => $convId,
             'pipeline_stage_id' => $this->stages[$stageKey], 'assigned_to' => $plan['assigned'],
-            'title' => $title, 'status' => $outcome,
+            'title' => $this->pipelineName, 'status' => $outcome,
             'source_type' => $plan['rand'][5] % 10 === 0 ? 'manual' : 'conversation',
-            'value' => $value, 'notes' => null,
+            'value' => $value,
+            'product_id' => null,
+            'product_name' => $withProduct ? ($plan['qty'] >= 5 ? "{$plan['qty']} x {$productName}" : $productName) : null,
+            'notes' => null,
             'last_activity_at' => date('Y-m-d H:i:s', $last),
             'closed_at' => $outcome !== 'open' ? date('Y-m-d H:i:s', $last) : null,
             'stage_set_by' => 'user', 'stage_set_at' => date('Y-m-d H:i:s', $last),

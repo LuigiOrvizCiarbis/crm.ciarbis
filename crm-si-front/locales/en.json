@@ -2901,6 +2901,30 @@
       "response_time": "Response time"
     }
   },
+  "oppControl": {
+    "label": "Opportunity in {{pipeline}}",
+    "since": "since {{date}}",
+    "moreActions": "More opportunity actions",
+    "switch": "See the other {{count}} opportunities",
+    "switchHint": "This chat has more opportunities: pick which one to see",
+    "product": {
+      "menu": "Product and price",
+      "add": "product and price",
+      "title": "Product and price",
+      "productLabel": "Product",
+      "productPlaceholder": "Type or pick from the catalog",
+      "catalog": "Catalog products",
+      "fromCatalog": "From the catalog",
+      "priceLabel": "Price (ARS)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Product and price saved",
+      "saveError": "Could not save product and price"
+    }
+  },
+  "chatBar": {
+    "more": "More chat actions"
+  },
   "timeline": {
     "title": "Timeline",
     "tasks": "Tasks",

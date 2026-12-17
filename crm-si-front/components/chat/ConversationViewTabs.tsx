@@ -26,7 +26,7 @@ interface ConversationViewTabsProps {
  * vista. Si sobran pestañas, los bordes se esfuman y aparece una flecha.
  */
 export function ConversationViewTabs({ options, value, onChange, className }: ConversationViewTabsProps) {
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
 
@@ -91,6 +91,7 @@ export function ConversationViewTabs({ options, value, onChange, className }: Co
               aria-selected={isActive}
               onClick={() => onChange(item.key)}
               title={item.title}
+              aria-label={item.count === null ? item.label : `${item.label}: ${item.count}`}
               className={cn(
                 "group relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium tracking-[-0.01em] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
                 isActive ? "text-primary" : "text-muted-foreground hover:text-foreground",
@@ -109,7 +110,8 @@ export function ConversationViewTabs({ options, value, onChange, className }: Co
                         : "border-border bg-background/80 text-muted-foreground",
                 )}
               >
-                {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
+                {/* Siempre el total exacto (nada de "99+"), con separador de miles. */}
+                {item.count === null ? "–" : new Intl.NumberFormat(language).format(item.count)}
               </span>
               <span
                 aria-hidden="true"

@@ -55,6 +55,10 @@ export interface ContactOpportunity {
   conversation_id: number | null
   status: "open" | "won" | "lost"
   value: number | string | null
+  product_id?: number | null
+  product_name?: string | null
+  /** Cuándo entró a la etapa actual; null si nunca se movió. */
+  stage_set_at?: string | null
   created_at: string
   updated_at: string
   pipeline_stage: ContactOpportunityStage | null

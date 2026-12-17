@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\OpportunityBoard;
 use App\Support\BranchRuleResolver;
@@ -97,6 +98,7 @@ class OpportunityController extends Controller
             'status' => $validated['status'] ?? 'open',
             'source_type' => $conversation ? 'conversation' : ($validated['source_type'] ?? 'manual'),
             'value' => $validated['value'] ?? null,
+            ...$this->productAttributes($validated),
             'notes' => $validated['notes'] ?? null,
             'last_activity_at' => $validated['last_activity_at'] ?? ($conversation?->last_message_at ?? now()),
         ];
@@ -162,7 +164,10 @@ class OpportunityController extends Controller
             $opportunity->assignedUser()->associate($this->resolveAssignedUser($validated));
         }
 
-        $opportunity->fill(collect($validated)->except(['contact_id', 'conversation_id', 'pipeline_stage_id', 'assigned_to'])->all());
+        $opportunity->fill(collect($validated)->except(['contact_id', 'conversation_id', 'pipeline_stage_id', 'assigned_to', 'product_id', 'product_name'])->all());
+        if (array_key_exists('product_id', $validated) || array_key_exists('product_name', $validated)) {
+            $opportunity->fill($this->productAttributes($validated));
+        }
         $opportunity->save();
 
         $opportunity->load(self::EAGER_LOAD);
@@ -324,12 +329,36 @@ class OpportunityController extends Controller
             'status' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['open', 'won', 'lost', 'archived'])],
             'source_type' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['manual', 'conversation'])],
             'value' => ['nullable', 'numeric', 'min:0'],
+            // Producto: del catálogo (product_id) o texto libre (product_name).
+            'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId))],
+            'product_name' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
             'last_activity_at' => ['nullable', 'date'],
             'branch_id' => BranchRuleResolver::rulesFor(
                 $user,
                 __('No tienes permiso para asignar oportunidades a esa sucursal.')
             ),
+        ];
+    }
+
+    /**
+     * Producto elegido del catálogo (se copia su nombre si no vino uno) o texto
+     * libre (sin product_id). Vacío limpia los dos.
+     *
+     * @return array{product_id: int|null, product_name: string|null}
+     */
+    private function productAttributes(array $validated): array
+    {
+        $productId = isset($validated['product_id']) ? (int) $validated['product_id'] : null;
+        $name = trim((string) ($validated['product_name'] ?? ''));
+
+        if ($productId !== null && $name === '') {
+            $name = (string) Product::whereKey($productId)->value('name');
+        }
+
+        return [
+            'product_id' => $productId,
+            'product_name' => $name !== '' ? $name : null,
         ];
     }
 

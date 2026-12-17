@@ -2901,6 +2901,30 @@
       "response_time": "Tiempo de respuesta"
     }
   },
+  "oppControl": {
+    "label": "Oportunidad en {{pipeline}}",
+    "since": "desde {{date}}",
+    "moreActions": "Más acciones de la oportunidad",
+    "switch": "Ver las otras {{count}} oportunidades",
+    "switchHint": "Este chat tiene más oportunidades: elegí cuál ver",
+    "product": {
+      "menu": "Producto y precio",
+      "add": "producto y precio",
+      "title": "Producto y precio",
+      "productLabel": "Producto",
+      "productPlaceholder": "Escribí o elegí del catálogo",
+      "catalog": "Productos del catálogo",
+      "fromCatalog": "Del catálogo",
+      "priceLabel": "Precio (ARS)",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "saved": "Producto y precio guardados",
+      "saveError": "No se pudo guardar producto y precio"
+    }
+  },
+  "chatBar": {
+    "more": "Más acciones del chat"
+  },
   "timeline": {
     "title": "Línea de tiempo",
     "tasks": "Tareas",

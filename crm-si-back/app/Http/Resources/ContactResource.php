@@ -62,6 +62,9 @@ class ContactResource extends JsonResource
                 'conversation_id' => $opportunity->conversation_id,
                 'status' => $opportunity->status,
                 'value' => $opportunity->value !== null ? (float) $opportunity->value : null,
+                'product_id' => $opportunity->product_id,
+                'product_name' => $opportunity->product_name,
+                'stage_set_at' => $opportunity->stage_set_at?->toIso8601String(),
                 'created_at' => $opportunity->created_at?->toIso8601String(),
                 'updated_at' => $opportunity->updated_at?->toIso8601String(),
                 'pipeline_stage' => $opportunity->pipelineStage ? [
