@@ -3,6 +3,9 @@ import { MessageBubble } from "./MessageBubble"
 import { WhatsAppFormattingContext } from "./MessageText"
 import { getDayLabel, isSameDay, parseTemplateContent } from "./messageThreadUtils"
 import { ThreadBackdrop } from "./ThreadBackdrop"
+import { ChatBackgroundLayers } from "./ChatPanelBackground"
+import { hasCustomBackground } from "@/lib/chat-appearance"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 import { ChannelType } from "@/data/enums"
 import { Fragment, memo, useEffect, useRef, useLayoutEffect, useState, useMemo, useCallback } from "react"
 import { Loader2, Search, X, ChevronUp, ChevronDown, RefreshCw } from "lucide-react"
@@ -533,12 +536,14 @@ export const MessageList = memo(function MessageList({
   }, [onTranslateMessage, t, translationLanguage])
 
   const translateMessage = useCallback((msg: Message) => void handleTranslate(msg), [handleTranslate])
+  const appearance = useChatAppearanceStore((state) => state.chat)
 
   return (
     <>
       {/* Contenedor relativo para superponer el buscador sobre los mensajes */}
       <div className="thread-scroll-root relative flex flex-1 min-h-0 flex-col">
-        <ThreadBackdrop />
+        {/* Fondo elegido en "Apariencia" (chat, canal, vista o general); sin uno, la textura de siempre. */}
+        {hasCustomBackground(appearance) ? <ChatBackgroundLayers appearance={appearance} /> : <ThreadBackdrop />}
 
         {/* Barra de búsqueda flotante */}
         {searchOpen && (

@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\BillingConfigController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\BroadcastCampaignController;
 use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\ChatAppearanceController;
 use App\Http\Controllers\Api\ContactAvatarController;
 use App\Http\Controllers\Api\ContactBlockController;
 use App\Http\Controllers\Api\ContactController;
@@ -471,6 +472,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'update']);
     Route::delete('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'destroy']);
     Route::put('chat-settings/delay', [ContactPriorityController::class, 'updateDelay']);
+
+    // Apariencia de los chats (globos y fondo) por chat, canal, vista o general; capa de la empresa y propia.
+    Route::get('chat-appearance', [ChatAppearanceController::class, 'index']);
+    Route::put('chat-appearance', [ChatAppearanceController::class, 'upsert']);
+    Route::post('chat-appearance/reset', [ChatAppearanceController::class, 'reset']);
+    Route::post('chat-appearance/images', [ChatAppearanceController::class, 'uploadImage'])->middleware('throttle:20,1');
 
     Route::get('tags/{tag}/usage', [TagController::class, 'usage']);
     Route::apiResource('tags', TagController::class);

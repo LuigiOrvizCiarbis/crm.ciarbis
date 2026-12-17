@@ -98,6 +98,7 @@ import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
 import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
 import { ConversationViewTabs } from "@/components/chat/ConversationViewTabs"
+import { useChatAppearanceContext } from "@/store/useChatAppearanceStore"
 import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
 import { getChannels, getChannelsWithAiStatus, type TenantAiStatus } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
@@ -420,6 +421,8 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  // Apariencia (globos y fondo): se resuelve por chat abierto, su canal y la vista que se mira.
+  useChatAppearanceContext(selectedConversationId, activeConversation?.channelId, viewType)
   const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
 
   const hotkeyExpansionContext = useMemo(() => ({

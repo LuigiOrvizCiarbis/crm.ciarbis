@@ -44,6 +44,7 @@ import { LinkPreviewCard } from "./LinkPreviewCard"
 import { AudioPlayer } from "./AudioPlayer"
 import { CatalogMessageCard, isCatalogInteractive } from "./CatalogMessageCard"
 import { FlowMessageCard } from "./FlowMessageCard"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 
 export interface TranslationState {
   content?: string
@@ -129,6 +130,7 @@ export const MessageBubble = memo(function MessageBubble({
   onExplainAiRating,
 }: MessageBubbleProps) {
   const { t, language } = useTranslation()
+  const bubbleAppearance = useChatAppearanceStore((state) => state.bubbles)
   const [showOriginal, setShowOriginal] = useState(false)
   const [askingAiReason, setAskingAiReason] = useState(false)
   const aiReasonTitleId = useId()
@@ -383,6 +385,10 @@ export const MessageBubble = memo(function MessageBubble({
             ? "border border-ai/30 bg-ai/10"
             : "bg-muted"
   const onAccent = isMine && !isDeleted
+  // Colores elegidos en "Apariencia": el globo propio y el del cliente. Los de otros agentes,
+  // la IA y la app nativa conservan su color para seguir distinguiéndose.
+  const isPlainIncoming = !isDeleted && !nativeApp && !isMine && !isOtherAgent && !isBot
+  const appearanceStyle = onAccent ? bubbleAppearance.outgoing : isPlainIncoming ? bubbleAppearance.incoming : undefined
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -599,7 +605,7 @@ export const MessageBubble = memo(function MessageBubble({
               ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background transition-shadow motion-reduce:transition-none"
               : ""
           }`}
-          style={authorHueStyle}
+          style={appearanceStyle ? { ...authorHueStyle, ...appearanceStyle } : authorHueStyle}
           {...bubbleTouchHandlers}
         >
           {isBot && (

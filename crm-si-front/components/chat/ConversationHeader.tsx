@@ -22,6 +22,7 @@ import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
 import { ContactTimeline } from "./timeline/ContactTimeline"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
+import { ChatAppearanceButton } from "./ChatAppearanceButton"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
@@ -307,6 +308,8 @@ export function ConversationHeader({
             </div>
           </div>
         </div>
+        {/* Apariencia (globos y fondo): un solo botón, visible en panel angosto y ancho. */}
+        <ChatAppearanceButton />
         {/* Panel angosto (teléfono, o laptop con la bandeja abierta): a la vista quedan buscar en el hilo
             y el estado de la IA, que se usan mientras se lee (la IA dice si el bot está contestando por vos);
             el resto son acciones puntuales y viven en el menú. */}
