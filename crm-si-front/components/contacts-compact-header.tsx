@@ -19,6 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
+import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 
 /** Orígenes filtrables; los usa el select del header y la hoja de filtros de teléfono. */
 export const CONTACT_SOURCES = [
@@ -89,7 +90,8 @@ export function ContactsCompactHeader({
     onSearch?.(value)
   }
 
-  return (
+  // Teléfono: la barra de siempre (no hay header global).
+  const mobileBar = (
     <div className="sticky top-0 z-40 border-b border-border bg-background">
       {/* Tablet y laptop (md a xl): dos filas, título + acciones arriba y búsqueda + filtros abajo. Con el sidebar abierto,
           en una sola fila el buscador quedaba de 50px. Teléfono y desktop ancho: una fila. */}
@@ -217,5 +219,97 @@ export function ContactsCompactHeader({
         </div>
       </div>
     </div>
+  )
+
+  // Tablet y desktop: título, búsqueda y acciones dentro del header global; los filtros, en el header
+  // desde 2xl y antes en una fila propia arriba de la lista.
+  return (
+    <PageHeader
+      title={t("contactsPage.title")}
+      search={
+        <HeaderSearch
+          value={searchQuery}
+          onChange={handleSearchChange}
+          placeholder={t("contactsPage.searchPlaceholder")}
+          ariaLabel={t("contactsPage.searchLabel")}
+        />
+      }
+      controlsFrom="2xl"
+      controls={
+        <>
+          {billingAvailable && (
+            <ToggleGroup
+              type="single"
+              value={audience}
+              onValueChange={(value) => {
+                if (value) onAudienceChange?.(value as ContactsAudience)
+              }}
+              className="gap-1.5"
+              aria-label={t("contactsPage.filters.audience.label")}
+            >
+              <ToggleGroupItem value="all" size="sm" className="px-3">
+                {t("contactsPage.filters.audience.all")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="clients" size="sm" className="gap-1.5 px-3">
+                <Wallet className="h-4 w-4" />
+                {t("contactsPage.filters.audience.clients")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
+            <SelectTrigger className="h-8 w-auto min-w-[140px] gap-2" aria-label={t("contactsPage.filters.source")}>
+              <SelectValue placeholder={t("contactsPage.filters.source")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("contactsPage.filters.allSources")}</SelectItem>
+              {CONTACT_SOURCES.map((source) => (
+                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />
+          <StageFilterMenu
+            selected={stageFilterKeys}
+            onChange={(keys) => onStageFilter?.(keys)}
+            counts={stageCounts}
+            countsLoading={stageCountsLoading}
+            onOpenChange={onStageMenuOpenChange}
+            noneLabel={t("contactsPage.stage.filterNone")}
+            showSelection={false}
+            triggerClassName="h-8"
+          />
+          <CustomFieldFilterMenu fields={contactFields} value={customFilters} onChange={(value) => onCustomFilters?.(value)} />
+        </>
+      }
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onImportCSV}
+            className="size-8"
+            aria-label={t("contactsPage.actions.importCsv")}
+            title={t("contactsPage.actions.importCsv")}
+          >
+            <Upload className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onExportCSV}
+            className="size-8"
+            aria-label={t("contactsPage.actions.exportCsv")}
+            title={t("contactsPage.actions.exportCsv")}
+          >
+            <Download className="w-4 h-4" />
+          </Button>
+          <Button size="sm" onClick={onNewContact} className="h-8">
+            <Plus className="w-4 h-4" />
+            {t("contactsPage.actions.newContact")}
+          </Button>
+        </>
+      }
+      mobile={mobileBar}
+    />
   )
 }

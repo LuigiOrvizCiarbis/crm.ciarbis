@@ -7,15 +7,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { NotificationsBell } from "@/components/notifications-bell"
 import { FullscreenButton } from "@/components/shell/FullscreenButton"
 import { InstallAppButton } from "@/components/shell/InstallAppButton"
+import { PageHeaderSlot } from "@/components/shell/PageHeader"
 import { RefreshButton, cleanRefreshParam } from "@/components/shell/RefreshButton"
 import { useAppSidebar } from "@/hooks/useAppSidebar"
 import { useTranslation } from "@/hooks/useTranslation"
 
 /**
  * Barra superior única para todas las secciones (marco de la app, como BIMS Projects y ERP).
- * Izquierda: contraer/expandir el menú y "Actualizar". Derecha: "Instalar app",
- * notificaciones y pantalla completa. Lo propio de cada página (título, búsqueda,
- * acciones) queda dentro de la página. En celular no se muestra: ahí manda la barra inferior.
+ * Izquierda: contraer/expandir el menú y "Actualizar" (solo ícono). Al medio, el encabezado de la
+ * página (título, búsqueda y acción principal, que cada página pone con <PageHeader/>). Derecha:
+ * "Instalar app", notificaciones y pantalla completa. En celular no se muestra: ahí manda la barra
+ * inferior y cada página dibuja su propio título.
  */
 export function AppHeader() {
   const { t } = useTranslation()
@@ -30,7 +32,7 @@ export function AppHeader() {
   const toggleLabel = showsExpand ? t("nav.expandSidebar") : t("nav.collapseSidebar")
 
   return (
-    <header className="hidden h-14 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-3 backdrop-blur md:flex">
+    <header className="hidden h-14 min-w-0 shrink-0 items-center gap-1 border-b border-border bg-background/95 px-3 backdrop-blur md:flex">
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -50,7 +52,9 @@ export function AppHeader() {
       </Tooltip>
       <RefreshButton />
 
-      <div className="ml-auto flex items-center gap-1">
+      <PageHeaderSlot />
+
+      <div className="flex shrink-0 items-center gap-1">
         <InstallAppButton />
         <NotificationsBell side="bottom" align="end" className="hover:bg-accent" />
         <FullscreenButton />

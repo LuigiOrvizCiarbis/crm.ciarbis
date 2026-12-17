@@ -1,4 +1,5 @@
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { TrendingUp, Brain, Target, Users } from "lucide-react"
 
@@ -6,13 +7,20 @@ export default function AnalyticsIAPage() {
   return (
     <SidebarLayout>
       <div className="p-6 space-y-6">
-        <div className="flex items-center gap-3">
-          <TrendingUp className="w-6 h-6 text-yellow-500" />
-          <div>
-            <h1 className="text-2xl font-bold">Analytics IA</h1>
-            <p className="text-muted-foreground">Análisis predictivo y insights inteligentes</p>
-          </div>
-        </div>
+        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title="Analytics IA"
+          description="Análisis predictivo y insights inteligentes"
+          mobile={
+            <div className="flex items-center gap-3">
+              <TrendingUp className="w-6 h-6 text-yellow-500" />
+              <div>
+                <h1 className="text-2xl font-bold">Analytics IA</h1>
+                <p className="text-muted-foreground">Análisis predictivo y insights inteligentes</p>
+              </div>
+            </div>
+          }
+        />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <Card>

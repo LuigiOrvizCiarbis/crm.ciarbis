@@ -5,6 +5,7 @@ import { SidebarLayout } from "@/components/SidebarLayout"
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -243,48 +244,18 @@ function ChatsCompactHeader({
   hideOnMobile = false,
 }: ChatsCompactHeaderProps) {
   const { t } = useTranslation()
-  return (
-    <div
-      className={`sticky top-0 z-40 border-b border-border bg-background ${
-        hideOnMobile ? "hidden md:block" : ""
-      }`}
-    >
-      <div className="flex h-18.75 items-center gap-3 px-4 md:px-6">
+
+  // Desde tablet, título, búsqueda y "Conectar canal" van dentro del header global (PageHeader).
+  // En el teléfono no hay header global: queda la barra de siempre.
+  const mobileBar = (
+    <div className={`sticky top-0 z-40 border-b border-border bg-background ${hideOnMobile ? "hidden" : ""}`}>
+      <div className="flex h-18.75 items-center gap-3 px-4">
         {/* Sin ícono ni subtítulo: el ✦ es el símbolo de la IA, y "Bandeja omnicanal" repetía el título. */}
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-foreground">Chats</h1>
 
-        <div className="relative hidden max-w-md flex-1 md:block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            placeholder={t("chats.searchPlaceholder")}
-            className="h-9 border-border bg-muted/40 pl-9 shadow-none focus-visible:ring-primary/30"
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-        </div>
-
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <div className="hidden items-center gap-2 lg:flex">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-2 bg-transparent">
-                  <Zap className="h-4 w-4" />
-                  {t("chats.connectChannel")}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
-                  <DropdownMenuItem key={key} onClick={() => onConnectChannel(key)}>
-                    <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
           <DropdownMenu>
-            <DropdownMenuTrigger asChild className="lg:hidden">
+            <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label={t("chats.headerActions")}>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
@@ -301,7 +272,7 @@ function ChatsCompactHeader({
         </div>
       </div>
 
-      <div className="border-t border-border px-4 pb-3 md:hidden">
+      <div className="border-t border-border px-4 pb-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -313,6 +284,32 @@ function ChatsCompactHeader({
         </div>
       </div>
     </div>
+  )
+
+  return (
+    <PageHeader
+      title="Chats"
+      search={<HeaderSearch value={searchQuery} onChange={onSearchChange} placeholder={t("chats.searchPlaceholder")} />}
+      actions={
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="h-8 gap-2 bg-transparent">
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              {t("chats.connectChannel")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
+              <DropdownMenuItem key={key} onClick={() => onConnectChannel(key)}>
+                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+      mobile={mobileBar}
+    />
   )
 }
 

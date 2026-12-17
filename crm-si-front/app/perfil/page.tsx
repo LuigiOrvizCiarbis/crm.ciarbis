@@ -4,6 +4,7 @@ import { useMemo } from "react"
 import { Shield, SlidersHorizontal, User } from "lucide-react"
 
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { SettingsSectionHeading, SettingsTabs, useSettingsNav, type SettingsSection } from "@/components/config/SettingsNav"
 import { ProfileAvatarBlock } from "@/components/profile/ProfileAvatarBlock"
 import { ProfileDetailsBlock } from "@/components/profile/ProfileDetailsBlock"
@@ -51,15 +52,22 @@ export default function ProfilePage() {
     <SidebarLayout>
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1200px] px-4 pt-6 md:px-8 md:pt-10 xl:px-12">
-          <header className="mb-5 md:mb-6">
-            <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-foreground">
-              <User className="size-5 text-muted-foreground" aria-hidden />
-              {t("profile.page.title")}
-            </h1>
-            <p className="mt-1.5 max-w-[68ch] text-sm leading-6 text-muted-foreground">
-              {t("profile.page.description")}
-            </p>
-          </header>
+          {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+          <PageHeader
+            title={t("profile.page.title")}
+            description={t("profile.page.description")}
+            mobile={
+              <header className="mb-5 md:mb-6">
+                <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-foreground">
+                  <User className="size-5 text-muted-foreground" aria-hidden />
+                  {t("profile.page.title")}
+                </h1>
+                <p className="mt-1.5 max-w-[68ch] text-sm leading-6 text-muted-foreground">
+                  {t("profile.page.description")}
+                </p>
+              </header>
+            }
+          />
 
           <SettingsTabs
             sections={visibleSections}

@@ -29,6 +29,7 @@ import {
 } from "@/lib/api/products"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
@@ -612,25 +613,45 @@ export function ProductsList() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("catalog.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("catalog.subtitle")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <Upload className="mr-2 h-4 w-4" />
-            {t("catalog.import")}
-          </Button>
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            {t("catalog.newProduct")}
-          </Button>
-        </div>
-      </div>
+      {/* Desde tablet, título, búsqueda y acciones van dentro del header global; en el teléfono, acá. */}
+      <PageHeader
+        title={t("catalog.title")}
+        description={t("catalog.subtitle")}
+        search={<HeaderSearch value={search} onChange={setSearch} placeholder={t("catalog.searchPlaceholder")} ariaLabel={t("catalog.searchLabel")} />}
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setImportOpen(true)} aria-label={t("catalog.import")} title={t("catalog.import")}>
+              <Upload className="h-4 w-4" />
+              <span className="max-lg:hidden">{t("catalog.import")}</span>
+            </Button>
+            <Button size="sm" className="h-8" onClick={openCreate}>
+              <Plus className="h-4 w-4" />
+              {t("catalog.newProduct")}
+            </Button>
+          </>
+        }
+        mobile={
+          <div className="flex flex-col gap-4">
+            <div>
+              <h1 className="text-2xl font-semibold">{t("catalog.title")}</h1>
+              <p className="text-sm text-muted-foreground">{t("catalog.subtitle")}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload className="mr-2 h-4 w-4" />
+                {t("catalog.import")}
+              </Button>
+              <Button onClick={openCreate}>
+                <Plus className="mr-2 h-4 w-4" />
+                {t("catalog.newProduct")}
+              </Button>
+            </div>
+          </div>
+        }
+      />
 
       <div className="space-y-3">
-        <div className="relative max-w-sm">
+        <div className="relative max-w-sm md:hidden">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             value={search}

@@ -1,4 +1,5 @@
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -8,19 +9,32 @@ export default function WorkflowsPage() {
   return (
     <SidebarLayout>
       <div className="p-6 space-y-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Workflow className="w-6 h-6 text-indigo-500" />
-            <div>
-              <h1 className="text-2xl font-bold">Workflows</h1>
-              <p className="text-muted-foreground">Automatizá procesos y acciones repetitivas</p>
+        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title="Workflows"
+          description="Automatizá procesos y acciones repetitivas"
+          actions={
+            <Button size="sm" className="h-8 gap-2">
+              <Plus className="w-4 h-4" />
+              Crear workflow
+            </Button>
+          }
+          mobile={
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Workflow className="w-6 h-6 text-indigo-500" />
+                <div>
+                  <h1 className="text-2xl font-bold">Workflows</h1>
+                  <p className="text-muted-foreground">Automatizá procesos y acciones repetitivas</p>
+                </div>
+              </div>
+              <Button className="gap-2">
+                <Plus className="w-4 h-4" />
+                Crear workflow
+              </Button>
             </div>
-          </div>
-          <Button className="gap-2">
-            <Plus className="w-4 h-4" />
-            Crear workflow
-          </Button>
-        </div>
+          }
+        />
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <Card>

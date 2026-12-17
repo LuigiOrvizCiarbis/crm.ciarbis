@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useTranslation } from "@/hooks/useTranslation"
 import { APP_SHELL_PREFIX, APP_VERSION } from "@/lib/app-version"
 
@@ -40,21 +41,26 @@ export function RefreshButton() {
     window.location.replace(url.toString())
   }
 
+  // Solo ícono (ahorra lugar en el header); el nombre va en el tooltip y en aria-label.
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      onClick={() => void refresh()}
-      disabled={loading}
-      data-boton-actualizar
-      data-guia="actualizar"
-      title={t("shell.refreshTitle")}
-      aria-label={t("shell.refresh")}
-    >
-      <RotateCw className={loading ? "animate-spin" : undefined} aria-hidden="true" />
-      <span className="max-sm:hidden">{t("shell.refresh")}</span>
-    </Button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          onClick={() => void refresh()}
+          disabled={loading}
+          data-boton-actualizar
+          data-guia="actualizar"
+          aria-label={t("shell.refreshTitle")}
+        >
+          <RotateCw className={loading ? "animate-spin" : undefined} aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{t("shell.refresh")}</TooltipContent>
+    </Tooltip>
   )
 }
 

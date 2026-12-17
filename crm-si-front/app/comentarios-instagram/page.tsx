@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
@@ -79,7 +80,12 @@ export default function InstagramCommentsPage() {
   return (
     <SidebarLayout>
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
-        <div className="mb-6"><h1 className="text-2xl font-semibold">{t("instagramComments.title")}</h1><p className="text-sm text-muted-foreground">{t("instagramComments.subtitle")}</p></div>
+        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title={t("instagramComments.title")}
+          description={t("instagramComments.subtitle")}
+          mobile={<div className="mb-6"><h1 className="text-2xl font-semibold">{t("instagramComments.title")}</h1><p className="text-sm text-muted-foreground">{t("instagramComments.subtitle")}</p></div>}
+        />
         {error && <div className="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
         <InstagramCommentAutomations />
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_1fr]">
