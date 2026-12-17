@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\LeadQualification;
 use App\Models\Message;
+use App\Models\Note;
+use App\Models\OpportunityStageChange;
 use App\Models\Task;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -89,6 +91,8 @@ class ContactTimelineController extends Controller
                 'id' => "note-{$note->id}",
                 'occurred_at' => $note->created_at?->toIso8601String(),
                 'body' => $note->body,
+                // note | call (llamada registrada).
+                'kind' => $note->kind ?? Note::KIND_NOTE,
                 'author' => $note->author?->name,
             ]);
     }
@@ -104,7 +108,7 @@ class ContactTimelineController extends Controller
                 $query->where('contact_id', $contact->id)
                     ->orWhereIn('conversation_id', $conversationIds);
             })
-            ->with('assignedUser:id,name')
+            ->with(['assignedUser:id,name', 'creator:id,name'])
             ->get()
             ->map(fn ($task) => [
                 'type' => 'task',
@@ -115,6 +119,7 @@ class ContactTimelineController extends Controller
                 'status' => $task->status?->value,
                 'deadline' => $task->deadline?->toIso8601String(),
                 'assignee' => $task->assignedUser?->name,
+                'author' => $task->creator?->name,
             ]);
     }
 
@@ -150,19 +155,62 @@ class ContactTimelineController extends Controller
         });
     }
 
+    /**
+     * Historial de etapas: cada alta y cada cambio (de → a) con su autor, de
+     * opportunity_stage_changes. Las oportunidades de antes de ese registro
+     * (sin ninguna fila) muestran su alta con la etapa actual, sin autor.
+     */
     private function stageEvents(Contact $contact): Collection
     {
-        return $contact->opportunities()
-            ->with('pipelineStage:id,name')
-            ->get()
+        $opportunities = $contact->opportunities()
+            ->with(['pipelineStage:id,name', 'pipeline:id,name'])
+            ->get();
+
+        $changes = OpportunityStageChange::query()
+            ->whereIn('opportunity_id', $opportunities->pluck('id'))
+            ->with(['fromStage:id,name', 'toStage:id,name', 'user:id,name'])
+            ->get();
+
+        $tracked = $changes->pluck('opportunity_id')->unique()->flip();
+        $byId = $opportunities->keyBy('id');
+
+        $recorded = $changes->map(function (OpportunityStageChange $change) use ($byId) {
+            $opportunity = $byId->get($change->opportunity_id);
+
+            return [
+                'type' => 'stage',
+                'id' => "stage-change-{$change->id}",
+                'occurred_at' => $change->created_at?->toIso8601String(),
+                'action' => $change->from_stage_id === null ? 'created' : 'changed',
+                'title' => $opportunity?->title,
+                'pipeline' => $opportunity?->pipeline?->name,
+                'from_stage' => $change->fromStage?->name,
+                'to_stage' => $change->toStage?->name,
+                'stage' => $change->toStage?->name,
+                'status' => $opportunity?->status,
+                'author' => $change->user?->name,
+                'source' => $change->source,
+            ];
+        });
+
+        $legacy = $opportunities
+            ->filter(fn ($opportunity) => ! $tracked->has($opportunity->id))
             ->map(fn ($opportunity) => [
                 'type' => 'stage',
                 'id' => "opportunity-{$opportunity->id}",
-                'occurred_at' => ($opportunity->last_activity_at ?? $opportunity->created_at)?->toIso8601String(),
+                'occurred_at' => $opportunity->created_at?->toIso8601String(),
+                'action' => 'created',
                 'title' => $opportunity->title,
+                'pipeline' => $opportunity->pipeline?->name,
+                'from_stage' => null,
+                'to_stage' => $opportunity->pipelineStage?->name,
                 'stage' => $opportunity->pipelineStage?->name,
                 'status' => $opportunity->status,
+                'author' => null,
+                'source' => null,
             ]);
+
+        return $recorded->concat($legacy->values());
     }
 
     /**

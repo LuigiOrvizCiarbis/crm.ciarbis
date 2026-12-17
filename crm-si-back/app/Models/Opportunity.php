@@ -123,6 +123,11 @@ class Opportunity extends Model
         // predeterminado (con varias, la última movida). Se actualiza vía
         // Eloquent para que dispare conversation.stage_changed.
         static::saved(function (Opportunity $opportunity): void {
+            // Historial del contacto: el alta y cada cambio de etapa quedan como una fila nueva, con su autor.
+            if ($opportunity->wasRecentlyCreated || $opportunity->wasChanged('pipeline_stage_id')) {
+                $opportunity->recordStageChange();
+            }
+
             // wasChanged solo es true en updates: un alta no tiene etapa anterior.
             if ($opportunity->wasChanged('pipeline_stage_id')) {
                 app(LeadQualificationReview::class)->stageChanged($opportunity);
@@ -173,6 +178,30 @@ class Opportunity extends Model
 
             $conversation->update(['pipeline_stage_id' => $nextStageId]);
         });
+    }
+
+    /** Suma la entrada del historial de etapas (alta o de → a) con quién la hizo. */
+    private function recordStageChange(): void
+    {
+        $from = $this->wasRecentlyCreated ? null : $this->getOriginal('pipeline_stage_id');
+        $userId = Auth::id();
+
+        OpportunityStageChange::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant_id,
+            'opportunity_id' => $this->id,
+            'contact_id' => $this->contact_id,
+            'pipeline_id' => $this->pipeline_id,
+            'from_stage_id' => $from,
+            'to_stage_id' => $this->pipeline_stage_id,
+            'user_id' => $userId,
+            'source' => $this->stage_set_by ?? ($userId ? self::STAGE_SET_BY_USER : self::STAGE_SET_BY_SYSTEM),
+            'created_at' => now(),
+        ]);
+    }
+
+    public function stageChanges(): HasMany
+    {
+        return $this->hasMany(OpportunityStageChange::class);
     }
 
     /**

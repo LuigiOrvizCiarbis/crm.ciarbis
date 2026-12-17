@@ -2978,6 +2978,97 @@
   "chatBar": {
     "more": "Más acciones del chat"
   },
+  "contactProfile": {
+    "title": "Perfil del contacto",
+    "open": "Ver perfil del contacto",
+    "short": "Perfil",
+    "openFullPage": "Abrir en página completa",
+    "close": "Cerrar perfil",
+    "backToContacts": "Volver a Contactos",
+    "lookingForEmpty": "Todavía no sabemos qué busca.",
+    "noTags": "Sin etiquetas",
+    "noNotes": "Sin notas todavía",
+    "sections": {
+      "data": "Datos",
+      "lookingFor": "Qué busca",
+      "notes": "Notas",
+      "activity": "Actividad"
+    },
+    "fields": {
+      "firstName": "Nombre",
+      "lastName": "Apellido",
+      "position": "Puesto",
+      "type": "Tipo",
+      "seller": "Vendedor",
+      "score": "Score"
+    },
+    "tabs": {
+      "timeline": "Línea de tiempo",
+      "tasks": "Tareas"
+    },
+    "add": {
+      "button": "Agregar nuevo",
+      "note": "Nota",
+      "call": "Llamada",
+      "email": "Email",
+      "meeting": "Reunión",
+      "demo": "Demo",
+      "proposal": "Propuesta",
+      "visit": "Visita",
+      "videocall": "Videollamada",
+      "followup": "Mensaje de seguimiento",
+      "support": "Soporte",
+      "file": "Archivo",
+      "videocallTitle": "Videollamada",
+      "followupTitle": "Mensaje de seguimiento",
+      "noteTitle": "Nueva nota",
+      "callTitle": "Registrar llamada",
+      "notePlaceholder": "Escribí una nota…",
+      "callPlaceholder": "¿De qué hablaron? Resultado de la llamada…",
+      "noteSave": "Guardar nota",
+      "callSave": "Registrar llamada"
+    },
+    "history": {
+      "unknownAuthor": "Sin autor",
+      "team": "Equipo",
+      "ai": "IA",
+      "system": "Sistema",
+      "note": "Nota",
+      "call": "Llamada",
+      "task": "Tarea",
+      "taskOfType": "Tarea ({{type}})",
+      "assignee": "para {{name}}",
+      "messageIn": "Mensaje recibido {{channel}}",
+      "messageOut": "Mensaje enviado {{channel}}",
+      "stageChange": "Cambio etapa de pipeline",
+      "stageCreated": "Alta en pipeline {{pipeline}}"
+    },
+    "taskTypes": {
+      "reunion": "Reunión",
+      "llamado": "Llamado",
+      "demo": "Demo",
+      "propuesta": "Propuesta",
+      "visita": "Visita",
+      "seguimiento": "Seguimiento",
+      "soporte": "Soporte"
+    },
+    "danger": {
+      "menu": "Más acciones del contacto",
+      "title": "Acciones sensibles",
+      "block": "Bloquear contacto",
+      "delete": "Eliminar contacto",
+      "deleted": "{{name}} fue eliminado",
+      "deleteError": "No se pudo eliminar el contacto",
+      "deleteTitle": "¿Eliminar a {{name}}?",
+      "deleteBody": "Se borran el contacto, sus conversaciones, notas y oportunidades. No se puede deshacer.",
+      "continue": "Continuar",
+      "deleteConfirmTitle": "Confirmá la eliminación",
+      "blockConfirmTitle": "Confirmá el bloqueo",
+      "typeName": "Para confirmar, escribí el nombre exacto: {{name}}",
+      "typeNameLabel": "Nombre del contacto",
+      "deleteFinal": "Eliminar definitivamente"
+    }
+  },
   "timeline": {
     "title": "Línea de tiempo",
     "tasks": "Tareas",

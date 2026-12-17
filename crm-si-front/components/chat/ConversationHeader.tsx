@@ -3,29 +3,29 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Bot, MoreVertical, ReceiptText, Search, Ban, CalendarDays, ClipboardList, Video, CalendarClock, ChevronDown } from "lucide-react"
+import { ArrowLeft, Info, History, Pencil, Check, X, UserRound, Users, Bot, MoreVertical, ReceiptText, Search, Ban, CalendarDays, ChevronDown } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { AdReferral, Conversation } from "@/data/types"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { AdReferralBadge } from "./AdReferralBadge"
 import { PlatformIcon } from "./PlatformIcon"
 import { PlatformChatAnchor } from "./PlatformChatAnchor"
 import { platformChatLink } from "@/lib/utils/channelHelpers"
 import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
-import { ContactTimeline } from "./timeline/ContactTimeline"
-import { NewTaskModal } from "@/components/tasks/NewTaskModal"
+import { AgendaMenu } from "./AgendaMenu"
+import { ContactProfileDrawer } from "@/components/contacts/profile/ContactProfileDrawer"
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { ChatAppearanceButton } from "./ChatAppearanceButton"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
+import type { ContactPriority } from "@/data/types"
 
 interface ConversationHeaderProps {
   conversation: Conversation
@@ -44,14 +44,11 @@ interface ConversationHeaderProps {
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
+  /** Perfil del contacto (panel ancho): el chat refleja bloqueo, prioridad y borrado sin recargar. */
+  onContactBlockedChange?: (contactId: number, blockedAt: string | null) => void
+  onContactPriorityChange?: (contactId: number, priority: ContactPriority | null) => void
+  onContactDeleted?: (contactId: number) => void
 }
-
-/**
- * Qué se agenda desde el botón Agenda. Todas abren el alta de tarea de siempre,
- * vinculada a este chat. "Turno" es lo mismo que agenda la IA (AppointmentBookingService):
- * una tarea de tipo reunión; acá se precarga el título "Turno con …".
- */
-type AgendaKind = "task" | "meeting" | "appointment"
 
 export function ConversationHeader({
   conversation,
@@ -64,13 +61,16 @@ export function ConversationHeader({
   aiBlockedBy = null,
   onSearchMessages,
   adReferral,
+  onContactBlockedChange,
+  onContactPriorityChange,
+  onContactDeleted,
 }: ConversationHeaderProps) {
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [timelineOpen, setTimelineOpen] = useState(false)
-  const [taskModalOpen, setTaskModalOpen] = useState(false)
-  // El modal se vuelve a montar en cada apertura: así no arrastra el tipo ni el título de la anterior.
-  const [agenda, setAgenda] = useState<{ kind: AgendaKind; nonce: number }>({ kind: "task", nonce: 0 })
+  const [profileOpen, setProfileOpen] = useState(false)
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
+  const headerRef = useRef<HTMLDivElement>(null)
+  // El perfil ocupa ~70 % del panel del chat (la columna que contiene esta cabecera).
+  const getChatPanel = useCallback(() => headerRef.current?.parentElement ?? null, [])
   const isGroup = conversation.kind === "group"
   const contactId = conversation.contact_id ?? Number(conversation.contact?.id)
   const hasContactId = !isGroup && Boolean(contactId) && !Number.isNaN(contactId)
@@ -83,7 +83,6 @@ export function ConversationHeader({
   const [isSavingName, setIsSavingName] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const moreActionsRef = useRef<HTMLButtonElement>(null)
-  const currentUser = useAuthStore((state) => state.user)
   const permissions = useAuthStore((state) => state.permissions)
   const role = useAuthStore((state) => state.role)
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
@@ -104,47 +103,16 @@ export function ConversationHeader({
   // Bloquear el contacto ya no está en la cabecera (vive en el perfil del contacto); el aviso de bloqueado sí.
   const isBlocked = !isGroup && Boolean(conversation.contact?.blocked_at)
 
-  const openAgenda = (kind: AgendaKind) => {
-    setAgenda((prev) => ({ kind, nonce: prev.nonce + 1 }))
-    setTaskModalOpen(true)
-  }
-
-  // Memoizado: el modal vuelve a aplicar lo precargado cada vez que cambia este objeto,
-  // y un mensaje nuevo en el chat le pisaría al operador lo que ya escribió.
-  const currentUserId = currentUser?.id
-  const taskPrefill = useMemo(() => ({
-    relationType: "chat" as const,
-    relationId: String(conversation.id),
-    relationLabel: displayName,
-    lockRelation: true,
-    type: agenda.kind === "task" ? ("seguimiento" as const) : ("reunion" as const),
-    ...(agenda.kind === "appointment"
-      ? { name: displayName ? t("chats.agenda.appointmentTitle", { name: displayName }) : t("chats.agenda.appointmentTitleFallback") }
-      : {}),
-    ...(currentUserId ? { assigneeId: String(currentUserId) } : {}),
-  }), [agenda.kind, conversation.id, displayName, currentUserId, t])
-
-  const agendaItems: { kind: AgendaKind; icon: typeof ClipboardList; label: string }[] = [
-    { kind: "task", icon: ClipboardList, label: t("chats.agenda.task") },
-    { kind: "meeting", icon: Video, label: t("chats.agenda.meeting") },
-    { kind: "appointment", icon: CalendarClock, label: t("chats.agenda.appointment") },
-  ]
-
   /** Botón Agenda: Tarea, Reunión o Turno, todas sobre el alta de tarea vinculada al chat. */
   const renderAgendaMenu = (trigger: ReactNode) => (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("chats.agenda.title")}</DropdownMenuLabel>
-        {agendaItems.map(({ kind, icon: Icon, label }) => (
-          <DropdownMenuItem key={kind} className="min-h-9" onSelect={() => openAgenda(kind)}>
-            <Icon className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            {label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <AgendaMenu trigger={trigger} relation={{ type: "chat", id: conversation.id, label: displayName }} />
   )
+
+  /** Perfil del contacto (uno solo: reemplaza "línea de tiempo" e "info del contacto"); en grupos, la info del grupo. */
+  const openProfile = (trigger: HTMLElement | null) => {
+    if (isGroup) onToggleContactInfo(trigger)
+    else setProfileOpen(true)
+  }
 
   useEffect(() => {
     if (isEditingName) {
@@ -191,7 +159,7 @@ export function ConversationHeader({
   return (
     // Los textos de las acciones dependen del ancho del panel del chat, no de la ventana: con la
     // barra lateral y la bandeja abiertas, en una laptop el panel queda angosto.
-    <div className="@container border-b border-border bg-card px-3 py-2 sm:px-4">
+    <div ref={headerRef} className="@container border-b border-border bg-card px-3 py-2 sm:px-4">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
           <Button
@@ -389,14 +357,10 @@ export function ConversationHeader({
                 {t("chats.viewFullHistory")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              {/* Perfil y datos del contacto, juntos. */}
-              <DropdownMenuItem onSelect={() => setTimelineOpen(true)} disabled={!hasContactId}>
-                <User className="mr-2 h-4 w-4" />
-                {t("timeline.title")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onToggleContactInfo(moreActionsRef.current)}>
-                <Info className="mr-2 h-4 w-4" />
-                {t("chats.contactInfo")}
+              {/* Un solo acceso al perfil del contacto (datos, historial y tareas). */}
+              <DropdownMenuItem onSelect={() => openProfile(moreActionsRef.current)} disabled={!isGroup && !hasContactId}>
+                {isGroup ? <Info className="mr-2 h-4 w-4" /> : <UserRound className="mr-2 h-4 w-4" />}
+                {isGroup ? t("chats.contactInfo") : t("contactProfile.open")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -474,32 +438,21 @@ export function ConversationHeader({
               <History className="w-4 h-4" aria-hidden="true" />
             </Button>
           )}
-          {/* Perfil (línea de tiempo) y datos del contacto, juntos: después se unifican en un solo modal. */}
-          <div role="group" aria-label={t("chats.profileGroup")} className="ml-1 flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/30 p-0.5">
-            {hasContactId && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0"
-                onClick={() => setTimelineOpen(true)}
-                title={t("timeline.title")}
-                aria-label={t("timeline.title")}
-              >
-                <User className="w-4 h-4" aria-hidden="true" />
-              </Button>
-            )}
+          {/* Un solo acceso al perfil del contacto (antes eran "línea de tiempo" e "info del contacto"). */}
+          {(isGroup || hasContactId) && (
             <Button
               variant="ghost"
               size="sm"
-              className={`h-7 w-7 p-0 ${isContactInfoOpen ? "bg-accent text-foreground" : ""}`}
-              onClick={(event) => onToggleContactInfo(event.currentTarget)}
-              aria-pressed={isContactInfoOpen}
-              title={t("chats.contactInfo")}
-              aria-label={t("chats.contactInfo")}
+              className={`ml-1 h-8 gap-1.5 px-2 ${isGroup && isContactInfoOpen ? "bg-accent text-foreground" : ""}`}
+              onClick={(event) => openProfile(event.currentTarget)}
+              aria-pressed={isGroup ? isContactInfoOpen : profileOpen}
+              title={isGroup ? t("chats.contactInfo") : t("contactProfile.open")}
+              aria-label={isGroup ? t("chats.contactInfo") : t("contactProfile.open")}
             >
-              <Info className="w-4 h-4" aria-hidden="true" />
+              {isGroup ? <Info className="h-4 w-4" aria-hidden="true" /> : <UserRound className="h-4 w-4" aria-hidden="true" />}
+              <span className="hidden @4xl:inline">{isGroup ? t("chats.contactInfo") : t("contactProfile.short")}</span>
             </Button>
-          </div>
+          )}
         </div>
       </div>
 
@@ -513,22 +466,17 @@ export function ConversationHeader({
       )}
 
       {hasContactId && (
-        <ContactTimeline
-          open={timelineOpen}
-          onOpenChange={setTimelineOpen}
+        <ContactProfileDrawer
           contactId={contactId}
+          open={profileOpen}
+          onOpenChange={setProfileOpen}
+          getAnchor={getChatPanel}
           conversationId={conversation.id}
-          contactName={conversation.contact?.name ?? ""}
+          onBlockedChange={onContactBlockedChange}
+          onPriorityChange={onContactPriorityChange}
+          onDeleted={onContactDeleted}
         />
       )}
-
-      <NewTaskModal
-        key={agenda.nonce}
-        open={taskModalOpen}
-        onOpenChange={setTaskModalOpen}
-        onCreateTask={() => {}}
-        prefilledData={taskPrefill}
-      />
       {invoiceDialogOpen && hasContactId && conversation.contact && <CreateInvoiceDialog
         key={contactId}
         open={invoiceDialogOpen}

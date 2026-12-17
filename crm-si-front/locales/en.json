@@ -2978,6 +2978,97 @@
   "chatBar": {
     "more": "More chat actions"
   },
+  "contactProfile": {
+    "title": "Contact profile",
+    "open": "View contact profile",
+    "short": "Profile",
+    "openFullPage": "Open full page",
+    "close": "Close profile",
+    "backToContacts": "Back to Contacts",
+    "lookingForEmpty": "We don't know what they're looking for yet.",
+    "noTags": "No tags",
+    "noNotes": "No notes yet",
+    "sections": {
+      "data": "Details",
+      "lookingFor": "Looking for",
+      "notes": "Notes",
+      "activity": "Activity"
+    },
+    "fields": {
+      "firstName": "First name",
+      "lastName": "Last name",
+      "position": "Position",
+      "type": "Type",
+      "seller": "Sales rep",
+      "score": "Score"
+    },
+    "tabs": {
+      "timeline": "Timeline",
+      "tasks": "Tasks"
+    },
+    "add": {
+      "button": "Add new",
+      "note": "Note",
+      "call": "Call",
+      "email": "Email",
+      "meeting": "Meeting",
+      "demo": "Demo",
+      "proposal": "Proposal",
+      "visit": "Visit",
+      "videocall": "Video call",
+      "followup": "Follow-up message",
+      "support": "Support",
+      "file": "File",
+      "videocallTitle": "Video call",
+      "followupTitle": "Follow-up message",
+      "noteTitle": "New note",
+      "callTitle": "Log call",
+      "notePlaceholder": "Write a note…",
+      "callPlaceholder": "What did you talk about? Call outcome…",
+      "noteSave": "Save note",
+      "callSave": "Log call"
+    },
+    "history": {
+      "unknownAuthor": "Unknown author",
+      "team": "Team",
+      "ai": "AI",
+      "system": "System",
+      "note": "Note",
+      "call": "Call",
+      "task": "Task",
+      "taskOfType": "Task ({{type}})",
+      "assignee": "for {{name}}",
+      "messageIn": "Message received {{channel}}",
+      "messageOut": "Message sent {{channel}}",
+      "stageChange": "Pipeline stage change",
+      "stageCreated": "Added to pipeline {{pipeline}}"
+    },
+    "taskTypes": {
+      "reunion": "Meeting",
+      "llamado": "Call",
+      "demo": "Demo",
+      "propuesta": "Proposal",
+      "visita": "Visit",
+      "seguimiento": "Follow-up",
+      "soporte": "Support"
+    },
+    "danger": {
+      "menu": "More contact actions",
+      "title": "Sensitive actions",
+      "block": "Block contact",
+      "delete": "Delete contact",
+      "deleted": "{{name}} was deleted",
+      "deleteError": "Could not delete the contact",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "The contact, its conversations, notes and opportunities will be deleted. This can't be undone.",
+      "continue": "Continue",
+      "deleteConfirmTitle": "Confirm deletion",
+      "blockConfirmTitle": "Confirm block",
+      "typeName": "To confirm, type the exact name: {{name}}",
+      "typeNameLabel": "Contact name",
+      "deleteFinal": "Delete permanently"
+    }
+  },
   "timeline": {
     "title": "Timeline",
     "tasks": "Tasks",

@@ -92,6 +92,11 @@ export interface Contact {
   ad_referrals?: AdReferral[]
   /** ISO; null/ausente si no está bloqueado. */
   blocked_at?: string | null
+  /** Prioridad del cliente (null o ausente: la más baja). */
+  priority_id?: number | null
+  /** Puntaje del lead del chat más reciente (0-100). */
+  lead_score?: number | null
+  conversations?: { id: number; last_message_at: string | null; last_message_content: string | null }[]
 }
 
 export interface GetContactsParams {
@@ -203,6 +208,17 @@ export async function updateContact(contactId: number, updates: ContactUpdate): 
   }
 
   return (payload.data ?? payload) as Contact;
+}
+
+/** Borra el contacto (con sus chats). Sólo desde el perfil, con doble confirmación. */
+export async function deleteContact(contactId: number): Promise<void> {
+  const response = await fetch(`/api/contacts/${contactId}`, {
+    method: "DELETE",
+    headers: { Accept: "application/json", ...workspaceHeaders() },
+  });
+  if (!response.ok) {
+    throwApiError(response.status, await response.json().catch(() => ({})), "Error al eliminar contacto");
+  }
 }
 
 export async function uploadContactAvatar(contactId: number, file: File): Promise<ContactAvatar> {

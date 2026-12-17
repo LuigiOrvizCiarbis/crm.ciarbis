@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Note;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +39,7 @@ class StoreNoteRequest extends FormRequest
 
         return [
             'body' => ['required', 'string', 'max:5000'],
+            'kind' => ['sometimes', 'string', Rule::in(Note::KINDS)],
             'contact_id' => [
                 'nullable',
                 'required_without:conversation_id',

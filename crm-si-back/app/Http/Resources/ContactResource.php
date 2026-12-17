@@ -34,6 +34,8 @@ class ContactResource extends JsonResource
             'tags' => $this->whenLoaded('tags'),
             'priority_id' => $this->priority_id,
             'priority' => $this->whenLoaded('priority'),
+            // Puntaje del lead del chat más reciente (0-100); null sin chat o sin puntaje.
+            'lead_score' => $latestConversation?->lead_score,
             'pipeline_stage' => $this->when(
                 $latestConversation && $latestConversation->relationLoaded('pipelineStage') && $latestConversation->pipelineStage,
                 fn () => [

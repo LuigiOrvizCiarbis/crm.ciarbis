@@ -28,7 +28,7 @@ const NewGroupDialog = dynamic(
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
 import type { ChannelErrorDetail } from "@/lib/channel-error"
-import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ContactPriority, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
@@ -1457,6 +1457,18 @@ export default function ChatsPage() {
       })
   }, [])
 
+  /** La prioridad es del cliente: se actualizan todos sus chats cargados. */
+  const applyContactPriority = (contactId: string, priority: ContactPriority | null) => {
+    const withPriority = (conversation: Conversation): Conversation =>
+      conversation.contact && String(conversation.contact_id ?? conversation.contact.id) === contactId
+        ? { ...conversation, contact: { ...conversation.contact, priority_id: priority?.id ?? null, priority } }
+        : conversation
+    setConversations(prev => prev.map(withPriority))
+    setCurrentConversation(prev => prev ? withPriority(prev) : prev)
+    refreshChatCounts()
+    if (isServerResolvedView(viewType)) void syncServerView(viewType)
+  }
+
   const handleBackToConversations = useCallback(() => {
     setSelectedConversationId(null)
     router.replace("/chats")
@@ -2728,6 +2740,14 @@ export default function ChatsPage() {
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,
                 // la lista no se entera hasta recargar.
                 adReferral={loadedConversation?.adReferral ?? null}
+                // Perfil del contacto (panel ancho): bloqueo, prioridad y borrado se reflejan en el chat y la bandeja.
+                onContactBlockedChange={handleContactBlockedChange}
+                onContactPriorityChange={(contactId, priority) => applyContactPriority(String(contactId), priority)}
+                onContactDeleted={() => {
+                  handleBackToConversations()
+                  void refreshConversations()
+                  refreshChatCounts()
+                }}
               />
               {/* Segunda fila de la cabecera: etapa, prioridad, responsable, etiquetas y acciones rápidas.
                   Va pegada a la primera; los avisos (derivación, turnos de la IA, checkout) quedan debajo. */}
@@ -2757,18 +2777,7 @@ export default function ChatsPage() {
                   setConversations(prev => prev.map(c => c.id === chatId ? { ...c, opportunity_stage_ids: stageIds } : c))
                   refreshChatCounts()
                 }}
-                onChangePriority={(priority) => {
-                  // La prioridad es del cliente: se actualizan todos sus chats cargados.
-                  const contactId = String(activeConversation.contact_id ?? activeConversation.contact?.id ?? "")
-                  const withPriority = (conversation: Conversation): Conversation =>
-                    conversation.contact && String(conversation.contact_id ?? conversation.contact.id) === contactId
-                      ? { ...conversation, contact: { ...conversation.contact, priority_id: priority?.id ?? null, priority } }
-                      : conversation
-                  setConversations(prev => prev.map(withPriority))
-                  setCurrentConversation(prev => prev ? withPriority(prev) : prev)
-                  refreshChatCounts()
-                  if (isServerResolvedView(viewType)) void syncServerView(viewType)
-                }}
+                onChangePriority={(priority) => applyContactPriority(String(activeConversation.contact_id ?? activeConversation.contact?.id ?? ""), priority)}
                 onChangeAssignee={(assigneeId) => {
                   chatHandlers.handleChangeAssignee(selectedConversationId)(assigneeId)
                   // Actualizar currentConversation localmente

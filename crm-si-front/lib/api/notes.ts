@@ -13,6 +13,8 @@ export interface CreateNotePayload {
   body: string
   contact_id?: number | null
   conversation_id?: number | null
+  /** "call": llamada registrada; queda en el historial igual que una nota, con autor y hora. */
+  kind?: "note" | "call"
 }
 
 function normalizeNote(apiNote: any): Note {
