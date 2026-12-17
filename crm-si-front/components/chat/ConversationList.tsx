@@ -13,6 +13,30 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
 import { formatPhoneNumber, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
+/** Tono de la pill de canal: verde WhatsApp, magenta Instagram, azul Facebook/Messenger, ámbar mail, pizarra el resto. */
+const CHANNEL_PILL_TONE: Record<string, string> = {
+  whatsapp: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/10 dark:text-emerald-300",
+  instagram: "border-pink-500/40 bg-pink-500/10 text-pink-700 dark:border-pink-400/35 dark:bg-pink-400/10 dark:text-pink-300",
+  facebook: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:border-blue-400/35 dark:bg-blue-400/10 dark:text-blue-300",
+  mail: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:border-amber-400/35 dark:bg-amber-400/10 dark:text-amber-300",
+}
+const CHANNEL_PILL_FALLBACK =
+  "border-slate-500/40 bg-slate-500/10 text-slate-700 dark:border-slate-400/35 dark:bg-slate-400/10 dark:text-slate-300"
+
+/** Canal del chat como pill con ícono, borde de 1px y tinte del color del tipo de canal. */
+function ChannelPill({ channel }: { channel: Channel }) {
+  const type = channelTypeToFilterType(channel.type)
+  return (
+    <span
+      className={`inline-flex h-6 max-w-[12rem] min-w-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium ${CHANNEL_PILL_TONE[type] ?? CHANNEL_PILL_FALLBACK}`}
+      title={channel.name}
+    >
+      <PlatformIcon type={type} className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{channel.name}</span>
+    </span>
+  )
+}
+
 interface ConversationCardProps {
   conversation: Conversation
   channel?: Channel
@@ -45,11 +69,11 @@ const ConversationCard = memo(function ConversationCard({
   const { t, language } = useTranslation()
   const cardRef = useRef<HTMLDivElement>(null)
 
-  // En la columna lateral, el chat abierto (p. ej. desde un deep-link) puede
-  // estar fuera de vista: lo traemos sin mover la lista si ya se ve.
+  // El chat abierto (p. ej. desde un deep-link) puede estar fuera de vista:
+  // lo traemos sin mover la lista si ya se ve.
   useEffect(() => {
-    if (compact && isSelected) cardRef.current?.scrollIntoView({ block: "nearest" })
-  }, [compact, isSelected])
+    if (isSelected) cardRef.current?.scrollIntoView({ block: "nearest" })
+  }, [isSelected])
 
   const isGroup = conversation.kind === "group"
   const contactName = isGroup
@@ -204,7 +228,7 @@ const ConversationCard = memo(function ConversationCard({
               )}
             </div>
           </div>
-          {contactPhone && !compact && (
+          {contactPhone && (
             <p className="text-xs text-muted-foreground truncate tabular-nums tracking-tight">
               {contactPhone}
             </p>
@@ -224,13 +248,13 @@ const ConversationCard = memo(function ConversationCard({
             )}
             <span className="truncate">{conversation.last_message}</span>
           </p>
-          {!compact && conversation.tags && conversation.tags.length > 0 && (
-            <TagChips tags={conversation.tags} maxVisible={2} className="mt-2" />
-          )}
-          {channel && !compact && (
-            <p className="text-xs text-muted-foreground truncate">
-              {channel.name}
-            </p>
+          {(channel || (conversation.tags && conversation.tags.length > 0)) && (
+            <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
+              {channel && <ChannelPill channel={channel} />}
+              {conversation.tags && conversation.tags.length > 0 && (
+                <TagChips tags={conversation.tags} maxVisible={2} className="contents" />
+              )}
+            </div>
           )}
         </div>
       </div>

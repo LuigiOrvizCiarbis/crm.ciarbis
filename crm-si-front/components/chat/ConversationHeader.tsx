@@ -3,15 +3,17 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search, Ban } from "lucide-react"
+import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Bot, MoreVertical, ReceiptText, Search, Ban, CalendarDays, ClipboardList, Video, CalendarClock, ChevronDown } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { AdReferral, Conversation } from "@/data/types"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AdReferralBadge } from "./AdReferralBadge"
 import { PlatformIcon } from "./PlatformIcon"
 import { PlatformChatAnchor } from "./PlatformChatAnchor"
@@ -19,11 +21,9 @@ import { platformChatLink } from "@/lib/utils/channelHelpers"
 import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
 import { ContactTimeline } from "./timeline/ContactTimeline"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
-import { CalendarAvailabilityBlockDialog } from "@/components/calendar/CalendarAvailabilityBlockDialog"
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
-import { useBlockContact } from "@/components/contacts/BlockContactDialog"
 import { useToast } from "@/components/Toast"
 
 interface ConversationHeaderProps {
@@ -43,9 +43,14 @@ interface ConversationHeaderProps {
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
-  /** Se llama con el `blocked_at` que devolvió el backend tras bloquear/desbloquear. */
-  onContactBlockedChange?: (contactId: number, blockedAt: string | null) => void
 }
+
+/**
+ * Qué se agenda desde el botón Agenda. Todas abren el alta de tarea de siempre,
+ * vinculada a este chat. "Turno" es lo mismo que agenda la IA (AppointmentBookingService):
+ * una tarea de tipo reunión; acá se precarga el título "Turno con …".
+ */
+type AgendaKind = "task" | "meeting" | "appointment"
 
 export function ConversationHeader({
   conversation,
@@ -58,13 +63,13 @@ export function ConversationHeader({
   aiBlockedBy = null,
   onSearchMessages,
   adReferral,
-  onContactBlockedChange,
 }: ConversationHeaderProps) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [taskModalOpen, setTaskModalOpen] = useState(false)
+  // El modal se vuelve a montar en cada apertura: así no arrastra el tipo ni el título de la anterior.
+  const [agenda, setAgenda] = useState<{ kind: AgendaKind; nonce: number }>({ kind: "task", nonce: 0 })
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false)
-  const [calendarBlockDialogOpen, setCalendarBlockDialogOpen] = useState(false)
   const isGroup = conversation.kind === "group"
   const contactId = conversation.contact_id ?? Number(conversation.contact?.id)
   const hasContactId = !isGroup && Boolean(contactId) && !Number.isNaN(contactId)
@@ -95,16 +100,50 @@ export function ConversationHeader({
   const leadScore = conversation.leadScore ?? 0
   const platformLink = platformChatLink(conversation)
   const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
+  // Bloquear el contacto ya no está en la cabecera (vive en el perfil del contacto); el aviso de bloqueado sí.
   const isBlocked = !isGroup && Boolean(conversation.contact?.blocked_at)
-  const { toggleBlock, canBlock, pending: isBlockPending, dialog: blockDialog } = useBlockContact({
-    onChanged: (contact) => onContactBlockedChange?.(contact.id, contact.blocked_at ?? null),
-  })
-  const showBlockControl = hasContactId && canBlock
-  const handleToggleBlock = () => {
-    if (!showBlockControl) return
-    toggleBlock({ id: contactId, name: conversation.contact?.name, blocked_at: conversation.contact?.blocked_at })
+
+  const openAgenda = (kind: AgendaKind) => {
+    setAgenda((prev) => ({ kind, nonce: prev.nonce + 1 }))
+    setTaskModalOpen(true)
   }
-  const blockLabel = isBlocked ? t("chats.unblockContact") : t("chats.blockContact")
+
+  // Memoizado: el modal vuelve a aplicar lo precargado cada vez que cambia este objeto,
+  // y un mensaje nuevo en el chat le pisaría al operador lo que ya escribió.
+  const currentUserId = currentUser?.id
+  const taskPrefill = useMemo(() => ({
+    relationType: "chat" as const,
+    relationId: String(conversation.id),
+    relationLabel: displayName,
+    lockRelation: true,
+    type: agenda.kind === "task" ? ("seguimiento" as const) : ("reunion" as const),
+    ...(agenda.kind === "appointment"
+      ? { name: displayName ? t("chats.agenda.appointmentTitle", { name: displayName }) : t("chats.agenda.appointmentTitleFallback") }
+      : {}),
+    ...(currentUserId ? { assigneeId: String(currentUserId) } : {}),
+  }), [agenda.kind, conversation.id, displayName, currentUserId, t])
+
+  const agendaItems: { kind: AgendaKind; icon: typeof ClipboardList; label: string }[] = [
+    { kind: "task", icon: ClipboardList, label: t("chats.agenda.task") },
+    { kind: "meeting", icon: Video, label: t("chats.agenda.meeting") },
+    { kind: "appointment", icon: CalendarClock, label: t("chats.agenda.appointment") },
+  ]
+
+  /** Botón Agenda: Tarea, Reunión o Turno, todas sobre el alta de tarea vinculada al chat. */
+  const renderAgendaMenu = (trigger: ReactNode) => (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("chats.agenda.title")}</DropdownMenuLabel>
+        {agendaItems.map(({ kind, icon: Icon, label }) => (
+          <DropdownMenuItem key={kind} className="min-h-9" onSelect={() => openAgenda(kind)}>
+            <Icon className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 
   useEffect(() => {
     if (isEditingName) {
@@ -151,7 +190,7 @@ export function ConversationHeader({
   return (
     // Los textos de las acciones dependen del ancho del panel del chat, no de la ventana: con la
     // barra lateral y la bandeja abiertas, en una laptop el panel queda angosto.
-    <div className="@container border-b border-border bg-card px-3 py-2.5 sm:p-4">
+    <div className="@container border-b border-border bg-card px-3 py-2 sm:px-4">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
           <Button
@@ -306,6 +345,17 @@ export function ConversationHeader({
               <Bot className="h-[18px] w-[18px]" aria-hidden="true" />
             </Button>
           )}
+          {renderAgendaMenu(
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-10 w-10 shrink-0 rounded-full p-0 text-muted-foreground"
+              title={t("chats.agenda.hint")}
+              aria-label={t("chats.agenda.button")}
+            >
+              <CalendarDays className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Button>,
+          )}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -331,44 +381,29 @@ export function ConversationHeader({
                 <ReceiptText className="mr-2 h-4 w-4" />
                 {t("chats.createInvoice")}
               </DropdownMenuItem>}
-              <DropdownMenuItem onSelect={() => setTaskModalOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                {t("chats.createTask")}
-              </DropdownMenuItem>
-              <DropdownMenuItem className="min-h-11" onSelect={() => setCalendarBlockDialogOpen(true)}>
-                <CalendarOff className="mr-2 h-4 w-4" aria-hidden="true" />
-                {t("calendarAvailability.entry")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setTimelineOpen(true)} disabled={!hasContactId}>
-                <User className="mr-2 h-4 w-4" />
-                {t("timeline.title")}
-              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setHistoryOpen(true)} disabled={!hasContactId}>
                 <History className="mr-2 h-4 w-4" />
                 {t("chats.viewFullHistory")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {/* Perfil y datos del contacto, juntos. */}
+              <DropdownMenuItem onSelect={() => setTimelineOpen(true)} disabled={!hasContactId}>
+                <User className="mr-2 h-4 w-4" />
+                {t("timeline.title")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onToggleContactInfo(moreActionsRef.current)}>
                 <Info className="mr-2 h-4 w-4" />
                 {t("chats.contactInfo")}
               </DropdownMenuItem>
-              {showBlockControl && (
-                <DropdownMenuItem
-                  className={isBlocked ? undefined : "text-destructive focus:text-destructive"}
-                  onSelect={handleToggleBlock}
-                  disabled={isBlockPending}
-                >
-                  <Ban className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {blockLabel}
-                </DropdownMenuItem>
-              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
 
-        <div className="hidden items-center gap-1 @2xl:flex @3xl:gap-2">
+        {/* Panel ancho: íconos con tooltip; los textos aparecen sólo cuando sobra lugar. */}
+        <div className="hidden items-center gap-0.5 @2xl:flex">
           {onToggleAiAutoreply && (
             <label
-              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent"
+              className="mr-1 flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent"
               title={aiHint}
             >
               <Bot className={`h-4 w-4 ${aiOn ? "text-ai" : ""}`} />
@@ -382,33 +417,23 @@ export function ConversationHeader({
               />
             </label>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-2"
-            onClick={() => setTaskModalOpen(true)}
-            title={t("chats.createTask")}
-            aria-label={t("chats.createTask")}
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden @4xl:inline">{t("chats.createTask")}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="min-h-11 min-w-11 shrink-0 gap-2"
-            onClick={() => setCalendarBlockDialogOpen(true)}
-            title={t("calendarAvailability.entry")}
-            aria-label={t("calendarAvailability.entry")}
-          >
-            <CalendarOff className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden @7xl:inline">{t("calendarAvailability.entry")}</span>
-          </Button>
+          {renderAgendaMenu(
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2"
+              title={t("chats.agenda.hint")}
+              aria-label={t("chats.agenda.button")}
+            >
+              <CalendarDays className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden @4xl:inline">{t("chats.agenda.button")}</span>
+              <ChevronDown className="hidden h-3.5 w-3.5 text-muted-foreground @4xl:block" aria-hidden="true" />
+            </Button>,
+          )}
           {canCreateInvoice && <Button
             variant="ghost"
             size="sm"
-            className="gap-2"
+            className="h-8 gap-1.5 px-2"
             onClick={() => setInvoiceDialogOpen(true)}
             title={t("chats.createInvoice")}
             aria-label={t("chats.createInvoice")}
@@ -418,7 +443,7 @@ export function ConversationHeader({
           </Button>}
           {/* Sale del CRM: va con el ícono del canal, en su color, para distinguirlo de las acciones de acá. */}
           {platformLink && (
-            <Button variant="ghost" size="sm" asChild>
+            <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
               <PlatformChatAnchor link={platformLink} title={platformLinkTitle} aria-label={platformLinkTitle}>
                 <PlatformIcon type={platformLink.channel} className="h-4 w-4" aria-hidden="true" />
               </PlatformChatAnchor>
@@ -427,6 +452,7 @@ export function ConversationHeader({
           <Button
             variant="ghost"
             size="sm"
+            className="h-8 w-8 p-0"
             onClick={onSearchMessages}
             title={t("chats.searchInChat")}
             aria-label={t("chats.searchInChat")}
@@ -437,17 +463,7 @@ export function ConversationHeader({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setTimelineOpen(true)}
-              title={t("timeline.title")}
-              aria-label={t("timeline.title")}
-            >
-              <User className="w-4 h-4" aria-hidden="true" />
-            </Button>
-          )}
-          {hasContactId && (
-            <Button
-              variant="ghost"
-              size="sm"
+              className="h-8 w-8 p-0"
               onClick={() => setHistoryOpen(true)}
               title={t("chats.viewFullHistory")}
               aria-label={t("chats.viewFullHistory")}
@@ -455,29 +471,32 @@ export function ConversationHeader({
               <History className="w-4 h-4" aria-hidden="true" />
             </Button>
           )}
-          {showBlockControl && (
+          {/* Perfil (línea de tiempo) y datos del contacto, juntos: después se unifican en un solo modal. */}
+          <div role="group" aria-label={t("chats.profileGroup")} className="ml-1 flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/30 p-0.5">
+            {hasContactId && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0"
+                onClick={() => setTimelineOpen(true)}
+                title={t("timeline.title")}
+                aria-label={t("timeline.title")}
+              >
+                <User className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
-              className={isBlocked ? "text-destructive" : undefined}
-              onClick={handleToggleBlock}
-              disabled={isBlockPending}
-              title={blockLabel}
-              aria-label={blockLabel}
+              className={`h-7 w-7 p-0 ${isContactInfoOpen ? "bg-accent text-foreground" : ""}`}
+              onClick={(event) => onToggleContactInfo(event.currentTarget)}
+              aria-pressed={isContactInfoOpen}
+              title={t("chats.contactInfo")}
+              aria-label={t("chats.contactInfo")}
             >
-              <Ban className="w-4 h-4" aria-hidden="true" />
+              <Info className="w-4 h-4" aria-hidden="true" />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(event) => onToggleContactInfo(event.currentTarget)}
-            aria-pressed={isContactInfoOpen}
-            title={t("chats.contactInfo")}
-            aria-label={t("chats.contactInfo")}
-          >
-            <Info className="w-4 h-4" aria-hidden="true" />
-          </Button>
+          </div>
         </div>
       </div>
 
@@ -501,20 +520,11 @@ export function ConversationHeader({
       )}
 
       <NewTaskModal
+        key={agenda.nonce}
         open={taskModalOpen}
         onOpenChange={setTaskModalOpen}
         onCreateTask={() => {}}
-        prefilledData={{
-          relationType: "chat",
-          relationId: String(conversation.id),
-          relationLabel: displayName,
-          lockRelation: true,
-          ...(currentUser ? { assigneeId: String(currentUser.id) } : {}),
-        }}
-      />
-      <CalendarAvailabilityBlockDialog
-        open={calendarBlockDialogOpen}
-        onOpenChange={setCalendarBlockDialogOpen}
+        prefilledData={taskPrefill}
       />
       {invoiceDialogOpen && hasContactId && conversation.contact && <CreateInvoiceDialog
         key={contactId}
@@ -522,7 +532,6 @@ export function ConversationHeader({
         onOpenChange={setInvoiceDialogOpen}
         contact={{ id: contactId, name: conversation.contact.name, phone: conversation.contact.phone }}
       />}
-      {hasContactId && blockDialog}
     </div>
   )
 }

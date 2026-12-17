@@ -1,5 +1,6 @@
 "use client"
 
+import type { CSSProperties } from "react"
 import { X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import type { Tag } from "@/lib/api/tags"
@@ -39,13 +40,15 @@ export function TagChips({
           <Badge
             key={tag.id}
             variant="outline"
-            className="h-6 max-w-[10rem] gap-1 rounded-md border px-2 text-[11px] font-medium"
-            // El color de la etiqueta es dato del usuario y puede ser cualquier
-            // hex: va en borde y tinte, nunca como color de texto.
+            // Pill rellena como en BIMS Projects: tinte ~15 %, borde ~40 % y
+            // texto en el mismo tono, oscurecido en claro y aclarado en oscuro
+            // para que cualquier hex de la paleta se lea en los dos temas.
+            className="h-6 max-w-[10rem] gap-1 rounded-full border px-2.5 text-[11px] font-medium text-[color:color-mix(in_oklab,var(--tag-color)_62%,black)] dark:text-[color:color-mix(in_oklab,var(--tag-color)_55%,white)]"
             style={{
-              borderColor: color,
-              backgroundColor: `${color}1A`,
-            }}
+              "--tag-color": color,
+              borderColor: `color-mix(in srgb, ${color} 40%, transparent)`,
+              backgroundColor: `color-mix(in srgb, ${color} 15%, transparent)`,
+            } as CSSProperties}
             title={tag.name}
           >
             <span className="truncate">{tag.name}</span>
@@ -66,7 +69,7 @@ export function TagChips({
         )
       })}
       {hiddenCount > 0 && (
-        <Badge variant="outline" className="h-6 rounded-md px-2 text-[11px] text-muted-foreground">
+        <Badge variant="outline" className="h-6 rounded-full bg-muted/60 px-2 text-[11px] font-medium text-muted-foreground">
           +{hiddenCount}
         </Badge>
       )}

@@ -1051,6 +1051,17 @@
     "contactInfo": "Contact information",
     "viewFullHistory": "View full history",
     "createTask": "Create task",
+    "agenda": {
+      "button": "Schedule",
+      "hint": "Schedule a task, a meeting or an appointment with this contact",
+      "title": "Schedule",
+      "task": "Task",
+      "meeting": "Meeting",
+      "appointment": "Appointment",
+      "appointmentTitle": "Appointment with {{name}}",
+      "appointmentTitleFallback": "Appointment"
+    },
+    "profileGroup": "Contact profile and details",
     "createInvoice": "Create charge",
     "invoiceDialog": {
       "description": "For {{name}}. Choose whether to send it now or save it as a draft.",
@@ -1487,7 +1498,9 @@
       "delayedHint": "Clients waiting for a reply longer than the configured minutes",
       "review": "To review",
       "archived": "Archived",
-      "switch": "Switch view"
+      "switch": "Switch view",
+      "scrollLeft": "Show previous tabs",
+      "scrollRight": "Show more tabs"
     },
     "conversationRail": {
       "label": "Conversation list"

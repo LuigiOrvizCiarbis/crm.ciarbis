@@ -1,6 +1,13 @@
 "use client"
 
-import { Briefcase, ChevronLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react"
+import { Briefcase, Check, ChevronDown, Loader2, MoreHorizontal, Plus, Trash2 } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import type { PipelineStage } from "@/lib/api/pipeline"
 import type { AiSuggestion } from "@/lib/api/lead-qualifier"
 import { AiSuggestionChip } from "@/components/lead-qualifier/AiSuggestionChip"
@@ -60,7 +67,8 @@ interface ChatOpportunityRailProps {
 /**
  * Riel de oportunidades del chat: una ficha por oportunidad con la pista de
  * etapas de su pipeline. Cada segmento de la pista es un botón que mueve la
- * oportunidad a esa etapa; `›` avanza a la siguiente.
+ * oportunidad a esa etapa; el desplegable (˅) lista todas las etapas para
+ * saltar directo a cualquiera, y "…" guarda el borrado.
  */
 export function ChatOpportunityRail({
   opportunities,
@@ -135,8 +143,6 @@ function OpportunityTicket({
   const { t, language } = useTranslation()
   const currentIndex = stages.findIndex((stage) => stage.id === opportunity.pipeline_stage_id)
   const current = currentIndex >= 0 ? stages[currentIndex] : undefined
-  const next = currentIndex >= 0 ? stages[currentIndex + 1] : stages[0]
-  const previous = currentIndex > 0 ? stages[currentIndex - 1] : undefined
   const accent = current?.color ?? FALLBACK_STAGE_COLOR
   const value = formatOpportunityValue(opportunity.value)
   const title = customTitle(opportunity.title, contactName)
@@ -151,128 +157,124 @@ function OpportunityTicket({
     <div
       role="listitem"
       className={cn(
-        "relative flex shrink-0 snap-start items-center gap-2.5 overflow-hidden rounded-lg border border-border/70 py-1.5 pl-3 pr-1 transition-opacity",
+        "relative flex h-9 shrink-0 snap-start items-center gap-2 overflow-hidden rounded-lg border border-border/70 pl-2.5 pr-0.5 transition-opacity",
         pending && "opacity-60",
       )}
     >
-      {/* El pipeline encabeza la ficha; el título sólo si es propio. */}
-      <div className="flex min-w-0 max-w-[200px] flex-col leading-tight" title={opportunity.title}>
-        <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-foreground">
-          <Briefcase className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate">{pipelineName}</span>
-        </span>
-        {details && <span className="truncate pl-[18px] text-[11px] tabular-nums text-muted-foreground">{details}</span>}
+      {/* El pipeline encabeza la ficha; título propio, monto o fecha van al lado, más tenues. */}
+      <span className="flex min-w-0 max-w-[220px] items-center gap-1.5 text-[13px] font-medium leading-none text-foreground" title={[opportunity.title, details].filter(Boolean).join(" · ")}>
+        <Briefcase className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="truncate">{pipelineName}</span>
+        {details && <span className="min-w-0 truncate text-[11px] font-normal tabular-nums text-muted-foreground">{details}</span>}
+      </span>
+
+      <div className="flex items-center gap-[3px]" role="group" aria-label={t("chats.opportunityStageLabel")}>
+        {stages.map((stage, index) => {
+          const reached = currentIndex >= 0 && index <= currentIndex
+          const isCurrent = index === currentIndex
+          const isSuggested = suggestion?.to_stage_id === stage.id
+          return (
+            <button
+              key={stage.id}
+              type="button"
+              disabled={pending || isCurrent}
+              onClick={() => onMove(stage.id)}
+              title={stage.name}
+              aria-label={t("chats.moveOpportunityTo", { stage: stage.name })}
+              aria-current={isCurrent ? "step" : undefined}
+              className="group/seg rounded-sm py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
+            >
+              <span
+                className={cn(
+                  "block h-1.5 w-3 rounded-full transition-[background-color,transform] duration-300 group-hover/seg:scale-y-150 group-disabled/seg:scale-y-100",
+                  !reached && "bg-border group-hover/seg:bg-muted-foreground/50",
+                  isCurrent && "w-5",
+                  // La etapa que propone la IA se marca sin pintarla: todavía no se alcanzó.
+                  isSuggested && "ring-1 ring-ai ring-offset-1 ring-offset-background",
+                )}
+                style={reached ? { backgroundColor: stage.color ?? FALLBACK_STAGE_COLOR } : undefined}
+              />
+            </button>
+          )
+        })}
       </div>
 
-      <StepButton
-        direction="previous"
-        target={previous}
-        disabled={pending}
-        emptyLabel={t("chats.firstStage")}
-        onMove={onMove}
-      />
-
-      <div className="-mx-1.5 flex flex-col gap-1">
-        <div className="flex items-center gap-[3px]" role="group" aria-label={t("chats.opportunityStageLabel")}>
-          {stages.map((stage, index) => {
-            const reached = currentIndex >= 0 && index <= currentIndex
-            const isCurrent = index === currentIndex
-            const isSuggested = suggestion?.to_stage_id === stage.id
+      {/* Etapa actual + desplegable con todas las etapas: un clic salta directo, con la misma API que la pista. */}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            disabled={pending || stages.length === 0}
+            title={t("chats.opportunityStageLabel")}
+            aria-label={`${t("chats.opportunityStageLabel")}: ${current?.name ?? t("chats.select")}`}
+            className="flex h-7 min-w-0 max-w-[160px] items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none"
+          >
+            {pending ? (
+              <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full transition-colors duration-300" style={{ backgroundColor: accent }} />
+            )}
+            <span className="truncate text-foreground/90">{current?.name ?? t("chats.select")}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">{pipelineName}</DropdownMenuLabel>
+          {stages.map((stage) => {
+            const isCurrent = stage.id === current?.id
             return (
-              <button
+              <DropdownMenuItem
                 key={stage.id}
-                type="button"
-                disabled={pending || isCurrent}
-                onClick={() => onMove(stage.id)}
-                title={stage.name}
-                aria-label={t("chats.moveOpportunityTo", { stage: stage.name })}
+                onSelect={() => {
+                  if (!isCurrent) onMove(stage.id)
+                }}
                 aria-current={isCurrent ? "step" : undefined}
-                className="group/seg rounded-sm py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
+                className={cn("gap-2", isCurrent && "font-medium")}
               >
-                <span
-                  className={cn(
-                    "block h-1.5 w-3 rounded-full transition-[background-color,transform] duration-300 group-hover/seg:scale-y-150 group-disabled/seg:scale-y-100",
-                    !reached && "bg-border group-hover/seg:bg-muted-foreground/50",
-                    isCurrent && "w-5",
-                    // La etapa que propone la IA se marca sin pintarla: todavía no se alcanzó.
-                    isSuggested && "ring-1 ring-ai ring-offset-1 ring-offset-background",
-                  )}
-                  style={reached ? { backgroundColor: stage.color ?? FALLBACK_STAGE_COLOR } : undefined}
-                />
-              </button>
+                <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: stage.color ?? FALLBACK_STAGE_COLOR }} />
+                <span className="min-w-0 flex-1 truncate">{stage.name}</span>
+                {isCurrent && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+              </DropdownMenuItem>
             )
           })}
-        </div>
-        <span className="flex items-center gap-1.5 text-[11px] font-medium">
-          {pending ? (
-            <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <span aria-hidden="true" className="size-2 shrink-0 rounded-full transition-colors duration-300" style={{ backgroundColor: accent }} />
-          )}
-          <span className="truncate text-foreground/90">{current?.name ?? t("chats.select")}</span>
-          {suggestion && onSuggestionSettled && (
-            <AiSuggestionChip
-              suggestion={suggestion}
-              currentStageName={current?.name}
-              opportunity={{ contactName: contactName ?? pipelineName, value: opportunity.value }}
-              onSettled={onSuggestionSettled}
-              className="max-w-[8rem] shrink-0"
-            />
-          )}
-        </span>
-      </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-      <StepButton
-        direction="next"
-        target={next}
-        disabled={pending}
-        emptyLabel={t("chats.lastStage")}
-        onMove={onMove}
-      />
+      {suggestion && onSuggestionSettled && (
+        <AiSuggestionChip
+          suggestion={suggestion}
+          currentStageName={current?.name}
+          opportunity={{ contactName: contactName ?? pipelineName, value: opportunity.value }}
+          onSettled={onSuggestionSettled}
+          className="max-w-[8rem] shrink-0"
+        />
+      )}
+
       {onDelete && (
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={pending}
-          title={t("pipeline.delete.action")}
-          aria-label={t("pipeline.delete.actionFor", { name: contactName ?? pipelineName })}
-          className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-30"
-        >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={pending}
+              title={t("chats.moreActions")}
+              aria-label={t("chats.moreActions")}
+              className="flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-30"
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={onDelete}
+              aria-label={t("pipeline.delete.actionFor", { name: contactName ?? pipelineName })}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              {t("pipeline.delete.action")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
-  )
-}
-
-/** Avanza o retrocede una etapa; deshabilitado en los extremos de la pista. */
-function StepButton({
-  direction,
-  target,
-  disabled,
-  emptyLabel,
-  onMove,
-}: {
-  direction: "previous" | "next"
-  target?: PipelineStage
-  disabled: boolean
-  emptyLabel: string
-  onMove: (stageId: number) => void
-}) {
-  const { t } = useTranslation()
-  const Icon = direction === "next" ? ChevronRight : ChevronLeft
-  const label = target ? t("chats.moveOpportunityTo", { stage: target.name }) : emptyLabel
-
-  return (
-    <button
-      type="button"
-      disabled={!target || disabled}
-      onClick={() => target && onMove(target.id)}
-      title={label}
-      aria-label={label}
-      className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-30"
-    >
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </button>
   )
 }

@@ -1051,6 +1051,17 @@
     "contactInfo": "Información del contacto",
     "viewFullHistory": "Ver historial completo",
     "createTask": "Crear tarea",
+    "agenda": {
+      "button": "Agenda",
+      "hint": "Agendar una tarea, una reunión o un turno con este contacto",
+      "title": "Agendar",
+      "task": "Tarea",
+      "meeting": "Reunión",
+      "appointment": "Turno",
+      "appointmentTitle": "Turno con {{name}}",
+      "appointmentTitleFallback": "Turno"
+    },
+    "profileGroup": "Perfil y datos del contacto",
     "createInvoice": "Crear cobro",
     "invoiceDialog": {
       "description": "Para {{name}}. Elegí si querés enviarlo ahora o dejarlo como borrador.",
@@ -1487,7 +1498,9 @@
       "delayedHint": "Clientes que esperan respuesta hace más de los minutos configurados",
       "review": "Por revisar",
       "archived": "Archivados",
-      "switch": "Cambiar vista"
+      "switch": "Cambiar vista",
+      "scrollLeft": "Ver pestañas anteriores",
+      "scrollRight": "Ver más pestañas"
     },
     "conversationRail": {
       "label": "Lista de conversaciones"

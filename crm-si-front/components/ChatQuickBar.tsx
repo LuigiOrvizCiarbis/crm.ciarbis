@@ -556,13 +556,12 @@ export function ChatQuickBar({
       const showChatStage = Boolean(contact) && opportunitiesLoaded && !opportunities.some((item) => item.pipeline?.is_default)
       const hasOpportunities = Boolean(contact) && opportunities.length > 0
       const canCreateFirstOpportunity = Boolean(contact) && opportunitiesLoaded && !hasOpportunities
-      // Una ficha sola entra en la fila sólo si reemplaza a la etapa del chat; si no, el riel baja a una
-      // fila propia en vez de empujar las propiedades a un segundo renglón suelto.
-      const railOnOwnRow = hasOpportunities && (opportunities.length > 1 || showChatStage)
 
       return (
     <div className="@container border-b border-border bg-card px-2 py-1.5 sm:px-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {/* Escritorio: segunda y última fila de la cabecera del chat. Etapa/oportunidades, prioridad,
+          responsable, etiquetas y acciones van siempre en un renglón; si el panel es angosto, la fila se desliza. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 md:flex-nowrap md:overflow-x-auto md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden">
       {/* Etapa del chat: sólo si ninguna oportunidad del pipeline predeterminado la maneja */}
       {showChatStage && (
         <div title={t("chats.chatStageLabel")} className={`hidden shrink-0 items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent md:order-1 md:inline-flex ${PILL_FOCUS_RING}`}>
@@ -597,6 +596,7 @@ export function ChatQuickBar({
                     value={String(stage.id)}
                     className="cursor-pointer"
                   >
+                    <StageDot color={stage.color} />
                     {stage.name}
                   </SelectItem>
                 ))}
@@ -610,11 +610,11 @@ export function ChatQuickBar({
       {loadingOpportunities && (
         <div className="order-2 flex w-full min-w-0 md:w-auto" aria-hidden="true">
           {/* Mismo alto que una ficha con su pista de etapas, para que la barra no cambie de tamaño al llegar. */}
-          <Skeleton className="h-[52px] w-64 rounded-lg" />
+          <Skeleton className="h-9 w-72 rounded-lg" />
         </div>
       )}
       {hasOpportunities && (
-        <div className={`order-2 flex w-full min-w-0 ${railOnOwnRow ? "md:order-4" : "md:w-auto md:flex-auto"}`}>
+        <div className="order-2 flex w-full min-w-0 md:w-auto md:shrink-0">
           <ChatOpportunityRail
             opportunities={opportunities}
             stagesByPipeline={stagesByPipeline}
@@ -629,7 +629,7 @@ export function ChatQuickBar({
       )}
 
       {/* Propiedades y acciones del chat: controles livianos, sin cajas, a la derecha. */}
-      <div className={`order-3 hidden shrink-0 items-center gap-0.5 md:flex ${showChatStage || !railOnOwnRow ? "ml-auto" : ""}`}>
+      <div className="order-3 hidden shrink-0 items-center gap-0.5 md:ml-auto md:flex">
         {/* El nombre del campo queda para lectores de pantalla y el tooltip: así entra junto a la oportunidad. */}
         {/* La prioridad es del cliente: un grupo no tiene. */}
         {contact && (
