@@ -3,13 +3,13 @@
 namespace App\Services\Commerce;
 
 use App\Jobs\PlaceWhatsAppCheckoutOrderJob;
-use App\Models\Product;
-use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
 use App\Models\WhatsAppFlow;
 use App\Models\WhatsAppFlowSession;
 use App\Models\WooCommerceConfig;
 use App\Services\Flows\FlowProviderException;
+use App\Services\Shipping\QuotedDestinations;
+use App\Services\Shipping\ShippingDestination;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,7 +34,10 @@ class CheckoutFlowProvider
 
     private const CONFIRMED = 'Este pedido ya fue confirmado. Revisá el chat.';
 
-    public function __construct(private readonly WooCommerceCheckoutGateway $gateway) {}
+    public function __construct(
+        private readonly WooCommerceCheckoutGateway $gateway,
+        private readonly QuotedDestinations $quotedDestinations,
+    ) {}
 
     public function owns(WhatsAppFlowSession $session): bool
     {
@@ -112,11 +115,7 @@ class CheckoutFlowProvider
             $address['state_name'] = $address['state'];
         }
 
-        $postcode = strtoupper(preg_replace('/\s+/', '', $address['postal_code']));
-        if ($country === 'AR' && preg_match('/^[A-Z]?(\d{4})[A-Z]{0,3}$/', $postcode, $match)) {
-            $postcode = $match[1];
-        }
-        $address['postal_code'] = $postcode;
+        $address['postal_code'] = ShippingDestination::normalizePostalCode($country, $address['postal_code']);
         $address['country'] = $country;
 
         $checkout->fill([
@@ -125,6 +124,12 @@ class CheckoutFlowProvider
         ]);
 
         $quote = $this->quote($checkout, $config, null);
+
+        // Desde acá la dirección del formulario queda guardada (con o sin
+        // tarifas) y reemplaza el destino que había cotizado el agente.
+        if ($checkout->conversation_id !== null) {
+            $this->quotedDestinations->forget($checkout->conversation_id);
+        }
 
         if (($quote['rates'] ?? []) === []) {
             $checkout->save();
@@ -214,7 +219,7 @@ class CheckoutFlowProvider
         $address = $checkout->shipping_address ?? [];
 
         try {
-            return $this->gateway->quote($config, $this->lines($checkout), [
+            return $this->gateway->quote($config, $this->gateway->cartLines($checkout->tenant_id, $checkout->items ?? []), [
                 'country' => $address['country'] ?? $this->gateway->defaultCountry($config),
                 'state' => $address['state'] ?? '',
                 'postcode' => $address['postal_code'] ?? '',
@@ -226,24 +231,12 @@ class CheckoutFlowProvider
         }
     }
 
-    /** @return list<array{woo_id: int, quantity: int}> */
-    private function lines(WhatsAppCheckout $checkout): array
-    {
-        $items = $checkout->items ?? [];
-        $products = Product::withoutGlobalScopes()->whereIn('id', array_column($items, 'product_id'))->pluck('external_id', 'id');
-        $variants = ProductVariant::withoutGlobalScopes()->whereIn('id', array_filter(array_column($items, 'variant_id')))->pluck('external_id', 'id');
-
-        return array_map(fn (array $item) => [
-            'woo_id' => (int) (($item['variant_id'] ?? null) ? $variants[$item['variant_id']] : $products[$item['product_id']]),
-            'quantity' => (int) $item['quantity'],
-        ], $items);
-    }
-
     private function addressData(WhatsAppCheckout $checkout): array
     {
         $config = $this->config($checkout);
         $states = $this->states($config, $this->gateway->defaultCountry($config));
-        $address = $checkout->shipping_address ?? $this->previousAddress($checkout) ?? $this->contactAddress($checkout);
+        $address = $checkout->shipping_address
+            ?? $this->withQuotedDestination($checkout, $this->previousAddress($checkout) ?? $this->contactAddress($checkout));
         $data = ['cart_text' => $checkout->itemLines()];
 
         foreach (self::ADDRESS_KEYS as $key) {
@@ -301,6 +294,29 @@ class CheckoutFlowProvider
         $lines[] = "Envío a: {$where}";
 
         return ['summary_text' => implode("\n", $lines), 'has_error' => false, 'error_message' => ''];
+    }
+
+    /**
+     * Destino que el agente cotizó en la charla. Si es otro código postal que
+     * el de la dirección anterior, la calle guardada ya no corresponde.
+     */
+    private function withQuotedDestination(WhatsAppCheckout $checkout, array $address): array
+    {
+        $quoted = $checkout->conversation_id !== null ? $this->quotedDestinations->recall($checkout->conversation_id) : null;
+
+        if ($quoted === null || ($address['postal_code'] ?? null) === $quoted['postal_code']) {
+            return $address;
+        }
+
+        return [
+            ...$address,
+            'street' => '',
+            'street_number' => '',
+            'apartment' => '',
+            'city' => $quoted['city'],
+            'postal_code' => $quoted['postal_code'],
+            'state' => $quoted['state'],
+        ];
     }
 
     private function previousAddress(WhatsAppCheckout $checkout): ?array

@@ -17,6 +17,7 @@ use App\Services\Ai\AiToolsetGroup;
 use App\Services\Ai\CatalogProductSearch;
 use App\Services\Commerce\CommerceToolsetFactory;
 use App\Services\Scheduling\AppointmentToolsetFactory;
+use App\Services\Shipping\ShippingQuoteToolsetFactory;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +35,7 @@ class AiReplyService
         private readonly CatalogProductSearch $catalogSearch,
         private readonly AppointmentToolsetFactory $appointmentToolsets,
         private readonly CommerceToolsetFactory $commerceToolsets,
+        private readonly ShippingQuoteToolsetFactory $shippingToolsets,
     ) {}
 
     public const DEFAULT_SYSTEM_PROMPT = 'Sos un asistente de atención al cliente que responde mensajes de WhatsApp '
@@ -114,7 +116,7 @@ class AiReplyService
             return null;
         }
 
-        $toolset = $this->toolsetFor($conversation);
+        $toolset = $this->toolsetFor($conversation, $config);
 
         $reply = $provider->generate(
             $messages,
@@ -126,12 +128,13 @@ class AiReplyService
         return $reply ?? $toolset?->fallbackMessage();
     }
 
-    /** Herramientas de agenda y de venta disponibles en la conversación, o null si no hay ninguna. */
-    private function toolsetFor(Conversation $conversation): ?AiToolsetGroup
+    /** Herramientas de agenda, venta y envíos disponibles en la conversación, o null si no hay ninguna. */
+    private function toolsetFor(Conversation $conversation, AiConfig $config): ?AiToolsetGroup
     {
         $toolsets = array_filter([
             $this->appointmentToolsets->forConversation($conversation),
             $this->commerceToolsets->forConversation($conversation),
+            $this->shippingToolsets->forConversation($conversation, $config->human_handoff_enabled !== false),
         ]);
 
         return $toolsets === [] ? null : new AiToolsetGroup(...$toolsets);
@@ -152,7 +155,7 @@ class AiReplyService
         if (method_exists($provider, 'decide')) {
             // La decisión de derivar conoce la agenda: "quiero cambiar mi
             // turno" lo resuelve el bot con sus herramientas, no un humano.
-            $toolset = $this->toolsetFor($conversation);
+            $toolset = $this->toolsetFor($conversation, $config);
             // Con la derivación apagada para el tenant, la tool no se ofrece:
             // el modelo sólo puede contestar.
             $decision = $provider->decide(

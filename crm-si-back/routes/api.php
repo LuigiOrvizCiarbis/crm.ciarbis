@@ -581,6 +581,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('woocommerce-config', [WooCommerceConfigController::class, 'update']);
     Route::post('woocommerce-config/test', [WooCommerceConfigController::class, 'test']);
     Route::post('woocommerce-config/sync', [WooCommerceConfigController::class, 'sync']);
+    Route::get('woocommerce-config/shipping', [WooCommerceConfigController::class, 'shipping']);
     Route::post('woocommerce-config/whatsapp-checkout/install', WhatsAppCheckoutInstallController::class);
     Route::post('woocommerce-config/webhooks', [WooCommerceConfigController::class, 'webhooks']);
 

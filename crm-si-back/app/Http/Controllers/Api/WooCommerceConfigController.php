@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\Controller;
 use App\Enums\TemplateStatus;
+use App\Http\Controllers\Controller;
 use App\Models\MercadoPagoConfig;
 use App\Models\WhatsAppTemplate;
 use App\Models\WooCommerceConfig;
 use App\Services\Commerce\WhatsAppCheckoutInstaller;
+use App\Services\Commerce\WooCommerceCheckoutGateway;
 use App\Services\Commerce\WooCommerceWebhookRegistrar;
 use App\Services\Templates\TemplateParameterRenderer;
 use App\Services\WooCommerceCatalogSync;
@@ -26,6 +27,7 @@ class WooCommerceConfigController extends Controller
         private readonly WooCommerceService $woo,
         private readonly WooCommerceCatalogSync $catalogSync,
         private readonly TemplateParameterRenderer $templateRenderer,
+        private readonly WooCommerceCheckoutGateway $gateway,
     ) {}
 
     /**
@@ -99,8 +101,32 @@ class WooCommerceConfigController extends Controller
         }
 
         $config->save();
+        // La tienda o las credenciales pueden haber cambiado: se vuelve a
+        // consultar envíos, país y provincias.
+        $this->gateway->forgetStoreLookups($config);
 
         return response()->json(['data' => $this->transform($config->fresh(), $user->tenant_id)]);
+    }
+
+    /**
+     * Si la tienda tiene métodos de envío activos, para avisar que el agente no
+     * podrá cotizar envíos. null si no hay credenciales o la tienda no respondió.
+     * Consulta la tienda en el momento y renueva lo que usa el agente: quien
+     * configuró los envíos ve el cambio al volver a la pantalla.
+     */
+    public function shipping(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user?->can('woocommerce.view') && ! $user?->can('woocommerce.manage')) {
+            abort(403);
+        }
+
+        $config = WooCommerceConfig::where('tenant_id', $user->tenant_id)->first();
+
+        return response()->json(['data' => [
+            'available' => $config?->hasCredentials() ? $this->gateway->shippingAvailability($config, fresh: true) : null,
+        ]]);
     }
 
     /**

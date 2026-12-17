@@ -1987,6 +1987,10 @@
       "syncProgress": "Syncing… {{total}} products processed.",
       "syncFailed": "Sync failed",
       "syncSkippedFields": "These fields were not filled because they already exist in the catalog with another type: {{fields}}.",
+      "shippingMissing": "Your store has no shipping methods set up: the agent won't be able to quote shipping.",
+      "shippingMissingLink": "Set up shipping in WooCommerce",
+      "shippingRecheck": "Check again",
+      "shippingUnknown": "We couldn't check whether your store has shipping methods.",
       "syncStale": "The sync has not progressed for over 20 minutes. You can start it again.",
       "lastSynced": "Last sync: {{date}}",
       "checkout": {

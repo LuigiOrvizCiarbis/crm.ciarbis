@@ -28,6 +28,7 @@ import {
   syncWooProducts,
   installWhatsAppCheckout,
   registerWooWebhooks,
+  getWooShippingStatus,
   type WhatsAppCheckoutInstallResult,
   type WooConfig,
   type WooCheckoutMissing,
@@ -69,6 +70,8 @@ export function WooCommerceSettings() {
   const invalidateProductFields = useProductFieldsStore((state) => state.invalidate)
 
   const [storeUrl, setStoreUrl] = useState("")
+  // La URL guardada en el back: la que se consultó para el aviso de envíos.
+  const [savedStoreUrl, setSavedStoreUrl] = useState<string | null>(null)
   const [enabled, setEnabled] = useState(false)
   const [consumerKey, setConsumerKey] = useState("")
   const [consumerSecret, setConsumerSecret] = useState("")
@@ -95,9 +98,16 @@ export function WooCommerceSettings() {
   const [installResults, setInstallResults] = useState<WhatsAppCheckoutInstallResult[] | null>(null)
   const [registeringWebhooks, setRegisteringWebhooks] = useState(false)
   const [webhooksActive, setWebhooksActive] = useState(false)
+  // false = la tienda no tiene métodos de envío y el agente no cotiza;
+  // null = la tienda no respondió a tiempo; undefined = todavía no se consultó.
+  const [shippingAvailable, setShippingAvailable] = useState<boolean | null | undefined>(undefined)
+  // Se incrementa al guardar para volver a consultar los envíos.
+  const [shippingCheck, setShippingCheck] = useState(0)
+  const [checkingShipping, setCheckingShipping] = useState(false)
 
   const applyConfig = useCallback((config: WooConfig) => {
     setStoreUrl(config.store_url ?? "")
+    setSavedStoreUrl(config.store_url)
     setEnabled(config.enabled)
     setHasCredentials(config.has_credentials)
     setLastSyncedAt(config.last_synced_at)
@@ -126,6 +136,17 @@ export function WooCommerceSettings() {
     }
     void loadConfig()
   }, [applyConfig])
+
+  useEffect(() => {
+    if (!hasCredentials) return
+    let cancelled = false
+    void getWooShippingStatus().then((available) => {
+      if (!cancelled) setShippingAvailable(available)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [hasCredentials, shippingCheck])
 
   // Plantillas aprobadas de todos los números de WhatsApp, para los avisos
   // fuera de la ventana de 24 h.
@@ -246,18 +267,41 @@ export function WooCommerceSettings() {
 
     if (result.data) {
       setHasCredentials(result.data.has_credentials)
+      setSavedStoreUrl(result.data.store_url)
       setSavedCheckout({
         enabled: result.data.whatsapp_checkout_enabled ?? false,
         paidTemplateId: result.data.paid_template_id ?? null,
         shippedTemplateId: result.data.shipped_template_id ?? null,
       })
       setCheckoutMissing(result.data.checkout_missing ?? [])
+      setShippingCheck((n) => n + 1)
     }
     setConsumerKey("")
     setConsumerSecret("")
 
     addToast({ type: "success", title: t("settings.woocommerce.saved") })
   }
+
+  // Después de configurar los envíos en wp-admin (otra pestaña), sin recargar.
+  const handleRecheckShipping = async () => {
+    setCheckingShipping(true)
+    setShippingAvailable(await getWooShippingStatus())
+    setCheckingShipping(false)
+  }
+
+  const recheckShippingButton = (
+    <Button
+      type="button"
+      variant="link"
+      size="sm"
+      className="h-auto p-0 text-xs"
+      onClick={handleRecheckShipping}
+      disabled={checkingShipping}
+    >
+      {checkingShipping && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+      {t("settings.woocommerce.shippingRecheck")}
+    </Button>
+  )
 
   const handleTest = async () => {
     setTesting(true)
@@ -469,6 +513,32 @@ export function WooCommerceSettings() {
                 {t("settings.woocommerce.credentialsHint")}
               </p>
             </div>
+
+            {hasCredentials && shippingAvailable === false && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-warning" aria-live="polite">
+                <CircleAlert className="h-3.5 w-3.5" />
+                {t("settings.woocommerce.shippingMissing")}
+                {savedStoreUrl && (
+                  <a
+                    href={`${savedStoreUrl.replace(/\/+$/, "")}/wp-admin/admin.php?page=wc-settings&tab=shipping`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline underline-offset-2"
+                  >
+                    {t("settings.woocommerce.shippingMissingLink")}
+                  </a>
+                )}
+                {recheckShippingButton}
+              </p>
+            )}
+
+            {hasCredentials && shippingAvailable === null && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+                <CircleAlert className="h-3.5 w-3.5" />
+                {t("settings.woocommerce.shippingUnknown")}
+                {recheckShippingButton}
+              </p>
+            )}
 
             {lastSyncedAt && (
               <p className="text-xs text-muted-foreground">

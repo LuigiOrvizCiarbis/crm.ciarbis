@@ -1987,6 +1987,10 @@
       "syncProgress": "Sincronizando… {{total}} productos procesados.",
       "syncFailed": "La sincronización falló",
       "syncSkippedFields": "No se completaron estos campos porque ya existen en el catálogo con otro tipo: {{fields}}.",
+      "shippingMissing": "Tu tienda no tiene métodos de envío configurados: el agente no podrá cotizar envíos.",
+      "shippingMissingLink": "Configurar envíos en WooCommerce",
+      "shippingRecheck": "Volver a comprobar",
+      "shippingUnknown": "No pudimos comprobar si tu tienda tiene métodos de envío.",
       "syncStale": "La sincronización no avanza hace más de 20 minutos. Podés volver a iniciarla.",
       "lastSynced": "Última sincronización: {{date}}",
       "checkout": {

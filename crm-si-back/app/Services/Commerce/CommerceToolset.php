@@ -118,7 +118,7 @@ class CommerceToolset implements AiToolset
         $section = "## Ventas por WhatsApp\n"
             .'Mostrá productos con mostrar_productos; el cliente arma el carrito en WhatsApp y lo envía. '
             .'Si ya eligió productos y talles en la charla, usá enviar_formulario_compra. '
-            .'No pidas dirección ni datos de pago por chat. No prometas costos de envío: se calculan en el formulario. '
+            .'No pidas dirección completa ni datos de pago por chat. No inventes costos de envío: si no los cotizaste, se calculan en el formulario. '
             .'Usá los ID del catálogo.';
 
         $checkout = $this->activeCheckout();

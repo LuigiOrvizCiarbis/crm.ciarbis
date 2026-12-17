@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
 use App\Models\WooCommerceConfig;
+use App\Services\WooCommerceCatalogWriter;
 use App\Services\WooCommerceService;
 use App\Services\WooCommerceSyncException;
 use App\Services\WooCommerceUrlException;
@@ -33,6 +34,35 @@ class WooCommerceCheckoutGateway
     private const UNREACHABLE = 'No pudimos comunicarnos con la tienda. Probá de nuevo en un rato.';
 
     private const STORE_PATH = '/wc/store/v1';
+
+    private const SHIPPING_YES = 'yes';
+
+    private const SHIPPING_NO = 'no';
+
+    private const SHIPPING_UNKNOWN = 'unknown';
+
+    /** Marca en caché de provincias que no se pudieron leer. */
+    private const STATES_UNREACHABLE = 'unreachable';
+
+    /**
+     * Cuánto se recuerda una falla al leer la tienda (envíos, país,
+     * provincias): con la tienda caída, cada respuesta de la IA esperaría
+     * los timeouts de nuevo.
+     */
+    private const FAILURE_TTL_MINUTES = 10;
+
+    /**
+     * Cuánto se recuerda que la tienda no tiene envíos: corto, para que el
+     * agente empiece a cotizar poco después de que el comercio los configure.
+     */
+    private const NO_SHIPPING_TTL_MINUTES = 60;
+
+    /**
+     * Tiempo total para averiguar si hay envíos (ajustes, zonas y métodos de
+     * cada zona, uno tras otro). Pasado este tiempo el resultado es "no se
+     * sabe": entra en el proxy del front y no traba una respuesta de la IA.
+     */
+    private const SHIPPING_CHECK_BUDGET_SECONDS = 20;
 
     public function __construct(private readonly WooCommerceService $woo) {}
 
@@ -104,6 +134,106 @@ class WooCommerceCheckoutGateway
         }
 
         return $this->shape($cart, $couponError, $token);
+    }
+
+    /**
+     * Líneas de carrito de la Store API (id de variación o de producto en Woo)
+     * para productos del catálogo local sincronizado desde la tienda.
+     *
+     * @param  list<array{product_id: int, variant_id: ?int, quantity: int}>  $items
+     * @return list<array{woo_id: int, quantity: int}>
+     *
+     * @throws CheckoutException
+     */
+    public function cartLines(int $tenantId, array $items): array
+    {
+        $products = Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('source', WooCommerceCatalogWriter::SOURCE)
+            ->whereIn('id', array_column($items, 'product_id'))
+            ->pluck('external_id', 'id');
+        $variants = ProductVariant::withoutGlobalScopes()
+            ->whereIn('id', array_filter(array_column($items, 'variant_id')))
+            ->get(['id', 'product_id', 'external_id'])
+            ->keyBy('id');
+
+        $lines = [];
+        foreach ($items as $item) {
+            $wooId = $products->get($item['product_id']);
+
+            // La variante sólo vale si su producto pasó el filtro de tenant y origen.
+            if (! empty($item['variant_id'])) {
+                $variant = $variants->get($item['variant_id']);
+                $wooId = $products->has($item['product_id']) && $variant !== null && (int) $variant->product_id === (int) $item['product_id']
+                    ? $variant->external_id
+                    : null;
+            }
+
+            if (! is_numeric($wooId)) {
+                throw new CheckoutException('Uno de los productos ya no está disponible.');
+            }
+
+            $lines[] = ['woo_id' => (int) $wooId, 'quantity' => (int) $item['quantity']];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Si la tienda tiene algún método de envío activo; null si no se pudo
+     * averiguar, y el llamador decide. Caché de 1 día si hay envíos, 1 hora si
+     * no hay y 10 minutos si falló; $fresh consulta igual y renueva la caché.
+     */
+    public function shippingAvailability(WooCommerceConfig $config, bool $fresh = false): ?bool
+    {
+        $key = $this->shippingKey($config);
+
+        $cached = $fresh ? null : Cache::get($key);
+        if (is_string($cached)) {
+            return match ($cached) {
+                self::SHIPPING_YES => true,
+                self::SHIPPING_NO => false,
+                default => null,
+            };
+        }
+
+        try {
+            $available = $this->hasShippingMethods($config);
+        } catch (CheckoutException $e) {
+            Log::info('No se pudo consultar los envíos de WooCommerce', ['tenant_id' => $config->tenant_id, 'error' => $e->getMessage()]);
+            $available = null;
+        }
+
+        Cache::put(
+            $key,
+            match ($available) {
+                true => self::SHIPPING_YES,
+                false => self::SHIPPING_NO,
+                null => self::SHIPPING_UNKNOWN,
+            },
+            match ($available) {
+                true => now()->addDay(),
+                false => now()->addMinutes(self::NO_SHIPPING_TTL_MINUTES),
+                null => now()->addMinutes(self::FAILURE_TTL_MINUTES),
+            },
+        );
+
+        return $available;
+    }
+
+    /**
+     * Olvida lo leído de la tienda (envíos, país y sus provincias), incluidas
+     * las fallas, para volver a consultarla con la misma conexión.
+     */
+    public function forgetStoreLookups(WooCommerceConfig $config): void
+    {
+        $country = Cache::get($this->countryKey($config));
+
+        if (is_string($country) && $country !== '') {
+            Cache::forget($this->statesKey($config, $country));
+        }
+        Cache::forget($this->countryKey($config));
+        Cache::forget($this->shippingKey($config));
     }
 
     /**
@@ -292,7 +422,8 @@ class WooCommerceCheckoutGateway
     }
 
     /**
-     * Provincias/estados del país según la tienda (caché de 1 día).
+     * Provincias/estados del país según la tienda (caché de 1 día; una falla
+     * se recuerda FAILURE_TTL_MINUTES).
      *
      * @return list<array{id: string, title: string}>
      *
@@ -301,22 +432,31 @@ class WooCommerceCheckoutGateway
     public function states(WooCommerceConfig $config, string $country): array
     {
         $country = strtoupper($country);
-        $key = "woocommerce-checkout:states:{$config->tenant_id}:{$country}";
+        $key = $this->statesKey($config, $country);
 
         $cached = Cache::get($key);
         if (is_array($cached)) {
             return $cached;
         }
+        if ($cached === self::STATES_UNREACHABLE) {
+            throw new CheckoutException(self::UNREACHABLE);
+        }
 
-        $response = $this->send(fn () => $this->rest($config)->get('/data/countries/'.rawurlencode($country)));
-        if ($response->status() === 404) {
-            $states = [];
-        } else {
-            $this->assertRest($response);
-            $states = array_values(array_map(
-                fn (array $state) => ['id' => (string) ($state['code'] ?? ''), 'title' => (string) ($state['name'] ?? '')],
-                array_filter((array) $response->json('states', []), 'is_array'),
-            ));
+        try {
+            $response = $this->send(fn () => $this->rest($config)->get('/data/countries/'.rawurlencode($country)));
+            if ($response->status() === 404) {
+                $states = [];
+            } else {
+                $this->assertRest($response);
+                $states = array_values(array_map(
+                    fn (array $state) => ['id' => (string) ($state['code'] ?? ''), 'title' => (string) ($state['name'] ?? '')],
+                    array_filter((array) $response->json('states', []), 'is_array'),
+                ));
+            }
+        } catch (CheckoutException $e) {
+            Cache::put($key, self::STATES_UNREACHABLE, now()->addMinutes(self::FAILURE_TTL_MINUTES));
+
+            throw $e;
         }
 
         Cache::put($key, $states, now()->addDay());
@@ -326,11 +466,11 @@ class WooCommerceCheckoutGateway
 
     /**
      * País por defecto de la tienda (woocommerce_default_country), caché de 1
-     * día. Ante cualquier falla, AR.
+     * día. Ante cualquier falla, AR, recordado FAILURE_TTL_MINUTES.
      */
     public function defaultCountry(WooCommerceConfig $config): string
     {
-        $key = "woocommerce-checkout:default-country:{$config->tenant_id}";
+        $key = $this->countryKey($config);
 
         $cached = Cache::get($key);
         if (is_string($cached) && $cached !== '') {
@@ -339,15 +479,11 @@ class WooCommerceCheckoutGateway
 
         try {
             $response = $this->rest($config)->get('/settings/general');
-        } catch (\Throwable $e) {
-            return 'AR';
+        } catch (\Throwable) {
+            $response = null;
         }
 
-        if (! $response->successful()) {
-            return 'AR';
-        }
-
-        foreach ((array) $response->json() as $setting) {
+        foreach ($response?->successful() ? (array) $response->json() : [] as $setting) {
             if (is_array($setting) && ($setting['id'] ?? null) === 'woocommerce_default_country') {
                 $country = strtoupper(explode(':', (string) ($setting['value'] ?? ''))[0]);
                 if ($country !== '') {
@@ -358,7 +494,79 @@ class WooCommerceCheckoutGateway
             }
         }
 
+        Cache::put($key, 'AR', now()->addMinutes(self::FAILURE_TTL_MINUTES));
+
         return 'AR';
+    }
+
+    private function shippingKey(WooCommerceConfig $config): string
+    {
+        return 'woocommerce-checkout:shipping:'.$this->storeScope($config);
+    }
+
+    private function countryKey(WooCommerceConfig $config): string
+    {
+        return 'woocommerce-checkout:default-country:'.$this->storeScope($config);
+    }
+
+    private function statesKey(WooCommerceConfig $config, string $country): string
+    {
+        return 'woocommerce-checkout:states:'.$this->storeScope($config).':'.strtoupper($country);
+    }
+
+    /**
+     * Tenant más una huella de la URL y la clave de la tienda: si el comercio
+     * cambia de tienda, una consulta que estaba en curso con la conexión vieja
+     * guarda su respuesta bajo otra clave y no pisa la de la nueva.
+     */
+    private function storeScope(WooCommerceConfig $config): string
+    {
+        return $config->tenant_id.':'.substr(sha1(rtrim((string) $config->store_url, '/').'|'.$config->getDecryptedConsumerKey()), 0, 16);
+    }
+
+    /**
+     * Envíos habilitados en la tienda y al menos un método activo en alguna
+     * zona, incluida la zona 0 ("ubicaciones no cubiertas").
+     *
+     * @throws CheckoutException
+     */
+    private function hasShippingMethods(WooCommerceConfig $config): bool
+    {
+        $deadline = now()->addSeconds(self::SHIPPING_CHECK_BUDGET_SECONDS);
+        $get = function (string $path) use ($config, $deadline): Response {
+            $remaining = now()->diffInSeconds($deadline, false);
+            if ($remaining < 1) {
+                throw new CheckoutException('La tienda tardó demasiado en informar sus envíos.');
+            }
+
+            $response = $this->send(fn () => $this->rest($config)->timeout(min(self::REST_TIMEOUT, $remaining))->get($path));
+            $this->assertRest($response);
+
+            return $response;
+        };
+
+        $settings = $get('/settings/general');
+        foreach ((array) $settings->json() as $setting) {
+            if (is_array($setting) && ($setting['id'] ?? null) === 'woocommerce_ship_to_countries' && ($setting['value'] ?? null) === 'disabled') {
+                return false;
+            }
+        }
+
+        $zones = $get('/shipping/zones');
+        $zoneIds = array_values(array_unique([...array_map(
+            fn (array $zone) => (int) ($zone['id'] ?? 0),
+            array_filter((array) $zones->json(), 'is_array'),
+        ), 0]));
+
+        foreach ($zoneIds as $zoneId) {
+            foreach ((array) $get("/shipping/zones/{$zoneId}/methods")->json() as $method) {
+                if (is_array($method) && ($method['enabled'] ?? false) === true) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

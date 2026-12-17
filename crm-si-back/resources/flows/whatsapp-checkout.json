@@ -179,6 +179,7 @@
                         "label": "Provincia",
                         "required": false,
                         "data-source": "${data.states}",
+                        "init-value": "${data.state}",
                         "visible": "${data.has_states}"
                     },
                     {
