@@ -4499,5 +4499,24 @@
       "suggestCriteriaHint": "The AI writes the criteria looking at the rest of the pipeline and saves them. It replaces the current ones.",
       "suggestError": "The criteria couldn't be suggested"
     }
+  },
+  "shell": {
+    "refresh": "Refresh",
+    "refreshTitle": "Refresh (hard reload, clears cache)",
+    "install": "Install app",
+    "installTitle": "Install BIMS as an app on this device",
+    "installIosTitle": "Install on iPhone / iPad",
+    "installIosText": "In Safari tap Share (the square with the arrow) and then \"Add to Home Screen\". It becomes one more app, with its own icon.",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "sidebarResize": "Sidebar width",
+    "sidebarResizeHint": "Drag to change the menu width. Double-click: back to default.",
+    "sidebarWidth": "Menu width: {{width}} px",
+    "sidebarWidthHelp": "Drag the menu's right edge to change its width. It is saved for your user.",
+    "sidebarResetOwn": "Back to default ({{width}} px)",
+    "sidebarUseAsTenant": "Use as company default",
+    "sidebarTenantSaved": "Done: {{width}} px is now the menu width for the whole company",
+    "sidebarWidthError": "Couldn't save the sidebar",
+    "assistantFab": "AI assistant"
   }
 }

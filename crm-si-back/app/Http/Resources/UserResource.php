@@ -38,6 +38,7 @@ class UserResource extends JsonResource
                 'plan_id' => $this->tenant->plan_id,
                 'trial_ends_at' => $this->tenant->trial_ends_at,
                 'navigation_labels' => $this->tenant->navigation_labels,
+                'sidebar_width' => $this->tenant->sidebar_width,
                 'plan' => $this->whenLoaded('tenant', fn () => $this->tenant->relationLoaded('plan') && $this->tenant->plan
                     ? [
                         'id' => $this->tenant->plan->id,

@@ -4499,5 +4499,24 @@
       "suggestCriteriaHint": "La IA redacta el criterio mirando el resto del embudo y lo guarda. Reemplaza al que había.",
       "suggestError": "No se pudo sugerir el criterio"
     }
+  },
+  "shell": {
+    "refresh": "Actualizar",
+    "refreshTitle": "Actualizar (recarga forzada, limpia caché)",
+    "install": "Instalar app",
+    "installTitle": "Instalar BIMS como app en este equipo",
+    "installIosTitle": "Instalar en iPhone / iPad",
+    "installIosText": "En Safari tocá Compartir (el cuadrado con la flecha) y después \"Agregar a inicio\". Queda como una app más, con su ícono.",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "sidebarResize": "Ancho del menú lateral",
+    "sidebarResizeHint": "Arrastrá para cambiar el ancho del menú. Doble clic: volver al predeterminado.",
+    "sidebarWidth": "Ancho del menú: {{width}} px",
+    "sidebarWidthHelp": "Arrastrá el borde derecho del menú para cambiar su ancho. Se guarda para tu usuario.",
+    "sidebarResetOwn": "Volver al predeterminado ({{width}} px)",
+    "sidebarUseAsTenant": "Usar como predeterminado de la empresa",
+    "sidebarTenantSaved": "Listo: {{width}} px es el ancho del menú para toda la empresa",
+    "sidebarWidthError": "No se pudo guardar el menú lateral",
+    "assistantFab": "Asistente IA"
   }
 }

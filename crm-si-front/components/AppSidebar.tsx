@@ -1,60 +1,54 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import type React from "react"
 import { CrmSidebar } from "@/components/crm-sidebar"
+import { SidebarResizeHandle } from "@/components/shell/SidebarResizeHandle"
+import { useAppSidebar } from "@/hooks/useAppSidebar"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { cn } from "@/lib/utils"
+import { SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_VAR } from "@/lib/sidebar-width"
 
+const SIDEBAR_ID = "crm-sidebar"
+
+/**
+ * Menú lateral (marco de la app, como BIMS Projects):
+ * - Desktop (lg+): parte del layout. Expandido con ancho ajustable (manija en el borde
+ *   derecho) o contraído en un riel de ícono + nombre. Ambos se guardan por usuario.
+ * - Tablet (768–1023px): drawer flotante con overlay que arranca CERRADO (si arrancara
+ *   abierto, el overlay cubría la pantalla de negro al cargar: la "pantalla negra" reportada).
+ * - Celular: no hay menú lateral (barra inferior).
+ * El botón para contraer/expandir está en el header (AppHeader).
+ */
 export function AppSidebar() {
-  // Arranca abierto solo en desktop (lg+, ≥1024px), donde el sidebar es parte
-  // del layout (lg:static) y no monta overlay. Por debajo de lg es un drawer
-  // flotante con overlay bg-black/50, y debe arrancar CERRADO: si arrancara
-  // abierto, el overlay cubría toda la pantalla de negro al cargar en anchos
-  // intermedios (768–1024px) — la causa de la "pantalla negra" reportada.
-  const [sidebarOpen, setSidebarOpen] = useState(() =>
-    typeof window === "undefined" ? true : window.matchMedia("(min-width: 1024px)").matches,
-  )
   const isMobile = useIsMobile()
-
-  // Mantener el estado en sync con el breakpoint: al cruzar por debajo de lg el
-  // sidebar pasa a ser drawer y debe cerrarse (si no, su overlay quedaría
-  // cubriendo la pantalla); al cruzar a lg+ se abre como parte del layout. Esto
-  // también corrige el caso en que matchMedia se reevalúa tras un diálogo nativo.
-  useEffect(() => {
-    const mql = window.matchMedia("(min-width: 1024px)")
-    const sync = () => setSidebarOpen(mql.matches)
-    mql.addEventListener("change", sync)
-    return () => mql.removeEventListener("change", sync)
-  }, [])
-
-  const closeSidebar = useCallback(() => {
-    setSidebarOpen(false)
-  }, [])
-
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((isOpen) => !isOpen)
-  }, [])
+  const { isDesktop, collapsed, open, width, closeDrawer } = useAppSidebar()
 
   if (isMobile) {
     return null
   }
 
+  const style = {
+    [SIDEBAR_WIDTH_VAR]: `${width}px`,
+    width: collapsed ? `${SIDEBAR_WIDTH_COLLAPSED}px` : `var(${SIDEBAR_WIDTH_VAR})`,
+  } as React.CSSProperties
+
   return (
     <>
-      {/* Overlay oscuro del drawer: solo por debajo de lg (a partir de lg el
-          sidebar es lg:static, parte del layout, sin overlay). El drawer arranca
-          cerrado en ese rango (ver useState abajo), así no cubre la pantalla de
-          negro al cargar en anchos intermedios (768–1024px). */}
-      {sidebarOpen ? (
-        <div className="fixed inset-0 z-40 bg-overlay lg:hidden" onClick={closeSidebar} />
-      ) : null}
+      {!isDesktop && open ? <div className="fixed inset-0 z-40 bg-overlay lg:hidden" onClick={closeDrawer} /> : null}
 
       <div
-        className={`
-          fixed inset-y-0 left-0 z-50 h-dvh max-h-dvh shrink-0 transform transition-all duration-300 ease-in-out lg:static
-          ${sidebarOpen ? "translate-x-0 w-60" : "-translate-x-full lg:translate-x-0 lg:w-20"}
-        `}
+        id={SIDEBAR_ID}
+        data-collapsed={collapsed || undefined}
+        style={style}
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 h-dvh max-h-dvh shrink-0 transform transition-[width,transform] duration-200 ease-in-out lg:relative",
+          // Mientras se arrastra el borde, sin animación: el ancho sigue al puntero.
+          "data-[resizing=true]:transition-none",
+          open ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+        )}
       >
-        <CrmSidebar isCollapsed={!sidebarOpen} onToggle={toggleSidebar} />
+        <CrmSidebar isCollapsed={collapsed} />
+        {isDesktop && !collapsed ? <SidebarResizeHandle width={width} targetId={SIDEBAR_ID} /> : null}
       </div>
     </>
   )

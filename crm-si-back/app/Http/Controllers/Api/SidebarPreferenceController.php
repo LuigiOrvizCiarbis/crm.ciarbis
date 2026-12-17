@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Menú lateral (marco de la app): ancho del menú expandido y si está contraído.
+ *
+ * - Predeterminado de la empresa: tenants.sidebar_width, lo fija el Owner o un Admin
+ *   (quien gestiona el equipo: users.update) para el workspace activo.
+ * - Propio de cada usuario: users.preferences.sidebar_width / sidebar_collapsed. Pisa al
+ *   de la empresa; null lo borra y vuelve al predeterminado.
+ *
+ * Los límites se repiten en el front (lib/sidebar-width.ts).
+ */
+class SidebarPreferenceController extends Controller
+{
+    public const MIN_WIDTH = 200;
+
+    public const MAX_WIDTH = 400;
+
+    public const DEFAULT_WIDTH = 240;
+
+    public function updateUser(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'width' => ['sometimes', 'nullable', 'integer', 'min:'.self::MIN_WIDTH, 'max:'.self::MAX_WIDTH],
+            'collapsed' => ['sometimes', 'boolean'],
+        ]);
+
+        $user = $request->user();
+        // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
+        // para este pedido, y save() lo escribiría como workspace legado del usuario.
+        $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
+        $preferences = $stored->preferences ?? [];
+
+        if (array_key_exists('width', $validated)) {
+            if ($validated['width'] === null) {
+                unset($preferences['sidebar_width']);
+            } else {
+                $preferences['sidebar_width'] = (int) $validated['width'];
+            }
+        }
+        if (array_key_exists('collapsed', $validated)) {
+            $preferences['sidebar_collapsed'] = (bool) $validated['collapsed'];
+        }
+
+        $stored->forceFill(['preferences' => $preferences])->save();
+        $user->setAttribute('preferences', $preferences);
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
+    public function updateTenant(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless(
+            $user !== null && ($user->isTenantOwner() || $user->can('users.update')),
+            403,
+            'Sólo el dueño o un administrador puede cambiar el ancho del menú de la empresa.',
+        );
+
+        $validated = $request->validate([
+            'width' => ['present', 'nullable', 'integer', 'min:'.self::MIN_WIDTH, 'max:'.self::MAX_WIDTH],
+        ]);
+
+        // tenant = workspace activo del pedido (ResolveWorkspaceContext).
+        $tenant = $user->tenant;
+        $tenant->update(['sidebar_width' => $validated['width']]);
+
+        return response()->json(['data' => ['sidebar_width' => $tenant->sidebar_width]]);
+    }
+}

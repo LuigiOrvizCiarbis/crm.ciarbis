@@ -35,6 +35,8 @@ export interface UserTenant {
   plan?: UserPlan | null
   trial_ends_at?: string | null
   navigation_labels?: NavigationLabels | null
+  /** Ancho del menú lateral que fijó el Owner/Admin para toda la empresa (px); null = el de fábrica. */
+  sidebar_width?: number | null
 }
 
 export interface UserRole {
@@ -53,6 +55,10 @@ export interface UserPreferences {
   dashboard_order?: string[]
   /** Canales elegidos en Chats; sin clave, todos. */
   chats_channels?: ChatsChannelsSelection
+  /** Ancho propio del menú lateral (px); sin clave, el de la empresa. */
+  sidebar_width?: number
+  /** Menú lateral contraído en desktop. */
+  sidebar_collapsed?: boolean
 }
 
 export interface User {

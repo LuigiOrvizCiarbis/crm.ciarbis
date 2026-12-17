@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, LineChart, LogOut, Mail, Menu, Settings, Shuffle, Sparkles, User, Workflow, Zap } from "lucide-react"
+import { Bot, ChevronDown, ChevronRight, LineChart, LogOut, Mail, Settings, Shuffle, Sparkles, User, Workflow, Zap, type LucideIcon } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -27,20 +27,69 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { LanguageSwitcher } from "@/components/LanguageSwitcher"
 import { resolveNavigationLabel } from "@/data/navigation"
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher"
-import { NotificationsBell } from "@/components/notifications-bell"
-import { AssistantTrigger } from "@/components/assistant/AssistantTrigger"
 import { BimsLogo } from "@/components/brand/BimsLogo"
 import { accessibleNavigationItems, canAccessSection } from "@/lib/section-access"
 import { accountInitials, signOut } from "@/lib/account-session"
 import { AccountSwitcherItems } from "@/components/AccountSwitcherItems"
+import { SidebarWidthMenuItems } from "@/components/shell/SidebarWidthMenuItems"
+import { APP_VERSION } from "@/lib/app-version"
 
 interface SidebarProps {
   className?: string
   isCollapsed?: boolean
-  onToggle?: () => void
 }
 
-export function CrmSidebar({ className, isCollapsed = false, onToggle }: SidebarProps) {
+/**
+ * Ítem del menú. Contraído (estilo BIMS Projects): ícono arriba y el nombre chico abajo,
+ * más un tooltip flotante a la derecha con el nombre completo (el texto chico puede cortarse).
+ */
+function SidebarNavLink({
+  href,
+  icon: Icon,
+  label,
+  isActive,
+  isCollapsed,
+}: {
+  href: string
+  icon: LucideIcon
+  label: string
+  isActive: boolean
+  isCollapsed: boolean
+}) {
+  const link = (
+    <Link
+      href={href}
+      aria-current={isActive ? "page" : undefined}
+      className={cn(
+        "flex items-center rounded-md text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+        isCollapsed ? "w-full flex-col gap-1 px-1 py-2" : "h-9 w-full gap-3 px-3",
+        isActive
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      )}
+    >
+      <Icon className={cn("shrink-0", isCollapsed ? "size-5" : "size-4")} aria-hidden="true" />
+      {isCollapsed ? (
+        <span className="w-full truncate text-center text-[10px] font-medium leading-tight">{label}</span>
+      ) : (
+        <span className="truncate">{label}</span>
+      )}
+    </Link>
+  )
+
+  if (!isCollapsed) return link
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent side="right" align="center" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function CrmSidebar({ className, isCollapsed = false }: SidebarProps) {
   const showAutomationSection = false
   const pathname = usePathname()
   const router = useRouter()
@@ -105,22 +154,50 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
     }
   }, [isAutomationActive, isCollapsed])
 
+  const userMenuItems = (
+    <>
+      <DropdownMenuItem onClick={() => router.push("/perfil")}>
+        <User className="mr-2 h-4 w-4" />
+        {t("nav.profile")}
+      </DropdownMenuItem>
+      {canAccessSection("settings", permissions, role) ? <DropdownMenuItem onClick={() => router.push("/configuracion")}>
+        <Settings className="mr-2 h-4 w-4" />
+        {t("nav.settings")}
+      </DropdownMenuItem> : null}
+      <SidebarWidthMenuItems />
+      <DropdownMenuSeparator />
+      <AccountSwitcherItems />
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => void signOut()} className="text-destructive focus:text-destructive">
+        <LogOut className="mr-2 h-4 w-4" />
+        {t("nav.logout")}
+      </DropdownMenuItem>
+    </>
+  )
+
   return (
     <div
       className={cn(
-        "flex h-dvh max-h-dvh min-h-0 flex-col overflow-hidden bg-sidebar border-r border-sidebar-border transition-all duration-300",
-        isCollapsed ? "w-20" : "w-60",
+        "flex h-dvh max-h-dvh min-h-0 w-full flex-col overflow-hidden bg-sidebar border-r border-sidebar-border",
         className,
       )}
     >
-      <div
+      {/* Marca: alto igual al header de la app (h-14). Contraído: isotipo con el nombre chico abajo. */}
+      <Link
+        href="/dashboard"
+        aria-label="BIMS"
         className={cn(
-          "flex items-center border-b border-sidebar-border",
-          isCollapsed ? "p-3 justify-center" : "p-4 gap-2",
+          "flex h-14 shrink-0 items-center border-b border-sidebar-border",
+          isCollapsed ? "flex-col justify-center gap-0.5 px-1" : "px-4",
         )}
       >
-        {!isCollapsed && (
-          <div className="flex-1">
+        {isCollapsed ? (
+          <>
+            <Image src="/brand/bims-mark.svg" alt="" width={28} height={28} className="size-7" priority />
+            <span className="text-[10px] leading-none text-muted-foreground">CRM</span>
+          </>
+        ) : (
+          <>
             <Image
               src="/logo_bims.jpg"
               alt="BIMS"
@@ -131,62 +208,30 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
             />
             {/* Piloto de identidad: logo vectorial que funciona en claro y en oscuro. */}
             <BimsLogo className="hidden brand:inline-flex" />
-          </div>
+          </>
         )}
-        {!isCollapsed && <AssistantTrigger />}
-        {!isCollapsed && <NotificationsBell />}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onToggle}
-          className="p-2 hover:bg-sidebar-accent"
-          aria-label={isCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
-          aria-expanded={!isCollapsed}
-        >
-          {isCollapsed ? <Menu className="h-4 w-4" aria-hidden="true" /> : <ChevronLeft className="h-4 w-4" aria-hidden="true" />}
-        </Button>
-      </div>
+      </Link>
 
       {user?.tenant?.name && <div className="border-b border-sidebar-border px-3 py-3"><WorkspaceSwitcher collapsed={isCollapsed} /></div>}
 
       {/* Navigation */}
       <nav
         className={cn(
-          "min-h-0 flex-1 space-y-2 overflow-y-auto",
+          "min-h-0 flex-1 space-y-1 overflow-y-auto",
           isCollapsed ? "p-2" : "p-4",
         )}
       >
         {/* Main navigation items */}
-        {navItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
-          const label = resolveNavigationLabel(item, user?.tenant?.navigation_labels, t)
-
-          return (
-            <Link key={item.href} href={item.href}>
-              <Button
-                variant="ghost"
-                className={cn(
-                  isCollapsed
-                    ? "w-full h-auto py-2.5 px-1 flex-col gap-1 justify-center"
-                    : "w-full justify-start gap-3",
-                  isActive
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                )}
-                title={label}
-              >
-                <item.icon className={isCollapsed ? "size-5" : "size-4"} aria-hidden="true" />
-                {isCollapsed ? (
-                  <span className="w-full truncate text-[10px] font-medium leading-tight text-center">
-                    {label}
-                  </span>
-                ) : (
-                  <span className="truncate">{label}</span>
-                )}
-              </Button>
-            </Link>
-          )
-        })}
+        {navItems.map((item) => (
+          <SidebarNavLink
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            label={resolveNavigationLabel(item, user?.tenant?.navigation_labels, t)}
+            isActive={pathname === item.href || pathname.startsWith(`${item.href}/`)}
+            isCollapsed={isCollapsed}
+          />
+        ))}
 
         {showAutomationSection && (
           <div>
@@ -249,36 +294,16 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
         )}
 
         {/* Bottom items */}
-        {bottomItems.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
-          const label = resolveNavigationLabel(item, user?.tenant?.navigation_labels, t)
-
-          return (
-            <Link key={item.href} href={item.href}>
-              <Button
-                variant="ghost"
-                className={cn(
-                  isCollapsed
-                    ? "w-full h-auto py-2.5 px-1 flex-col gap-1 justify-center"
-                    : "w-full justify-start gap-3",
-                  isActive
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                )}
-                title={label}
-              >
-                <item.icon className={isCollapsed ? "size-5" : "size-4"} aria-hidden="true" />
-                {isCollapsed ? (
-                  <span className="w-full truncate text-[10px] font-medium leading-tight text-center">
-                    {label}
-                  </span>
-                ) : (
-                  <span className="truncate">{label}</span>
-                )}
-              </Button>
-            </Link>
-          )
-        })}
+        {bottomItems.map((item) => (
+          <SidebarNavLink
+            key={item.href}
+            href={item.href}
+            icon={item.icon}
+            label={resolveNavigationLabel(item, user?.tenant?.navigation_labels, t)}
+            isActive={pathname === item.href || pathname.startsWith(`${item.href}/`)}
+            isCollapsed={isCollapsed}
+          />
+        ))}
       </nav>
 
       {/* Footer */}
@@ -305,28 +330,14 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="top" className="w-64">
-              <DropdownMenuItem onClick={() => router.push("/perfil")}>
-                <User className="mr-2 h-4 w-4" />
-                {t("nav.profile")}
-              </DropdownMenuItem>
-              {canAccessSection("settings", permissions, role) ? <DropdownMenuItem onClick={() => router.push("/configuracion")}>
-                <Settings className="mr-2 h-4 w-4" />
-                {t("nav.settings")}
-              </DropdownMenuItem> : null}
-              <DropdownMenuSeparator />
-              <AccountSwitcherItems />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void signOut()} className="text-destructive focus:text-destructive">
-                <LogOut className="mr-2 h-4 w-4" />
-                {t("nav.logout")}
-              </DropdownMenuItem>
+              {userMenuItems}
             </DropdownMenuContent>
           </DropdownMenu>
 
           <div className="flex items-center justify-between">
             <LanguageSwitcher />
             <div className="flex items-center gap-2">
-              <p className="text-xs text-muted-foreground">V4.4.6</p>
+              <p className="text-xs text-muted-foreground">V{APP_VERSION}</p>
               <ThemeToggle />
             </div>
           </div>
@@ -335,10 +346,6 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
 
       {isCollapsed && (
         <div className="mt-auto shrink-0 space-y-2 border-t border-sidebar-border p-2">
-          <div className="flex flex-col items-center gap-1">
-            <AssistantTrigger />
-            <NotificationsBell side="right" align="end" />
-          </div>
           <DropdownMenu>
             <TooltipProvider>
               <Tooltip>
@@ -360,26 +367,13 @@ export function CrmSidebar({ className, isCollapsed = false, onToggle }: Sidebar
               </Tooltip>
             </TooltipProvider>
             <DropdownMenuContent align="start" side="right" className="w-64">
-              <DropdownMenuItem onClick={() => router.push("/perfil")}>
-                <User className="mr-2 h-4 w-4" />
-                {t("nav.profile")}
-              </DropdownMenuItem>
-              {canAccessSection("settings", permissions, role) ? <DropdownMenuItem onClick={() => router.push("/configuracion")}>
-                <Settings className="mr-2 h-4 w-4" />
-                {t("nav.settings")}
-              </DropdownMenuItem> : null}
-              <DropdownMenuSeparator />
-              <AccountSwitcherItems />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void signOut()} className="text-destructive focus:text-destructive">
-                <LogOut className="mr-2 h-4 w-4" />
-                {t("nav.logout")}
-              </DropdownMenuItem>
+              {userMenuItems}
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="flex justify-center">
             <ThemeToggle />
           </div>
+          <p className="text-center text-[10px] leading-none text-muted-foreground">V{APP_VERSION}</p>
         </div>
       )}
     </div>

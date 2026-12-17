@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport, isToolUIPart, lastAssistantMessageIsCompleteWithApprovalResponses } from "ai"
-import { AlertCircle, Bot, Check, History, Plus, Send, Square } from "lucide-react"
+import { AlertCircle, Check, History, Plus, Send, Sparkles, Square } from "lucide-react"
 import { hasPendingApproval } from "@/components/assistant/AssistantActionCard"
 import { useCanUseAssistant } from "@/components/assistant/AssistantTrigger"
 import { AssistantMessageBubble, isRunningTool, messageText } from "@/components/assistant/AssistantMessageBubble"
@@ -73,8 +73,7 @@ function formatConversationDate(value: string, language: string): string {
 
 /**
  * Asistente interno: panel lateral con chat en streaming sobre el workspace activo.
- * En desktop (lg+) se abre desde el sidebar (AssistantTrigger); por debajo, donde el
- * sidebar es drawer o no existe, desde un botón flotante. Solo para quien tiene assistant.use.
+ * Se abre desde el botón flotante (abajo a la derecha, en todas las pantallas). Solo para quien tiene assistant.use.
  */
 export function AssistantWidget() {
   if (!useCanUseAssistant()) return null
@@ -334,6 +333,10 @@ function AssistantPanel() {
 
   return (
     <>
+      {/* Botón flotante del asistente, siempre a mano (como el AsistenteFlotante de BIMS Projects
+          y el del ERP): redondo, violeta, con destellos. En desktop queda a 72px del fondo para no
+          pisar el sello "Powered by Netlify" de staging (bottom/right 16px, ~40px de alto). En
+          Chats sube por encima del compositor, para no tapar el botón de enviar. */}
       <Button
         type="button"
         size="icon"
@@ -341,18 +344,21 @@ function AssistantPanel() {
         title={t("assistant.open")}
         aria-haspopup="dialog"
         aria-expanded={open}
+        data-guia="asistente"
         onClick={(event) => openFrom(event.currentTarget)}
         className={cn(
-          "fixed right-4 z-40 size-12 rounded-full shadow-lg md:right-6 lg:hidden dark:shadow-none",
+          "fixed right-4 z-40 size-12 rounded-full bg-violet-600 text-white shadow-lg hover:bg-violet-700 focus-visible:ring-violet-400 md:right-5 dark:shadow-none",
           // En mobile, una barra de selección en lote ocupa este lugar (RecipientSelectionBar).
           "max-md:[[data-bulk-selection]_&]:hidden",
+          // Con el panel abierto no hace falta (y quedaría tapado por él).
+          open && "hidden",
           // Por encima de la barra inferior de mobile, contando el área segura del iPhone.
           pathname?.startsWith("/chats")
-            ? "bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-28"
-            : "bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-6",
+            ? "bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-44 md:size-11"
+            : "bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-[72px]",
         )}
       >
-        <Bot className="size-5" aria-hidden="true" />
+        <Sparkles className="size-5" aria-hidden="true" />
       </Button>
 
       <Sheet open={open} onOpenChange={setOpen}>

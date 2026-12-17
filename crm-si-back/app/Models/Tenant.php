@@ -17,6 +17,7 @@ class Tenant extends Model
         'trial_ends_at',
         'timezone',
         'navigation_labels',
+        'sidebar_width',
         'owner_role_id',
         'status',
         'deletion_scheduled_at',
@@ -38,6 +39,7 @@ class Tenant extends Model
         'cycle_time_goal_days' => 'integer',
         'revenue_goal_monthly' => 'decimal:2',
         'chat_delay_minutes' => 'integer',
+        'sidebar_width' => 'integer',
     ];
 
     protected static function booted(): void
