@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Contact;
+use App\Models\ContactPriority;
 use App\Models\Conversation;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
@@ -10,6 +11,7 @@ use App\Models\Plan;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Services\ConversationReplyState;
 use App\Support\RoleProvisioner;
 use Database\Seeders\Staging\Catalog;
 use Database\Seeders\Staging\ConversationScript;
@@ -72,6 +74,9 @@ class StagingSeeder extends Seeder
     /** @var array<string, int> nombre => id */
     private array $tags = [];
 
+    /** @var array<string, int> nombre de prioridad del cliente => id */
+    private array $priorities = [];
+
     /** @var array<string, array{url:string, mime:string, filename:string}> */
     private array $media = [];
 
@@ -114,6 +119,7 @@ class StagingSeeder extends Seeder
         }
 
         $this->createTenantAndUsers();
+        $this->loadPriorities();
         $this->loadPipeline();
         $this->createTags();
         $this->publishMedia();
@@ -124,6 +130,13 @@ class StagingSeeder extends Seeder
         }
         $this->seedLooseTasks();
         $this->seedReactions();
+        // Los mensajes van con insert() masivo (sin MessageObserver): el estado
+        // de espera/respuesta de Prioritarios y Demorados se calcula acá.
+        $liveIds = $this->seedLiveQueue();
+        app(ConversationReplyState::class)->recomputeAll($this->tenantId);
+        $this->answerStaleWaits($liveIds);
+        app(ConversationReplyState::class)->recomputeAll($this->tenantId);
+        $this->reportReplyTabs();
 
         $this->command?->info(sprintf('StagingSeeder listo en %.1f s.', microtime(true) - $started));
         $this->command?->table(['Entidad', 'Filas'], collect($this->counts)->map(fn ($v, $k) => [$k, $v])->values()->all());
@@ -248,6 +261,40 @@ class StagingSeeder extends Seeder
             $this->users[$email] = (int) $user->id;
             $this->firstNames[(int) $user->id] = explode(' ', $name)[0];
         }
+    }
+
+    /** Prioridades del cliente del tenant (Tenant::created ya crea las de defecto). */
+    private function loadPriorities(): void
+    {
+        ContactPriority::ensureDefaultsFor($this->tenantId);
+        $this->priorities = DB::table('contact_priorities')->where('tenant_id', $this->tenantId)->pluck('id', 'name')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Prioridad del cliente: la mayoría baja/media o ninguna, pocos VIP, Oro,
+     * Plata o Urgente. Las que van a Prioritarios sólo en chats que terminan
+     * respondidos: así la pestaña arranca con los de seedLiveQueue() y no con
+     * cada chat viejo sin contestar.
+     */
+    private function priorityFor(array $plan): ?int
+    {
+        $answered = end($plan['turns'])['dir'] === 'out';
+        $roll = $plan['rand'][4] % 100;
+        $name = match (true) {
+            $answered && $roll < 3 => 'VIP',
+            $answered && $roll < 7 => 'Oro',
+            $answered && $roll < 12 => 'Plata',
+            $answered && $roll < 14 => 'Urgente',
+            $answered && $roll < 16 => 'Diamante',
+            $answered && $roll < 18 => 'Bronce',
+            $roll < 18 => 'Baja',
+            $roll < 26 => 'Alta',
+            $roll < 50 => 'Media',
+            $roll < 70 => 'Baja',
+            default => null,
+        };
+
+        return $name !== null ? ($this->priorities[$name] ?? null) : null;
     }
 
     private function loadPipeline(): void
@@ -541,6 +588,7 @@ class StagingSeeder extends Seeder
                 'tenant_id' => $tid, 'branch_id' => null, 'name' => $name, 'phone' => $phone, 'email' => $email,
                 'external_id' => $external, 'source' => $type === 'whatsapp' ? 'whatsapp' : ($type === 'instagram' ? 'instagram' : 'facebook'),
                 'custom_data' => json_encode(['localidad' => $plan['city']], JSON_UNESCAPED_UNICODE),
+                'priority_id' => $this->priorityFor($plan),
                 'created_at' => $created, 'updated_at' => date('Y-m-d H:i:s', end($plan['turns'])['at']),
             ];
         }
@@ -937,6 +985,159 @@ class StagingSeeder extends Seeder
             DB::table('message_reactions')->insert($chunk);
         }
         $this->counts['message_reactions'] = count($insert);
+    }
+
+    /**
+     * Cola "en vivo" para que Prioritarios y Demorados tengan unos pocos chats
+     * apenas termina el seed: clientes que escribieron hace minutos. Toma chats
+     * de WhatsApp abiertos, respondidos y quietos hace más de un día.
+     */
+    /** @return list<int> ids de los chats de la cola */
+    private function seedLiveQueue(): array
+    {
+        // [prioridad, minutos de espera, mensaje, respondido hace N segundos (o null)]
+        $queue = [
+            ['VIP', 2, 'Hola! Necesito confirmar hoy la entrega del pedido, ¿me ayudás?', null],
+            ['Urgente', 1, 'Urgente: me llegó el equipo con la caja rota 😟', null],
+            ['Oro', 4, 'Buenas, ¿me pasás el total con la instalación incluida?', null],
+            ['Plata', 23, '¿Pudieron ver lo que les consulté recién?', null],
+            ['Diamante', 14, 'Hola, ¿sigue vigente el precio mayorista?', null],
+            ['Media', 18, 'Buenas tardes, ¿tienen stock del modelo que vimos?', null],
+            [null, 37, 'Hola? ¿Alguien me puede responder?', null],
+            ['Baja', 11, '¿Hacen envíos al interior?', null],
+            ['VIP', 12, 'Te mando la dirección de entrega así lo agendás.', 20],
+        ];
+
+        $candidates = DB::table('conversations')
+            ->join('channels', 'channels.id', '=', 'conversations.channel_id')
+            ->where('conversations.tenant_id', $this->tenantId)
+            ->where('channels.type', 1)
+            ->where('conversations.status', 'open')
+            ->whereNull('conversations.archived_at')
+            ->where('conversations.manual_unread', false)
+            ->where('conversations.last_message_at', '<', date('Y-m-d H:i:s', $this->now - 86400))
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('messages as m')
+                ->whereColumn('m.conversation_id', 'conversations.id')
+                ->whereColumn('m.created_at', 'conversations.last_message_at')
+                ->where('m.direction', 'outbound'))
+            ->orderBy('conversations.id')
+            ->limit(count($queue))
+            ->get(['conversations.id', 'conversations.contact_id', 'conversations.assigned_to']);
+
+        $replies = ['¡Hola! Ya lo reviso y te confirmo 🙌', 'Perfecto, ya te respondo con los detalles.'];
+        foreach ($candidates as $i => $conversation) {
+            [$priority, $waitMinutes, $text, $repliedAgo] = $queue[$i];
+            DB::table('contacts')->where('id', $conversation->contact_id)
+                ->update(['priority_id' => $priority !== null ? ($this->priorities[$priority] ?? null) : null]);
+
+            // Hora real (no $this->now, redondeado al minuto): el minuto de gracia tiene que verse al terminar.
+            $liveNow = time();
+            $inboundAt = $liveNow - $waitMinutes * 60;
+            $rows = [[
+                'at' => $inboundAt, 'dir' => 'inbound', 'sender_type' => 'contact', 'sender_id' => $conversation->contact_id, 'content' => $text,
+            ]];
+            if ($repliedAgo !== null) {
+                $rows[] = [
+                    'at' => $liveNow - $repliedAgo, 'dir' => 'outbound', 'sender_type' => 'user',
+                    'sender_id' => $conversation->assigned_to ?? $this->users['admin@staging.bims'], 'content' => $replies[$i % 2],
+                ];
+            }
+
+            foreach ($rows as $n => $row) {
+                $at = date('Y-m-d H:i:s', $row['at']);
+                DB::table('messages')->insert([
+                    'tenant_id' => $this->tenantId, 'conversation_id' => $conversation->id,
+                    'sender_type' => $row['sender_type'], 'sender_id' => $row['sender_id'], 'content' => $row['content'],
+                    'message_type' => 'text', 'direction' => $row['dir'], 'sent_from_native_app' => false,
+                    'external_id' => 'wamid.FAKE_STAGING_LIVE_'.$conversation->id.'_'.$n,
+                    'delivered_at' => $at, 'read_at' => $row['dir'] === 'outbound' ? null : ($repliedAgo !== null ? $at : null),
+                    'created_at' => $at, 'updated_at' => $at,
+                ]);
+                $this->counts['messages']++;
+            }
+
+            $last = end($rows);
+            DB::table('conversations')->where('id', $conversation->id)->update([
+                'last_message_at' => date('Y-m-d H:i:s', $last['at']),
+                'last_message_content' => $last['content'],
+                'updated_at' => date('Y-m-d H:i:s', $last['at']),
+            ]);
+        }
+
+        return $candidates->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * Muchos guiones terminan con un mensaje del cliente ("gracias!", la cola
+     * sin leer). Sin respuesta, cientos de chats viejos caerían en Demorados.
+     * Se responden todos salvo los 8 sin leer más recientes (la demora real de
+     * la demo): los leídos con un cierre desde el CRM; los sin leer, desde el
+     * celular (coexistence), que no los marca leídos y no tapa "No leídos".
+     */
+    private function answerStaleWaits(array $liveIds): void
+    {
+        $waiting = DB::table('conversations')
+            ->where('tenant_id', $this->tenantId)
+            ->whereNull('archived_at')
+            ->whereNotNull('awaiting_reply_since')
+            ->whereNotIn('id', $liveIds)
+            ->orderByDesc('last_message_at')
+            ->get(['id', 'assigned_to', 'last_message_at', 'channel_id']);
+        $unreadIds = DB::table('messages')
+            ->where('tenant_id', $this->tenantId)
+            ->whereIn('conversation_id', $waiting->pluck('id'))
+            ->where('direction', 'inbound')
+            ->whereNull('read_at')
+            ->distinct()
+            ->pluck('conversation_id')
+            ->flip();
+        $waTypes = DB::table('channels')->where('tenant_id', $this->tenantId)->pluck('type', 'id');
+
+        $closings = ['¡De nada! Cualquier cosa nos escribís 👋', 'Genial, quedamos así. ¡Gracias!', 'Perfecto 🙌 Te aviso cualquier novedad.'];
+        $fromPhone = ['Te respondo en un rato 🙌', 'Ahora lo veo y te digo!', 'Dale, ya te confirmo.'];
+        $keptUnread = 0;
+        $rows = [];
+        foreach ($waiting as $i => $conversation) {
+            $unread = $unreadIds->has($conversation->id);
+            if ($unread && $keptUnread < 8) {
+                $keptUnread++;
+
+                continue;
+            }
+
+            $lastAt = strtotime((string) $conversation->last_message_at);
+            $at = min($lastAt + 120 + ($conversation->id % 13) * 60, $this->now - 5 * 60);
+            $at = max($at, $lastAt + 1);
+            $content = $unread ? $fromPhone[$i % 3] : $closings[$i % 3];
+            $isWa = (int) ($waTypes[$conversation->channel_id] ?? 0) === 1;
+            $ts = date('Y-m-d H:i:s', $at);
+            $rows[] = [
+                'tenant_id' => $this->tenantId, 'conversation_id' => $conversation->id,
+                'sender_type' => 'user', 'sender_id' => $conversation->assigned_to ?? $this->users['admin@staging.bims'],
+                'content' => $content, 'message_type' => 'text', 'direction' => 'outbound',
+                'sent_from_native_app' => $unread && $isWa,
+                'external_id' => ($isWa ? 'wamid.FAKE_STAGING_CLOSE_' : 'fake_mid_staging_close_').$conversation->id,
+                'delivered_at' => $ts, 'read_at' => null, 'created_at' => $ts, 'updated_at' => $ts,
+            ];
+            DB::table('conversations')->where('id', $conversation->id)->update([
+                'last_message_at' => $ts, 'last_message_content' => $content, 'updated_at' => $ts,
+            ]);
+        }
+
+        foreach (array_chunk($rows, self::CHUNK) as $chunk) {
+            DB::table('messages')->insert($chunk);
+        }
+        $this->counts['messages'] += count($rows);
+    }
+
+    private function reportReplyTabs(): void
+    {
+        $priority = (new Conversation)->newQueryWithoutScopes()->where('tenant_id', $this->tenantId);
+        $delayed = clone $priority;
+        $state = app(ConversationReplyState::class);
+        $state->applyPriorityFilter($priority);
+        $state->applyDelayedFilter($delayed, ConversationReplyState::DEFAULT_DELAY_MINUTES);
+        $this->command?->info(sprintf('Pestañas al terminar: Prioritarios %d · Demorados %d', $priority->count(), $delayed->count()));
     }
 
     private function printCredentials(): void

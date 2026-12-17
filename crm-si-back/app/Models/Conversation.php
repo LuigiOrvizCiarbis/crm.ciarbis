@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
+use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -29,6 +30,9 @@ use Illuminate\Support\Carbon;
  * @property bool $ai_autoreply_enabled
  * @property string|null $contact_language
  * @property Carbon|null $archived_at
+ * @property Carbon|null $awaiting_reply_since
+ * @property Carbon|null $last_replied_at
+ * @property Carbon|null $last_reply_wait_started_at
  */
 class Conversation extends Model
 {
@@ -60,6 +64,9 @@ class Conversation extends Model
         'ai_autoreply_enabled' => 'boolean',
         'last_message_at' => 'datetime',
         'archived_at' => 'datetime',
+        'awaiting_reply_since' => 'datetime',
+        'last_replied_at' => 'datetime',
+        'last_reply_wait_started_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -265,6 +272,9 @@ class Conversation extends Model
             'last_message_at' => $lastMessage?->created_at,
             'last_message_content' => $lastMessage?->conversationPreviewContent(),
         ]);
+
+        // Mismo punto de paso para cada alta/cambio/borrado de mensaje: estado de Prioritarios/Demorados.
+        app(ConversationReplyState::class)->recompute($this);
     }
 
     /**

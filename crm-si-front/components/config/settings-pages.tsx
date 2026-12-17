@@ -7,6 +7,7 @@ import {
   Building2,
   ClipboardList,
   Filter,
+  Flag,
   ListPlus,
   MapPin,
   MessageSquareText,
@@ -22,6 +23,7 @@ import {
 import { AutomationsSettings } from "@/components/config/AutomationsSettings"
 import { BillingTemplatesCard } from "@/components/config/BillingTemplatesCard"
 import { BusinessVerificationCard } from "@/components/config/BusinessVerificationCard"
+import { ChatPrioritiesCard } from "@/components/config/ChatPrioritiesCard"
 import { ChannelsCard } from "@/components/config/ChannelsCard"
 import { DashboardGoalsCard } from "@/components/config/DashboardGoalsCard"
 import { FieldsCard } from "@/components/config/FieldsCard"
@@ -146,6 +148,8 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
         id: "messaging",
         pages: [
           { slug: "atajos", key: "shortcuts", icon: Zap, visible: true, render: () => <MessageHotkeysCard /> },
+          // Mismo permiso que las etiquetas: clasifican clientes y las gestiona el admin.
+          { slug: "prioridades", key: "chatPriorities", icon: Flag, visible: canManageTags, multiBlock: true, render: () => <ChatPrioritiesCard /> },
           { slug: "automatizaciones", key: "automations", icon: Workflow, visible: canViewAutomations, render: () => <AutomationsSettings /> },
           { slug: "formularios", key: "flows", icon: ClipboardList, visible: canViewFlows, render: () => <WhatsAppFlowsCard /> },
           { slug: "cobranza", key: "billing", icon: BadgeDollarSign, visible: canManageBilling, render: () => <BillingTemplatesCard /> },

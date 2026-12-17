@@ -32,6 +32,8 @@ class ContactResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
             'tags' => $this->whenLoaded('tags'),
+            'priority_id' => $this->priority_id,
+            'priority' => $this->whenLoaded('priority'),
             'pipeline_stage' => $this->when(
                 $latestConversation && $latestConversation->relationLoaded('pipelineStage') && $latestConversation->pipelineStage,
                 fn () => [

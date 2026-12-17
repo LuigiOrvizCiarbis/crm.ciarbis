@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ContactFieldController;
 use App\Http\Controllers\Api\ContactHistoryController;
 use App\Http\Controllers\Api\ContactImportController;
+use App\Http\Controllers\Api\ContactPriorityController;
 use App\Http\Controllers\Api\ContactTimelineController;
 use App\Http\Controllers\Api\ConversationAdController;
 use App\Http\Controllers\Api\ConversationController;
@@ -462,6 +463,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('dashboard/goals', [DashboardController::class, 'updateGoals']);
     Route::get('dashboard/branches', [DashboardController::class, 'branches']);
 
+    // Prioridades del cliente (pestaña Prioritarios) y minutos de Demorados.
+    Route::get('contact-priorities', [ContactPriorityController::class, 'index']);
+    Route::post('contact-priorities', [ContactPriorityController::class, 'store']);
+    Route::put('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'update']);
+    Route::delete('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'destroy']);
+    Route::put('chat-settings/delay', [ContactPriorityController::class, 'updateDelay']);
+
     Route::get('tags/{tag}/usage', [TagController::class, 'usage']);
     Route::apiResource('tags', TagController::class);
     Route::post('products/import', [ProductController::class, 'import']);
@@ -555,6 +563,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('contacts/{contact}', [ContactController::class, 'destroy']);
     Route::post('contacts/{contact}/avatar', [ContactAvatarController::class, 'store']);
     Route::delete('contacts/{contact}/avatar', [ContactAvatarController::class, 'destroy']);
+    Route::put('contacts/{contact}/priority', [ContactPriorityController::class, 'setContactPriority']);
     Route::post('contacts/{contact}/block', [ContactBlockController::class, 'store']);
     Route::delete('contacts/{contact}/block', [ContactBlockController::class, 'destroy']);
     // Extracción de datos desde documentos. El upload es propio del contacto:

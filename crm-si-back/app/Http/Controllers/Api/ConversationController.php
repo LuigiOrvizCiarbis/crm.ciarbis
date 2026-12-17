@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\WhatsAppTemplate;
 use App\Rules\TemplateHeaderMediaLinks;
 use App\Services\AiTypingIndicatorService;
+use App\Services\ConversationReplyState;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
@@ -47,7 +48,8 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,email,avatar_path,blocked_at',
+                'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+                'contact.priority',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
                 'channel:id,name,type,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
@@ -166,6 +168,8 @@ class ConversationController extends Controller
                 'ad_referral' => $this->adReferralPayload($conversation),
                 'ad_ids' => $conversation->adReferrals->pluck('ad_id')->filter()->unique()->values(),
                 'contact_language' => $conversation->contact_language,
+                'awaiting_reply_since' => $conversation->awaiting_reply_since,
+                'last_replied_at' => $conversation->last_replied_at,
                 'created_at' => $conversation->created_at,
                 'updated_at' => $conversation->updated_at,
                 // El detalle carga sus mensajes desde show(); traerlos para
@@ -198,7 +202,8 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path,blocked_at',
+            'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+            'contact.priority',
             'channel:id,name,type,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',
@@ -298,7 +303,7 @@ class ConversationController extends Controller
         return response()->json(['data' => [
             'stages' => $this->stageCounts($this->filteredConversations($request, except: 'stages'), $request->user()),
             'ads' => $this->adCounts($this->filteredConversations($request, except: 'ads')),
-            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view')),
+            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view'), $request),
             'channels' => $this->channelCounts($request),
         ]]);
     }
@@ -312,7 +317,7 @@ class ConversationController extends Controller
     private function channelCounts(Request $request): array
     {
         $query = $this->filteredConversations($request, except: ['channels', 'view']);
-        $this->applyViewFilter($query, 'unread');
+        $this->applyViewFilter($query, 'unread', $request);
 
         return $query->reorder()
             ->groupBy('conversations.channel_id')
@@ -368,12 +373,12 @@ class ConversationController extends Controller
     }
 
     /** @return array<string, int> Chats de cada vista de la bandeja. */
-    private function viewCounts(Builder $conversations): array
+    private function viewCounts(Builder $conversations, Request $request): array
     {
-        return collect(['inbox', 'unread', 'waiting', 'archived'])
-            ->mapWithKeys(function (string $view) use ($conversations) {
+        return collect(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived'])
+            ->mapWithKeys(function (string $view) use ($conversations, $request) {
                 $query = clone $conversations;
-                $this->applyViewFilter($query, $view);
+                $this->applyViewFilter($query, $view, $request);
 
                 return [$view => $query->count()];
             })
@@ -1081,7 +1086,7 @@ class ConversationController extends Controller
         $request->validate([
             ...$extra,
             'awaiting_human' => 'sometimes|boolean',
-            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
+            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived', 'review'])],
             'channel_ids' => ['sometimes', 'string', 'max:2000', 'regex:/^\d+(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail) {
                 if (substr_count((string) $value, ',') >= 200) {
                     $fail('channel_ids admite hasta 200 canales.');
@@ -1157,7 +1162,7 @@ class ConversationController extends Controller
         }
 
         if ($request->filled('view') && ! in_array('view', $except, true)) {
-            $this->applyViewFilter($query, (string) $request->query('view'));
+            $this->applyViewFilter($query, (string) $request->query('view'), $request);
         }
 
         if (! in_array('stages', $except, true)) {
@@ -1207,9 +1212,24 @@ class ConversationController extends Controller
             : $referrals->whereIn('ad_id', $tokens));
     }
 
-    /** Vistas de la bandeja; "Por revisar" muestra mails, no chats. */
-    private function applyViewFilter(Builder $query, string $view): void
+    /**
+     * Vistas de la bandeja; "Por revisar" muestra mails, no chats.
+     * Prioritarios y Demorados son filtros: el chat sigue en la bandeja.
+     */
+    private function applyViewFilter(Builder $query, string $view, Request $request): void
     {
+        if ($view === 'priority') {
+            app(ConversationReplyState::class)->applyPriorityFilter($query);
+
+            return;
+        }
+
+        if ($view === 'delayed') {
+            app(ConversationReplyState::class)->applyDelayedFilter($query, $request->user()->tenant->chatDelayMinutes());
+
+            return;
+        }
+
         if ($view === 'review') {
             $query->whereRaw('1 = 0');
 

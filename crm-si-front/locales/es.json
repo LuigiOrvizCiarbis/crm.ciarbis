@@ -1241,6 +1241,8 @@
     "chatArchivedDesc": "El chat ha sido archivado",
     "priorityUpdated": "Prioridad actualizada",
     "priorityChangedTo": "Prioridad cambiada a:",
+    "priorityUpdateError": "No se pudo cambiar la prioridad",
+    "prioritiesLoadError": "No se cargaron las prioridades",
     "chatAssigned": "Chat derivado",
     "chatAssignedTo": "Chat derivado a:",
     "assignError": "Error al derivar",
@@ -1471,6 +1473,10 @@
       "unread": "No leídos",
       "waiting": "Derivadas",
       "waitingHint": "Derivadas a una persona que todavía esperan respuesta",
+      "priority": "Prioritarios",
+      "priorityHint": "Clientes con prioridad alta que esperan respuesta o se respondieron hace menos de un minuto",
+      "delayed": "Demorados",
+      "delayedHint": "Clientes que esperan respuesta hace más de los minutos configurados",
       "review": "Por revisar",
       "archived": "Archivados",
       "switch": "Cambiar vista"
@@ -1526,6 +1532,14 @@
       "waiting": {
         "title": "Nadie espera a una persona",
         "description": "Cuando la IA derive una conversación, aparece acá hasta que alguien responda."
+      },
+      "priority": {
+        "title": "Ningún cliente prioritario esperando",
+        "description": "Los clientes con prioridad que va a Prioritarios aparecen acá mientras esperan respuesta."
+      },
+      "delayed": {
+        "title": "No hay demoras",
+        "description": "Cuando un cliente espera respuesta más de los minutos configurados, el chat aparece acá."
       },
       "archived": {
         "title": "No hay conversaciones archivadas",
@@ -1923,6 +1937,39 @@
       "saveError": "No se pudieron guardar las metas",
       "loadError": "No se pudieron cargar las metas.",
       "retry": "Reintentar"
+    },
+    "chatPriorities": {
+      "title": "Prioridades del cliente",
+      "description": "La prioridad es del cliente y vale para todos sus chats. Las que van a Prioritarios aparecen en esa pestaña mientras esperan respuesta. Baja, Media, Alta y Urgente son fijas.",
+      "loading": "Cargando prioridades",
+      "loadError": "No se pudieron cargar las prioridades.",
+      "retry": "Reintentar",
+      "goesToPriority": "Va a Prioritarios",
+      "goesToPriorityLabel": "{{name}} va a Prioritarios",
+      "systemHint": "Prioridad del sistema: no se renombra ni se borra",
+      "changeColor": "Cambiar color de {{name}}",
+      "colorLabel": "Color de {{name}}",
+      "renameLabel": "Nombre de {{name}}",
+      "newLabel": "Nombre de la nueva prioridad",
+      "newPlaceholder": "Nueva prioridad, p. ej. Platino",
+      "create": "Agregar",
+      "created": "Prioridad «{{name}}» creada",
+      "saveError": "No se pudo guardar",
+      "delete": "Borrar {{name}}",
+      "deleteTitle": "¿Borrar la prioridad «{{name}}»?",
+      "deleteDescription": "Los clientes que la tenían quedan sin prioridad (cuentan como Baja).",
+      "confirmDelete": "Borrar",
+      "deleting": "Borrando…",
+      "cancel": "Cancelar",
+      "deleted": "Prioridad borrada",
+      "deleteError": "No se pudo borrar la prioridad",
+      "delayTitle": "Demorados",
+      "delayDescription": "Un chat pasa a Demorados cuando el cliente espera respuesta hace más de estos minutos, contados desde su primer mensaje sin responder.",
+      "delayLabel": "Minutos de espera",
+      "delayInvalid": "Ingresá un número entero entre 1 y 1440.",
+      "delaySaved": "Minutos de Demorados guardados",
+      "save": "Guardar",
+      "saving": "Guardando…"
     },
     "tags": {
       "title": "Etiquetas",
@@ -2494,6 +2541,10 @@
         "title": "Etiquetas",
         "description": "Colores y limpieza de las etiquetas del equipo."
       },
+      "chatPriorities": {
+              "title": "Prioridades y demoras",
+              "description": "Prioridades de los clientes y cuándo un chat pasa a Demorados."
+            },
       "shortcuts": {
         "title": "Atajos de chat",
         "description": "Respuestas guardadas para escribir menos."

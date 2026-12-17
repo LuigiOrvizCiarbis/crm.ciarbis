@@ -1241,6 +1241,8 @@
     "chatArchivedDesc": "The chat has been archived",
     "priorityUpdated": "Priority updated",
     "priorityChangedTo": "Priority changed to:",
+    "priorityUpdateError": "Couldn't change the priority",
+    "prioritiesLoadError": "Priorities didn't load",
     "chatAssigned": "Chat assigned",
     "chatAssignedTo": "Chat assigned to:",
     "assignError": "Assignment error",
@@ -1471,6 +1473,10 @@
       "unread": "Unread",
       "waiting": "Handed off",
       "waitingHint": "Handed off to a person and still waiting for a reply",
+      "priority": "Priority",
+      "priorityHint": "High-priority clients waiting for a reply or answered less than a minute ago",
+      "delayed": "Delayed",
+      "delayedHint": "Clients waiting for a reply longer than the configured minutes",
       "review": "To review",
       "archived": "Archived",
       "switch": "Switch view"
@@ -1526,6 +1532,14 @@
       "waiting": {
         "title": "Nobody is waiting for a person",
         "description": "When the AI hands off a conversation, it shows up here until someone replies."
+      },
+      "priority": {
+        "title": "No priority clients waiting",
+        "description": "Clients whose priority goes to Priority show up here while they wait for a reply."
+      },
+      "delayed": {
+        "title": "No delays",
+        "description": "When a client waits for a reply longer than the configured minutes, the chat shows up here."
       },
       "archived": {
         "title": "No archived conversations",
@@ -1923,6 +1937,39 @@
       "saveError": "Could not save the goals",
       "loadError": "Could not load the goals.",
       "retry": "Retry"
+    },
+    "chatPriorities": {
+      "title": "Client priorities",
+      "description": "Priority belongs to the client and applies to all their chats. Priorities that go to Priority show up in that tab while waiting for a reply. Low, Medium, High and Urgent are fixed.",
+      "loading": "Loading priorities",
+      "loadError": "Couldn't load the priorities.",
+      "retry": "Retry",
+      "goesToPriority": "Goes to Priority",
+      "goesToPriorityLabel": "{{name}} goes to Priority",
+      "systemHint": "System priority: can't be renamed or deleted",
+      "changeColor": "Change color of {{name}}",
+      "colorLabel": "Color of {{name}}",
+      "renameLabel": "Name of {{name}}",
+      "newLabel": "New priority name",
+      "newPlaceholder": "New priority, e.g. Platinum",
+      "create": "Add",
+      "created": "Priority “{{name}}” created",
+      "saveError": "Couldn't save",
+      "delete": "Delete {{name}}",
+      "deleteTitle": "Delete the “{{name}}” priority?",
+      "deleteDescription": "Clients that had it are left without a priority (they count as Low).",
+      "confirmDelete": "Delete",
+      "deleting": "Deleting…",
+      "cancel": "Cancel",
+      "deleted": "Priority deleted",
+      "deleteError": "Couldn't delete the priority",
+      "delayTitle": "Delayed",
+      "delayDescription": "A chat moves to Delayed when the client has been waiting for a reply longer than these minutes, counted from their first unanswered message.",
+      "delayLabel": "Minutes waiting",
+      "delayInvalid": "Enter a whole number between 1 and 1440.",
+      "delaySaved": "Delayed minutes saved",
+      "save": "Save",
+      "saving": "Saving…"
     },
     "tags": {
       "title": "Tags",
@@ -2494,6 +2541,10 @@
         "title": "Tags",
         "description": "Colors and cleanup for your team's tags."
       },
+      "chatPriorities": {
+              "title": "Priorities and delays",
+              "description": "Client priorities and when a chat moves to Delayed."
+            },
       "shortcuts": {
         "title": "Chat shortcuts",
         "description": "Saved replies so you type less."

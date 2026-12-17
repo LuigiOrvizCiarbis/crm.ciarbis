@@ -53,7 +53,7 @@ class MessageObserver
 
     public function updated(Message $message): void
     {
-        if (array_intersect(array_keys($message->getChanges()), ['content', 'message_type', 'created_at', 'conversation_id']) !== []) {
+        if (array_intersect(array_keys($message->getChanges()), ['content', 'message_type', 'created_at', 'conversation_id', 'direction', 'sender_type', 'failed_at', 'mail_parent_message_id']) !== []) {
             $message->conversation?->syncLastMessageSummary();
         }
     }

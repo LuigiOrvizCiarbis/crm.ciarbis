@@ -157,9 +157,21 @@ import {
 } from "lucide-react"
 import { channelIconClass, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
-/** Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones. */
-function matchesConversationView(conversation: Conversation, view: ConversationView): boolean {
+/** Vistas que dependen de la hora (8 min de espera, el minuto de gracia): sólo el backend las resuelve. */
+type ServerResolvedView = "priority" | "delayed"
+const isServerResolvedView = (view: ConversationView): view is ServerResolvedView => view === "priority" || view === "delayed"
+/** Cada cuánto se vuelven a pedir Prioritarios/Demorados y sus números: el paso del tiempo no avisa por evento. */
+const SERVER_VIEW_REFRESH_MS = 30_000
+
+/**
+ * Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones.
+ * Prioritarios y Demorados usan los ids que devolvió el backend (`serverIds`).
+ */
+function matchesConversationView(conversation: Conversation, view: ConversationView, serverIds: Set<number> | null): boolean {
   switch (view) {
+    case "priority":
+    case "delayed":
+      return !conversation.archived && Boolean(serverIds?.has(conversation.id))
     case "archived":
       return Boolean(conversation.archived)
     case "review":
@@ -694,6 +706,49 @@ export default function ChatsPage() {
     }
   }, [])
 
+  /**
+   * Prioritarios y Demorados: se piden al backend (los resuelve con la hora del servidor), se suman
+   * a la lista y se guardan sus ids. Son filtros: los chats siguen en la bandeja.
+   */
+  const [serverView, setServerView] = useState<{ view: ServerResolvedView; ids: Set<number> } | null>(null)
+  const serverViewRequestVersion = useRef(0)
+  const syncServerView = useCallback(async (view: ServerResolvedView) => {
+    const requestVersion = ++serverViewRequestVersion.current
+    try {
+      const result = await getConversationsCursorPage({ view, perPage: 100, filters: listFiltersRef.current })
+      if (requestVersion !== serverViewRequestVersion.current) return
+      const fresh = new Map(result.data.map((conversation) => [conversation.id, conversation]))
+      setConversations((current) => {
+        const knownIds = new Set(current.map((conversation) => conversation.id))
+        const updated = current.map((conversation) => {
+          const match = fresh.get(conversation.id)
+          return match
+            ? { ...conversation, contact: match.contact, awaitingReplySince: match.awaitingReplySince, lastRepliedAt: match.lastRepliedAt }
+            : conversation
+        })
+        return [...updated, ...result.data.filter((conversation) => !knownIds.has(conversation.id))]
+      })
+      setServerView({ view, ids: new Set(fresh.keys()) })
+    } catch {
+      // Si falla, queda lo último que se supo; el próximo ciclo reintenta.
+    }
+  }, [])
+  const viewTypeRef = useRef(viewType)
+  useEffect(() => {
+    viewTypeRef.current = viewType
+  }, [viewType])
+  // En esas pestañas, el paso del tiempo cambia quién está: lista y números cada 30 s.
+  useEffect(() => {
+    if (!listReady || !isServerResolvedView(viewType)) return
+    const view = viewType
+    void syncServerView(view)
+    const interval = setInterval(() => {
+      void syncServerView(view)
+      refreshChatCounts()
+    }, SERVER_VIEW_REFRESH_MS)
+    return () => clearInterval(interval)
+  }, [listReady, viewType, listFilters, syncServerView, refreshChatCounts])
+
   const loadConversationPage = useCallback(async (reset = false) => {
     if (!reset && (!hasMoreConversationsRef.current || isLoadingMoreConversationsRef.current)) return
 
@@ -937,9 +992,11 @@ export default function ChatsPage() {
 
   const awaitingSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mergeLatestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const serverViewSyncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => {
     clearTimeout(awaitingSyncTimer.current ?? undefined)
     clearTimeout(mergeLatestTimer.current)
+    clearTimeout(serverViewSyncTimer.current)
   }, []);
 
   /**
@@ -967,6 +1024,12 @@ export default function ChatsPage() {
 
   const handleTenantMessage = useCallback((message: Message) => {
     scheduleChatCountsRefresh()
+    // Un mensaje entrante o una respuesta mueven Prioritarios y Demorados.
+    const currentView = viewTypeRef.current
+    if (isServerResolvedView(currentView)) {
+      clearTimeout(serverViewSyncTimer.current)
+      serverViewSyncTimer.current = setTimeout(() => void syncServerView(currentView), 1500)
+    }
     // Un mensaje de la IA puede venir con una derivación nueva: se revisa la lista de las que esperan.
     if (message.sender_type === "system") {
       if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current)
@@ -994,7 +1057,7 @@ export default function ChatsPage() {
       next.splice(idx, 1);
       return [updated, ...next];
     });
-  }, [getRealtimeMessagePreview, syncAwaitingHuman, scheduleChatCountsRefresh, mergeLatestConversations]);
+  }, [getRealtimeMessagePreview, syncAwaitingHuman, syncServerView, scheduleChatCountsRefresh, mergeLatestConversations]);
 
   useTenantEvent<Message>("message.received", handleTenantMessage)
 
@@ -1058,13 +1121,18 @@ export default function ChatsPage() {
     inbox: chatCounts?.views.inbox ?? null,
     unread: chatCounts?.views.unread ?? null,
     waiting: chatCounts?.views.waiting ?? null,
+    priority: chatCounts?.views.priority ?? null,
+    delayed: chatCounts?.views.delayed ?? null,
     archived: chatCounts?.views.archived ?? null,
     review: mailReviewCount,
   }
 
+  const serverViewIds = serverView && serverView.view === viewType ? serverView.ids : null
+  // Prioritarios/Demorados todavía sin la primera respuesta del backend: se muestra cargando, no "vacío".
+  const awaitingServerView = isServerResolvedView(viewType) && serverViewIds === null
   const visibleConversations = useMemo(
-    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType)),
-    [tagFilteredConversations, viewType],
+    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType, serverViewIds)),
+    [tagFilteredConversations, viewType, serverViewIds],
   )
 
   useEffect(() => {
@@ -2265,6 +2333,8 @@ export default function ChatsPage() {
     { key: "inbox", label: t("chats.views.inbox"), title: t("chats.views.inbox"), count: conversationViewCounts.inbox },
     { key: "unread", label: t("chats.views.unread"), title: t("chats.views.unread"), count: conversationViewCounts.unread },
     { key: "waiting", label: t("chats.views.waiting"), title: t("chats.views.waitingHint"), count: conversationViewCounts.waiting },
+    { key: "priority", label: t("chats.views.priority"), title: t("chats.views.priorityHint"), count: conversationViewCounts.priority },
+    { key: "delayed", label: t("chats.views.delayed"), title: t("chats.views.delayedHint"), count: conversationViewCounts.delayed },
     { key: "review", label: t("chats.views.review"), title: t("chats.views.review"), count: conversationViewCounts.review },
     { key: "archived", label: t("chats.views.archived"), title: t("chats.views.archived"), count: conversationViewCounts.archived },
   ]
@@ -2458,7 +2528,7 @@ export default function ChatsPage() {
               conversations={listedConversations}
               channels={channels}
               aiActive={tenantAiStatus === "active"}
-              isLoading={(isLoading || !listReady) && listedConversations.length === 0}
+              isLoading={(isLoading || !listReady || awaitingServerView) && listedConversations.length === 0}
               selectedConversationId={selectedConversationId}
               onConversationClick={handleConversationClick}
               messageResults={messageSearchResults}
@@ -2632,7 +2702,7 @@ export default function ChatsPage() {
                 conversations={listedConversations}
                 channels={channels}
                 aiActive={tenantAiStatus === "active"}
-                isLoading={isLoading || !listReady}
+                isLoading={isLoading || !listReady || awaitingServerView}
                 selectedConversationId={selectedConversationId}
                 onConversationClick={handleConversationClick}
                 selectionMode={selectionMode}
@@ -2741,7 +2811,7 @@ export default function ChatsPage() {
                 })()}
                 value={{
                   stageId: (loadedConversation ?? activeConversation).pipeline_stage_id,
-                  priority: (loadedConversation ?? activeConversation).priority,
+                  priorityId: (loadedConversation ?? activeConversation).contact?.priority_id ?? null,
                   assigneeId: (loadedConversation ?? activeConversation).assigneeId,
                   archived: (loadedConversation ?? activeConversation).archived,
                 }}
@@ -2760,8 +2830,16 @@ export default function ChatsPage() {
                   refreshChatCounts()
                 }}
                 onChangePriority={(priority) => {
-                  chatHandlers.handleChangePriority(selectedConversationId)(priority)
-                  setCurrentConversation(prev => prev ? { ...prev, priority } : prev)
+                  // La prioridad es del cliente: se actualizan todos sus chats cargados.
+                  const contactId = String(activeConversation.contact_id ?? activeConversation.contact?.id ?? "")
+                  const withPriority = (conversation: Conversation): Conversation =>
+                    conversation.contact && String(conversation.contact_id ?? conversation.contact.id) === contactId
+                      ? { ...conversation, contact: { ...conversation.contact, priority_id: priority?.id ?? null, priority } }
+                      : conversation
+                  setConversations(prev => prev.map(withPriority))
+                  setCurrentConversation(prev => prev ? withPriority(prev) : prev)
+                  refreshChatCounts()
+                  if (isServerResolvedView(viewType)) void syncServerView(viewType)
                 }}
                 onChangeAssignee={(assigneeId) => {
                   chatHandlers.handleChangeAssignee(selectedConversationId)(assigneeId)

@@ -14,7 +14,6 @@ function mapConversation(c: any): Conversation {
     leadScore: c.lead_score ?? undefined,
     pipeline_stage_id: c.pipeline_stage_id,
     opportunity_stage_ids: c.opportunity_stage_ids ?? [],
-    priority: c.priority,
     assigneeId: c.assigned_to,
     archived: c.archived,
     aiAutoreplyEnabled: Boolean(c.ai_autoreply_enabled),
@@ -29,6 +28,8 @@ function mapConversation(c: any): Conversation {
     humanHandoff: c.human_handoff ?? null,
     adReferral: c.ad_referral ?? null,
     adIds: c.ad_ids ?? [],
+    awaitingReplySince: c.awaiting_reply_since ?? null,
+    lastRepliedAt: c.last_replied_at ?? null,
   };
 }
 
@@ -102,6 +103,8 @@ export async function getConversationsCursorPage(options: {
   perPage?: number;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
+  /** Vista del backend; Prioritarios y Demorados dependen de la hora, sólo el backend las resuelve. */
+  view?: "priority" | "delayed";
   filters?: ConversationListFilters;
 } = {}): Promise<ConversationsCursorPage> {
   const params = new URLSearchParams({
@@ -112,6 +115,7 @@ export async function getConversationsCursorPage(options: {
   // decodificarlo. cursor_mode selecciona CursorPaginator explícitamente.
   if (options.cursor) params.set("cursor", options.cursor);
   if (options.awaitingHuman) params.set("awaiting_human", "1");
+  if (options.view) params.set("view", options.view);
   setListFilters(params, options.filters);
 
   const query = params.toString();
@@ -133,7 +137,14 @@ export async function getConversationsCursorPage(options: {
   };
 }
 
-export type ConversationViewCounts = { inbox: number; unread: number; waiting: number; archived: number };
+export type ConversationViewCounts = {
+  inbox: number;
+  unread: number;
+  waiting: number;
+  priority: number;
+  delayed: number;
+  archived: number;
+};
 
 /** Los números de la bandeja; cada grupo ignora su propio filtro (lo que mostraría elegir esa opción). */
 export type ConversationCounts = {
@@ -166,7 +177,7 @@ export async function getConversationCounts(options: {
   return {
     stages: new Map(Object.entries((data.stages ?? {}) as Record<string, number>)),
     ads: new Map(Object.entries((data.ads ?? {}) as Record<string, number>)),
-    views: { inbox: 0, unread: 0, waiting: 0, archived: 0, ...data.views },
+    views: { inbox: 0, unread: 0, waiting: 0, priority: 0, delayed: 0, archived: 0, ...data.views },
     channels: new Map(Object.entries((data.channels ?? {}) as Record<string, number>).map(([id, count]) => [Number(id), count])),
   };
 }

@@ -322,6 +322,7 @@ class ContactController extends Controller
 
         $contact->load([
             'tags',
+            'priority',
             'conversations' => fn ($c) => $c->latest('last_message_at')
                 ->with(['pipelineStage:id,name', 'assignedUser:id,name,email'])
                 ->limit(5),

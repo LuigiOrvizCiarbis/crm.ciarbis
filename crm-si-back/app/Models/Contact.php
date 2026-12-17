@@ -28,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $avatar_path
  * @property string|null $avatar_source
  * @property Carbon|null $avatar_checked_at
+ * @property int|null $priority_id
  * @property-read string|null $avatar_url
  */
 class Contact extends Model
@@ -84,6 +85,12 @@ class Contact extends Model
             'blocked_at' => 'datetime',
             'whatsapp_blocks' => 'array',
         ];
+    }
+
+    /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
+    public function priority(): BelongsTo
+    {
+        return $this->belongsTo(ContactPriority::class, 'priority_id');
     }
 
     public function isBlocked(): bool
