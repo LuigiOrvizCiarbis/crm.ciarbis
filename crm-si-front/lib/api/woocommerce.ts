@@ -191,6 +191,21 @@ export async function installWhatsAppCheckout(): Promise<{
   return { data: Array.isArray(list) ? list : [] }
 }
 
+/**
+ * Si la tienda tiene métodos de envío activos (sin ellos el agente no cotiza
+ * envíos). null si no hay credenciales o la tienda no respondió.
+ */
+export async function getWooShippingStatus(): Promise<boolean | null> {
+  const res = await fetch("/api/woocommerce-config/shipping", {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  })
+
+  if (!res.ok) return null
+  const json = await res.json().catch(() => ({}))
+  return typeof json?.data?.available === "boolean" ? json.data.available : null
+}
+
 /** Registra en la tienda los webhooks de productos y pedidos. */
 export async function registerWooWebhooks(): Promise<{
   data?: WooConfig

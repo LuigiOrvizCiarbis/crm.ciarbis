@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Jobs\PlaceWhatsAppCheckoutOrderJob;
 use App\Models\WhatsAppCheckout;
+use App\Services\Shipping\QuotedDestinations;
+use App\Services\Shipping\ShippingDestination;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -45,6 +47,28 @@ class WhatsAppCheckoutFlowEndpointTest extends TestCase
         $this->assertTrue($data['data']['has_states']);
         $this->assertSame('Jane', $data['data']['first_name']);
         $this->assertSame('Doe', $data['data']['last_name']);
+    }
+
+    public function test_init_prefills_the_destination_the_agent_quoted(): void
+    {
+        $this->makeCheckout(['shipping_address' => ['first_name' => 'Jane', 'postal_code' => '1043', 'street' => 'Corrientes', 'street_number' => '1234', 'city' => 'CABA', 'state' => 'C']]);
+        app(QuotedDestinations::class)->remember($this->conversation->id, new ShippingDestination('AR', '1900', 'B', 'Buenos Aires', 'La Plata'));
+        $checkout = $this->makeCheckout();
+
+        $data = $this->exchange($checkout, ['action' => 'INIT'])['data'];
+
+        $this->assertSame(['1900', 'B', 'La Plata', ''], [$data['postal_code'], $data['state'], $data['city'], $data['street']]);
+        $this->assertSame('Jane', $data['first_name']);
+    }
+
+    public function test_address_entered_in_the_form_replaces_the_quoted_destination(): void
+    {
+        app(QuotedDestinations::class)->remember($this->conversation->id, new ShippingDestination('AR', '1900', 'B', 'Buenos Aires', 'La Plata'));
+        $this->dataExchange($this->makeCheckout(), 'DATOS', ['crm_action' => 'shipping_quote'] + $this->address());
+
+        $data = $this->exchange($this->makeCheckout(), ['action' => 'INIT'])['data'];
+
+        $this->assertSame(['1043', 'C', 'Corrientes'], [$data['postal_code'], $data['state'], $data['street']]);
     }
 
     public function test_shipping_quote_requires_street(): void

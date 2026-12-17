@@ -158,7 +158,7 @@ class CommerceToolset implements AiToolset
             .'La compra se cierra en este chat con ese formulario: aunque otras instrucciones digan que derives las compras a una persona, '
             .'no lo hagas por querer comprar; derivá sólo si el cliente lo pide o hay un problema que el formulario no resuelve. '
             .'Si quiere comprar pero no dijo el talle o la cantidad, preguntalo antes de mandar el formulario. '
-            .'No pidas dirección ni datos de pago por chat. No prometas costos de envío: se calculan en el formulario. '
+            .'No pidas dirección ni datos de pago por chat. No inventes costos de envío: si no los cotizaste, se calculan en el formulario. '
             .'Usá los ID del catálogo.';
 
         $checkout = $this->activeCheckout();
