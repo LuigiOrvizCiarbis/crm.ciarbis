@@ -1311,6 +1311,14 @@
     "chatArchivedDesc": "The chat has been archived",
     "priorityUpdated": "Priority updated",
     "priorityChangedTo": "Priority changed to:",
+    "emptyPanel": {
+      "title": "Pick a chat to get started",
+      "description": "Open a conversation from the list to read it and reply.",
+      "connectChannel": "Connect channel",
+      "newGroup": "New group",
+      "contacts": "Contacts",
+      "footer": "Your WhatsApp, Instagram, Messenger and email conversations in one place."
+    },
     "chatAssigned": "Chat assigned",
     "chatAssignedTo": "Chat assigned to:",
     "assignError": "Assignment error",
