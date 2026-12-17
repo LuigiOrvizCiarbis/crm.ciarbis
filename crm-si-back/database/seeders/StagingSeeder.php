@@ -18,6 +18,7 @@ use Database\Seeders\Staging\ConversationScript;
 use Database\Seeders\Staging\Timeline;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -392,7 +393,7 @@ class StagingSeeder extends Seeder
                     'waba_id' => "fake_waba_{$suffix}",
                     'business_id' => "fake_business_{$suffix}",
                     'verify_token' => "fake_verify_{$suffix}",
-                    'bussines_token' => "fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL",
+                    'bussines_token' => Crypt::encryptString("fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL"),
                     'ai_autoreply_default' => false,
                     'created_at' => $ts, 'updated_at' => $ts,
                 ]);
@@ -403,7 +404,7 @@ class StagingSeeder extends Seeder
                     'ig_user_id' => "fake_ig_{$suffix}",
                     'page_id' => "fake_page_{$suffix}",
                     'username' => ltrim(strstr($name, '@') ?: 'surhogar.demo', '@'),
-                    'page_access_token' => "fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL",
+                    'page_access_token' => Crypt::encryptString("fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL"),
                     'ai_autoreply_default' => false,
                     'created_at' => $ts, 'updated_at' => $ts,
                 ]);
@@ -413,7 +414,7 @@ class StagingSeeder extends Seeder
                     'tenant_id' => $this->tenantId,
                     'page_id' => "fake_page_{$suffix}",
                     'page_name' => $name,
-                    'page_access_token' => "fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL",
+                    'page_access_token' => Crypt::encryptString("fake_token_staging_{$suffix}_NO_ES_UN_TOKEN_REAL"),
                     'ai_autoreply_default' => false,
                     'created_at' => $ts, 'updated_at' => $ts,
                 ]);
