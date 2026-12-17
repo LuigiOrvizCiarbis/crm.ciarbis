@@ -36,6 +36,9 @@ export interface IntegrationDefinition {
   /** Integraciones a nivel tenant (credenciales compartidas): solo admins las gestionan.
    * Las que son personales por usuario (ej. Google Calendar) quedan visibles para todos. */
   adminOnly?: boolean
+  /** Permisos que habilitan la integración (alcanza con uno). Sin alguno, no se muestra.
+   * El Owner la ve siempre. Reemplaza a adminOnly cuando la integración tiene permisos propios. */
+  permissions?: string[]
 }
 
 // Agregar una integración = agregar una entrada acá. El directorio, el detalle
@@ -86,10 +89,10 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
     nameKey: "settings.zonaprop.title",
     descriptionKey: "settings.zonaprop.description",
     category: "ecommerce",
-    adminOnly: true,
+    permissions: ["zonaprop.view", "zonaprop.manage"],
     Detail: ZonaPropSettings,
     fetchStatus: async () => {
-      const config = await getZonaPropConfig()
+      const { config } = await getZonaPropConfig()
       if (config?.sync?.status === "failed") return "error"
       return config?.confirmed ? "connected" : "available"
     },

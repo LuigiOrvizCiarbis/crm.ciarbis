@@ -7,7 +7,9 @@ import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useIsAdmin } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
+import { hasAnyPermission, isOwner } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
+import { useAuthStore } from "@/store/useAuthStore"
 import {
   INTEGRATIONS,
   type IntegrationDefinition,
@@ -27,14 +29,22 @@ type StatusMap = Partial<Record<string, IntegrationStatus>>
 export function IntegrationsSection() {
   const { t } = useTranslation()
   const isAdmin = useIsAdmin()
+  const role = useAuthStore((state) => state.role)
+  const permissions = useAuthStore((state) => state.permissions)
   const [openId, setOpenId] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<StatusMap>({})
 
   // Las integraciones a nivel tenant (credenciales compartidas) son solo para
   // admins; las personales por usuario (ej. Google Calendar) son para todos.
+  // Las que tienen permisos propios se muestran a quien tenga alguno.
   const visibleIntegrations = useMemo(
-    () => INTEGRATIONS.filter((def) => !def.adminOnly || isAdmin),
-    [isAdmin],
+    () =>
+      INTEGRATIONS.filter(
+        (def) =>
+          (!def.adminOnly || isAdmin) &&
+          (!def.permissions || isOwner(role) || hasAnyPermission(def.permissions, permissions)),
+      ),
+    [isAdmin, role, permissions],
   )
 
   const refreshStatuses = useCallback(async () => {

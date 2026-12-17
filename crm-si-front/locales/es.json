@@ -225,12 +225,73 @@
     "variantsCount_one": "{{count}} variante",
     "variantsCount_other": "{{count}} variantes",
     "bulkSkippedManaged_one": "{{count}} producto de WooCommerce no se modificó: su estado se gestiona en la tienda.",
-    "bulkSkippedManaged_other": "{{count}} productos de WooCommerce no se modificaron: su estado se gestiona en la tienda."
+    "bulkSkippedManaged_other": "{{count}} productos de WooCommerce no se modificaron: su estado se gestiona en la tienda.",
+    "filters": {
+      "title": "Filtros",
+      "description": "Elegí qué productos ver.",
+      "button": "Filtros",
+      "buttonActive": "Filtros, {{count}} activos",
+      "clear": "Limpiar",
+      "done": "Listo",
+      "status": "Estado",
+      "allStatuses": "Todos los estados",
+      "active": "Activos",
+      "inactive": "Inactivos",
+      "source": "Origen",
+      "allSources": "Todos los orígenes",
+      "all": "Todos",
+      "noResultsTitle": "Ningún producto coincide con estos filtros",
+      "noResultsBody": "Probá quitar alguno o ampliar un rango.",
+      "results_one": "{{count}} producto",
+      "results_other": "{{count}} productos"
+    }
   },
   "customFieldValue": {
     "elements_one": "{{count}} elemento",
     "elements_other": "{{count}} elementos",
     "file": "Archivo"
+  },
+  "fieldFilters": {
+    "label": "Campos",
+    "labelActive": "Campos, {{count}} activos",
+    "menuTitle": "Filtrar por campo",
+    "search": "Buscar campo",
+    "noFields": "Ningún campo coincide.",
+    "back": "Volver a la lista de campos",
+    "remove": "Quitar filtro",
+    "operators": {
+      "any": "es alguno de",
+      "anyMulti": "contiene alguno de",
+      "contains": "contiene",
+      "boolean": "es",
+      "range": "entre",
+      "empty": "está vacío"
+    },
+    "searchChoices": "Buscar opción",
+    "noChoices": "Ninguna opción coincide.",
+    "yes": "Sí",
+    "no": "No",
+    "noIncludesEmpty": "\"No\" también incluye los que están sin dato.",
+    "containsPlaceholder": "Escribí un texto",
+    "from": "Desde",
+    "to": "Hasta",
+    "invalidRange": "Desde no puede ser mayor que Hasta.",
+    "currency": "Moneda",
+    "currencyRequired": "Elegí la moneda primero: no se comparan montos en ARS y USD juntos.",
+    "empty": "Sin dato",
+    "summary": {
+      "contains": "contiene \"{{text}}\"",
+      "more": "{{first}} +{{count}}",
+      "between": "{{from}} → {{to}}",
+      "atLeast": "≥ {{value}}",
+      "atMost": "≤ {{value}}"
+    },
+    "active": {
+      "label": "Filtros activos",
+      "edit": "Editar filtro {{field}}: {{value}}",
+      "remove": "Quitar filtro {{field}}",
+      "clearAll": "Limpiar filtros"
+    }
   },
   "dashboard": {
     "title": "Panel",
@@ -473,43 +534,7 @@
       "qualified": "Calificado",
       "customer": "Cliente",
       "inactive": "Inactivo",
-      "custom": {
-        "label": "Campos",
-        "labelActive": "Campos, {{count}} activos",
-        "menuTitle": "Filtrar por campo",
-        "search": "Buscar campo",
-        "noFields": "Ningún campo coincide.",
-        "back": "Volver a la lista de campos",
-        "remove": "Quitar filtro",
-        "operators": {
-          "any": "es alguno de",
-          "anyMulti": "contiene alguno de",
-          "contains": "contiene",
-          "boolean": "es",
-          "range": "entre"
-        },
-        "searchChoices": "Buscar opción",
-        "noChoices": "Ninguna opción coincide.",
-        "yes": "Sí",
-        "no": "No",
-        "noIncludesEmpty": "\"No\" incluye contactos sin completar.",
-        "containsPlaceholder": "Escribí un texto",
-        "from": "Desde",
-        "to": "Hasta",
-        "invalidRange": "Desde no puede ser mayor que Hasta.",
-        "summary": {
-          "contains": "contiene \"{{text}}\"",
-          "more": "{{first}} +{{count}}",
-          "between": "{{from}} → {{to}}",
-          "atLeast": "≥ {{value}}",
-          "atMost": "≤ {{value}}"
-        }
-      },
       "active": {
-        "label": "Filtros activos",
-        "edit": "Editar filtro {{field}}: {{value}}",
-        "remove": "Quitar filtro {{field}}",
-        "clearAll": "Limpiar filtros",
         "tags": "Etiquetas",
         "noResults": "Ningún contacto coincide con estos filtros",
         "results_one": "{{count}} contacto",
@@ -2285,6 +2310,7 @@
       "updating": "Actualizando…",
       "changePublisher": "Cambiar de inmobiliaria",
       "connectionError": "No pudimos conectarnos con ZonaProp. Probá de nuevo en un rato.",
+      "noPermission": "No tenés permiso para usar ZonaProp. Pedíselo al dueño de la cuenta.",
       "expiredError": "La búsqueda venció. Buscá tus propiedades de nuevo.",
       "retry": "Intentar de nuevo"
     },

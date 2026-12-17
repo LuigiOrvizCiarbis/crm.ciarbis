@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { Translate } from "@/lib/i18n"
-import { isAdminRole } from "@/lib/permissions"
+import { hasPermission, isOwner } from "@/lib/permissions"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useProductFieldsStore } from "@/store/useProductFieldsStore"
 import {
@@ -42,11 +42,13 @@ export function ZonaPropSettings() {
   const { t, language } = useTranslation()
   const role = useAuthStore((state) => state.role)
   const permissions = useAuthStore((state) => state.permissions)
-  const isAdmin = useMemo(() => isAdminRole(role, permissions), [role, permissions])
+  // Ver alcanza con zonaprop.view; buscar, confirmar y actualizar piden zonaprop.manage.
+  const canManage = useMemo(() => isOwner(role) || hasPermission("zonaprop.manage", permissions), [role, permissions])
   const invalidateProductFields = useProductFieldsStore((state) => state.invalidate)
 
   const [loading, setLoading] = useState(true)
   const [config, setConfig] = useState<ZonaPropConfig | null>(null)
+  const [forbidden, setForbidden] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profileUrl, setProfileUrl] = useState("")
   const [profileUrlError, setProfileUrlError] = useState<string | null>(null)
@@ -56,8 +58,9 @@ export function ZonaPropSettings() {
   useEffect(() => {
     const loadConfig = async () => {
       const loaded = await getZonaPropConfig()
-      setConfig(loaded)
-      setProfileUrl(loaded?.profile_url ?? "")
+      setConfig(loaded.config)
+      setForbidden(loaded.forbidden)
+      setProfileUrl(loaded.config?.profile_url ?? "")
       setLoading(false)
     }
     void loadConfig()
@@ -77,7 +80,7 @@ export function ZonaPropSettings() {
 
     const poll = async () => {
       try {
-        const next = await getZonaPropConfig()
+        const { config: next } = await getZonaPropConfig()
         if (cancelled) return
         if (next) {
           setConfig(next)
@@ -184,10 +187,6 @@ export function ZonaPropSettings() {
     setEditing(false)
   }
 
-  if (!isAdmin) {
-    return null
-  }
-
   if (loading) {
     return (
       <div className="space-y-4">
@@ -196,6 +195,10 @@ export function ZonaPropSettings() {
         <Skeleton className="h-10 w-48 rounded-md" />
       </div>
     )
+  }
+
+  if (forbidden) {
+    return <p className="text-base text-muted-foreground">{t("settings.zonaprop.noPermission")}</p>
   }
 
   if (!config) {
@@ -227,7 +230,7 @@ export function ZonaPropSettings() {
   else if (errorMessage) view = "error"
   else view = "edit"
 
-  const actionsDisabled = !config.available || pending !== null
+  const actionsDisabled = !canManage || !config.available || pending !== null
   const updating = pending === "sync" || (running && sync.mode === "import")
   const foundCount = preview ? plural(t, "settings.zonaprop.foundCount", preview.total) : ""
   const lastResult = sync?.status === "completed" && sync.result ? resultText(t, sync.result) : ""
@@ -277,7 +280,7 @@ export function ZonaPropSettings() {
                 {t("settings.zonaprop.retry")}
               </Button>
               {view === "error" && (
-                <Button size="lg" variant="outline" onClick={startEditing} disabled={pending !== null}>
+                <Button size="lg" variant="outline" onClick={startEditing} disabled={!canManage || pending !== null}>
                   {t("settings.zonaprop.changePublisher")}
                 </Button>
               )}
@@ -456,7 +459,7 @@ export function ZonaPropSettings() {
               id="zonaprop-enabled"
               checked={config.enabled}
               onCheckedChange={handleEnabledChange}
-              disabled={!config.available || savingEnabled}
+              disabled={!canManage || !config.available || savingEnabled}
               aria-describedby="zonaprop-enabled-hint"
             />
           </div>
@@ -472,7 +475,7 @@ export function ZonaPropSettings() {
                 {updating ? t("settings.zonaprop.updating") : t("settings.zonaprop.updateNow")}
               </Button>
             )}
-            <Button size="lg" variant="outline" onClick={startEditing} disabled={pending !== null || updating}>
+            <Button size="lg" variant="outline" onClick={startEditing} disabled={!canManage || pending !== null || updating}>
               {t("settings.zonaprop.changePublisher")}
             </Button>
           </div>

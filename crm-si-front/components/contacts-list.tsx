@@ -1114,7 +1114,7 @@ export function ContactsList({
               </Button>
             )}
             <Button variant="outline" onClick={() => onFiltersChange(EMPTY_CONTACT_FILTERS)}>
-              {onlySearchActive ? "Limpiar búsqueda" : t("contactsPage.filters.active.clearAll")}
+              {onlySearchActive ? "Limpiar búsqueda" : t("fieldFilters.active.clearAll")}
             </Button>
           </div>
         </>
