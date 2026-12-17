@@ -13,15 +13,15 @@ const humanizeKey = (key: string) => key.replace(/[_.]+/g, " ").replace(/^\p{Ll}
 
 interface FlowMessageCardProps {
   message: Message
-  isUser: boolean
+  onAccent: boolean
 }
 
-export function FlowMessageCard({ message, isUser }: FlowMessageCardProps) {
+export function FlowMessageCard({ message, onAccent }: FlowMessageCardProps) {
   const { t, language } = useTranslation()
   const interactive = message.interactive
 
   // El cierre de texto (flow_completion) es un mensaje común: se muestra como texto.
-  if (!interactive || interactive.kind === "flow_completion") {
+  if (!interactive || (interactive.kind !== "flow" && interactive.kind !== "flow_response")) {
     return (
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
         <RichText text={message.content ?? ""} dialect="whatsapp" inline />
@@ -77,7 +77,7 @@ export function FlowMessageCard({ message, isUser }: FlowMessageCardProps) {
         {interactive.footer && <p className="text-xs opacity-70">{interactive.footer}</p>}
         <span
           aria-disabled="true"
-          className={`mt-1 block rounded-full border px-3 py-1 text-center text-sm font-medium ${isUser ? "border-current/30" : "border-border"} opacity-80`}
+          className={`mt-1 block rounded-full border px-3 py-1 text-center text-sm font-medium ${onAccent ? "border-current/30" : "border-border"} opacity-80`}
         >
           {interactive.cta}
         </span>
@@ -107,7 +107,7 @@ export function FlowMessageCard({ message, isUser }: FlowMessageCardProps) {
   const appointmentStart = typeof response.appointment_start === "string" ? response.appointment_start : null
   const appointmentStatus = response.appointment_status
   const mappingErrors = Object.values(interactive.mapping_errors ?? {})
-  const statusTone = isUser ? "border border-current/30" : appointmentStatus === "confirmed" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
+  const statusTone = onAccent ? "border border-current/30" : appointmentStatus === "confirmed" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
 
   return (
     <div className="space-y-2">

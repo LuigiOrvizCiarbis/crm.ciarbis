@@ -12,8 +12,10 @@ use App\Models\Message;
 use App\Models\Tenant;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\AiProvider;
+use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\TenantAiProviderFactory;
 use App\Services\MessageTranslationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -116,6 +118,16 @@ class MessageTranslationServiceTest extends TestCase
                 return null;
             }
 
+            public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
+            }
+
+            public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
+            }
+
             public function translate(string $content, string $systemPrompt, string $model): ?string
             {
                 $this->calls++;
@@ -140,7 +152,7 @@ class MessageTranslationServiceTest extends TestCase
                 return AiVerificationResult::ok();
             }
 
-            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model): AiExtractionResult
+            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model, ?StructuredOutputSpec $spec = null): AiExtractionResult
             {
                 return AiExtractionResult::failure('unsupported');
             }

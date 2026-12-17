@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Enums\SenderType;
+use App\Exceptions\ContactBlockedException;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -12,7 +13,6 @@ use App\Models\MailChannelRule;
 use App\Models\MailConfig;
 use App\Models\MailIntake;
 use App\Models\Message;
-use App\Models\PipelineStage;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -111,19 +111,14 @@ class MailIntakeService
 
             $channel = $intake->channel()->firstOrFail();
             $contact = $this->findOrCreateContact($channel, $intake->from_email, $intake->from_name);
+            if ($contact->isBlocked()) {
+                throw new ContactBlockedException;
+            }
+
             $conversation = Conversation::firstOrCreate(
                 ['tenant_id' => $channel->tenant_id, 'contact_id' => $contact->id, 'channel_id' => $channel->id],
                 ['status' => 'open', 'last_message_at' => now(), 'branch_id' => $contact->branch_id ?? $channel->branch_id, 'ai_autoreply_enabled' => false],
             );
-
-            if (! $conversation->pipeline_stage_id) {
-                $defaultStage = PipelineStage::query()->where('tenant_id', $channel->tenant_id)
-                    ->whereHas('pipeline', fn ($query) => $query->where('is_default', true))
-                    ->orderByDesc('is_default')->orderBy('sort_order')->first();
-                if ($defaultStage) {
-                    $conversation->update(['pipeline_stage_id' => $defaultStage->id]);
-                }
-            }
 
             $message = Message::create([
                 'tenant_id' => $channel->tenant_id,
@@ -163,6 +158,9 @@ class MailIntakeService
                 'last_message_at' => $message->created_at,
                 'last_message_content' => Str::limit(trim(implode(' · ', array_filter([$intake->subject, $intake->body_text]))), 120),
             ]);
+
+            // Aceptar el mail es tomarlo como negocio: abre la oportunidad aunque el mail sea viejo.
+            app(ConversationOpportunityService::class)->ensureOpen($conversation);
             $intake->update(['status' => 'accepted', 'classification_reason' => 'approved', 'accepted_message_id' => $message->id, 'decided_at' => now(), 'decided_by' => $user->id, 'expires_at' => null]);
 
             return $message->load(['mailDetails', 'mailAttachments']);

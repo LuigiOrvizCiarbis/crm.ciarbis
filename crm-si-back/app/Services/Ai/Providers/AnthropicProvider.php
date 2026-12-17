@@ -12,7 +12,14 @@ use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\ToolLoopDeadline;
+use App\Services\Observability\Langfuse\ChatTranscript;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfuseObservation;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\UsageDetails;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\ClientInterface;
 use Illuminate\Http\Client\Response;
@@ -50,17 +57,11 @@ class AnthropicProvider implements AiProvider
     public function generate(array $messages, string $systemPrompt, string $model, ?AiToolset $toolset = null): ?string
     {
         try {
-            $system = [
-                [
-                    'type' => 'text',
-                    'text' => $systemPrompt,
-                    'cache_control' => ['type' => 'ephemeral'],
-                ],
-            ];
+            $system = $this->cachedSystem($systemPrompt);
             $messages = array_map([$this, 'formatMessage'], $messages);
 
             if ($toolset) {
-                return $this->generateWithTools($model, $system, $messages, $toolset);
+                return $this->generateWithTools($model, $system, $messages, $toolset, offerHandoff: false)->reply;
             }
 
             $client = new Client(
@@ -72,13 +73,16 @@ class AnthropicProvider implements AiProvider
                 ],
             );
 
-            $response = $client->messages->create(
+            $generation = $this->startGeneration($model, $systemPrompt, $messages, []);
+            $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
                 maxTokens: self::REPLY_MAX_TOKENS,
                 system: $system,
                 messages: $messages,
                 outputConfig: $this->replyOutputConfig($model),
-            );
+                thinking: self::replyThinking($model),
+            ));
+            $this->endGeneration($generation, $response);
 
             foreach ($response->content as $block) {
                 if ($block->type === 'text' && trim($block->text) !== '') {
@@ -100,15 +104,39 @@ class AnthropicProvider implements AiProvider
         }
     }
 
+    public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+    {
+        try {
+            return $this->generateWithTools($model, $this->cachedSystem($systemPrompt), array_map([$this, 'formatMessage'], $messages), $toolset, $offerHandoff);
+        } catch (\Throwable $e) {
+            Log::error('AnthropicProvider: error generando respuesta con herramientas', ['error' => $e->getMessage()]);
+
+            return AiReplyDecision::reply(null);
+        }
+    }
+
+    /**
+     * El system prompt (catálogo incluido) es casi todo el input de cada
+     * vuelta: va cacheado.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function cachedSystem(string $systemPrompt): array
+    {
+        return [['type' => 'text', 'text' => $systemPrompt, 'cache_control' => ['type' => 'ephemeral']]];
+    }
+
     /**
      * Loop modelo → tool_use → tool_result → modelo, acotado por
-     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Lanza ante errores de la API: el
-     * try/catch de generate() los convierte en null.
+     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Con $offerHandoff la derivación es
+     * una herramienta más: si el modelo la pide, se corta sin ejecutar el
+     * resto de esa ronda. Lanza ante errores de la API: los llamadores los
+     * convierten en una respuesta vacía.
      *
      * @param  array<int, array<string, mixed>>  $system
      * @param  array<int, array<string, mixed>>  $messages  Ya en formato Anthropic.
      */
-    private function generateWithTools(string $model, array $system, array $messages, AiToolset $toolset): ?string
+    private function generateWithTools(string $model, array $system, array $messages, AiToolset $toolset, bool $offerHandoff): AiReplyDecision
     {
         $deadline = app(ToolLoopDeadline::class);
         $driverTimeout = (float) config('services.ai.generate_timeout', 60);
@@ -117,12 +145,15 @@ class AnthropicProvider implements AiProvider
             'description' => $tool->description,
             'input_schema' => $tool->parameters,
         ], $toolset->definitions());
+        if ($offerHandoff) {
+            $tools[] = ['name' => self::HANDOFF_TOOL_NAME, 'description' => self::HANDOFF_TOOL_DESCRIPTION, 'input_schema' => self::HANDOFF_TOOL_PARAMETERS];
+        }
 
         for ($round = 0; ; $round++) {
             if (! $deadline->canRequest()) {
                 Log::warning('AnthropicProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             // Cliente por ronda: el timeout de cada request es lo que queda del
@@ -137,32 +168,38 @@ class AnthropicProvider implements AiProvider
                 ],
             );
 
-            $response = $client->messages->create(
+            $generation = $this->startGeneration($model, $system[0]['text'], $messages, array_column($tools, 'name'));
+            $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
                 maxTokens: self::REPLY_MAX_TOKENS,
                 system: $system,
                 messages: $messages,
                 tools: $tools,
                 outputConfig: $this->replyOutputConfig($model),
-            );
+                thinking: self::replyThinking($model),
+            ));
+            $this->endGeneration($generation, $response, $round);
 
             $toolUses = array_values(array_filter(
                 $response->content,
                 fn ($block) => $block->type === 'tool_use',
             ));
 
+            foreach ($toolUses as $block) {
+                if ($block->name === self::HANDOFF_TOOL_NAME) {
+                    return AiReplyDecision::handoff((array) $block->input, $this->responseText($response->content));
+                }
+            }
+
             if ($toolUses === []) {
-                foreach ($response->content as $block) {
-                    if ($block->type === 'text' && trim($block->text) !== '') {
-                        return trim($block->text);
-                    }
+                $text = $this->responseText($response->content);
+                if ($text === null) {
+                    Log::warning('AnthropicProvider: respuesta sin bloque de texto', [
+                        'stop_reason' => $response->stopReason,
+                    ]);
                 }
 
-                Log::warning('AnthropicProvider: respuesta sin bloque de texto', [
-                    'stop_reason' => $response->stopReason,
-                ]);
-
-                return null;
+                return AiReplyDecision::reply($text);
             }
 
             // Hay llamadas pendientes: si no se pueden ejecutar, no se devuelve
@@ -170,7 +207,7 @@ class AnthropicProvider implements AiProvider
             if ($round >= self::MAX_TOOL_ROUNDS || ! $deadline->canRunTools()) {
                 Log::warning('AnthropicProvider: loop de herramientas cortado', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             // Los bloques thinking vuelven completos y en orden: la API rechaza
@@ -199,14 +236,21 @@ class AnthropicProvider implements AiProvider
                 if (! $deadline->canRunTools()) {
                     Log::warning('AnthropicProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                    return null;
+                    return AiReplyDecision::reply(null);
                 }
 
                 $results[] = [
                     'type' => 'tool_result',
                     'tool_use_id' => $block->id,
-                    'content' => $toolset->call($block->name, (array) $block->input),
+                    'content' => $this->callTool($toolset, $block->name, (array) $block->input),
                 ];
+            }
+
+            // La herramienta ya le mandó la respuesta al cliente (p. ej. el
+            // catálogo con su texto): otra vuelta sólo sumaría un mensaje aparte.
+            $delivered = $toolset->deliveredReply();
+            if ($delivered !== null) {
+                return AiReplyDecision::delivered($delivered);
             }
 
             $messages[] = ['role' => 'assistant', 'content' => $assistantBlocks];
@@ -214,16 +258,36 @@ class AnthropicProvider implements AiProvider
         }
     }
 
+    /**
+     * Primer bloque de texto no vacío de la respuesta, o null.
+     *
+     * @param  iterable<object>  $content
+     */
+    private function responseText(iterable $content): ?string
+    {
+        foreach ($content as $block) {
+            if ($block->type === 'text' && trim($block->text) !== '') {
+                return trim($block->text);
+            }
+        }
+
+        return null;
+    }
+
     public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision
     {
         try {
             $outputConfig = $this->replyOutputConfig($model);
-            $response = Http::withHeaders(['x-api-key' => $this->apiKey, 'anthropic-version' => '2023-06-01'])
+            $thinking = self::replyThinking($model);
+            $formattedMessages = array_map([$this, 'formatMessage'], $messages);
+            $generation = $this->startGeneration($model, $systemPrompt, $formattedMessages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
+            $response = $this->traced($generation, fn () => Http::withHeaders(['x-api-key' => $this->apiKey, 'anthropic-version' => '2023-06-01'])
                 ->timeout((int) config('services.ai.generate_timeout', 60))
                 ->post('https://api.anthropic.com/v1/messages', [
                     'model' => $model,
                     'max_tokens' => self::REPLY_MAX_TOKENS,
                     ...($outputConfig ? ['output_config' => $outputConfig] : []),
+                    ...($thinking ? ['thinking' => $thinking] : []),
                     // Mismo bloque cacheado que generate(): el system prompt
                     // (catálogo incluido) es casi todo el input de cada vuelta.
                     'system' => [[
@@ -231,18 +295,24 @@ class AnthropicProvider implements AiProvider
                         'text' => $systemPrompt,
                         'cache_control' => ['type' => 'ephemeral'],
                     ]],
-                    'messages' => array_map([$this, 'formatMessage'], $messages),
+                    'messages' => $formattedMessages,
                     ...($offerHandoff ? ['tools' => [[
-                        'name' => 'request_human_handoff',
+                        'name' => self::HANDOFF_TOOL_NAME,
                         'description' => self::HANDOFF_TOOL_DESCRIPTION,
                         'input_schema' => self::HANDOFF_TOOL_PARAMETERS,
                     ]]] : []),
-                ]);
+                ]));
             if (! $response->successful()) {
+                $generation->fail('HTTP '.$response->status())->end();
                 Log::warning('AnthropicProvider: decide no exitoso', ['status' => $response->status()]);
 
                 return AiReplyDecision::reply(null);
             }
+
+            $generation->output(ChatTranscript::fromAnthropicResponse($response->json('content', [])))
+                ->usage(UsageDetails::fromAnthropicArray($response->json('usage')))
+                ->metadata(['stop_reason' => $response->json('stop_reason')])
+                ->end();
 
             // Claude suele escribir un texto ("Claro, te paso con alguien")
             // ANTES del tool_use. Hay que recorrer todos los bloques: cortar en
@@ -251,7 +321,7 @@ class AnthropicProvider implements AiProvider
             $handoff = null;
             foreach ($response->json('content', []) as $block) {
                 $type = $block['type'] ?? null;
-                if ($type === 'tool_use' && ($block['name'] ?? null) === 'request_human_handoff' && is_array($block['input'] ?? null)) {
+                if ($type === 'tool_use' && ($block['name'] ?? null) === self::HANDOFF_TOOL_NAME && is_array($block['input'] ?? null)) {
                     $handoff ??= $block['input'];
                 } elseif ($type === 'text' && trim((string) ($block['text'] ?? '')) !== '') {
                     $texts[] = trim($block['text']);
@@ -372,6 +442,77 @@ class AnthropicProvider implements AiProvider
     }
 
     /**
+     * En los modelos que piensan por defecto el thinking viene vacío
+     * (display "omitted"): pedirlo resumido no cambia el costo y deja ver en
+     * Langfuse por qué el modelo decidió algo. "adaptive" es lo que ya hacen
+     * sin configuración; en Claude 4.x no se pide porque encendería thinking.
+     *
+     * @return array{type: string, display: string}|null
+     */
+    private static function replyThinking(string $model): ?array
+    {
+        return self::thinksByDefault($model) ? ['type' => 'adaptive', 'display' => 'summarized'] : null;
+    }
+
+    /** Parámetros del modelo de las respuestas al cliente, para Langfuse. */
+    private function replyParameters(string $model): array
+    {
+        return array_filter([
+            'max_tokens' => self::REPLY_MAX_TOKENS,
+            'effort' => $this->replyOutputConfig($model)['effort'] ?? null,
+        ], fn ($value) => $value !== null);
+    }
+
+    /**
+     * Abre la generación de una respuesta al cliente (noop sin trace activo),
+     * con el input como conversación.
+     *
+     * @param  array<int, array<string, mixed>>  $messages  Ya en formato Anthropic.
+     * @param  list<string>  $toolNames
+     */
+    private function startGeneration(string $model, string $system, array $messages, array $toolNames): LangfuseObservation
+    {
+        return $this->tracer()->current()->generation(LangfuseNames::GENERATE_REPLY, $model, $this->replyParameters($model))
+            ->input(array_filter(['messages' => ChatTranscript::fromAnthropic($system, $messages), 'tools' => $toolNames]));
+    }
+
+    /** Ejecuta la llamada al modelo y, si lanza, cierra la generación como fallida y relanza. */
+    private function traced(LangfuseObservation $generation, \Closure $call): mixed
+    {
+        try {
+            return $call();
+        } catch (\Throwable $e) {
+            $generation->fail($e)->end();
+
+            throw $e;
+        }
+    }
+
+    /** Cierra la generación con la respuesta del SDK. */
+    private function endGeneration(LangfuseObservation $generation, object $response, ?int $round = null): void
+    {
+        $generation->output(ChatTranscript::fromAnthropicResponse($response->content ?? []))
+            ->usage(UsageDetails::fromAnthropic($response->usage ?? null))
+            ->metadata(array_filter(['stop_reason' => $response->stopReason ?? null, 'round' => $round], fn ($value) => $value !== null))
+            ->end();
+    }
+
+    /** Ejecuta una herramienta dentro de su span de Langfuse. AiToolset::call nunca lanza. */
+    private function callTool(AiToolset $toolset, string $name, array $input): string
+    {
+        $span = $this->tracer()->current()->child($name, ObservationType::Tool)->input($input);
+        $result = $toolset->call($name, $input);
+        $span->output($result)->end();
+
+        return $result;
+    }
+
+    private function tracer(): LangfuseTracer
+    {
+        return app(LangfuseTracer::class);
+    }
+
+    /**
      * Traduce un mensaje del historial al formato de la API de Anthropic. Si el
      * content es string plano, pasa sin tocar. Si es una lista de bloques
      * neutrales, mapea {type:'image'} a {type:'image', source:{base64}} y
@@ -436,47 +577,47 @@ class AnthropicProvider implements AiProvider
         }
     }
 
-    /**
-     * Nombre de la tool con la que el modelo devuelve los datos extraídos.
-     * El valor exacto no importa, pero tiene que ser estable: se usa para
-     * localizar el bloque tool_use en la respuesta.
-     */
-    private const EXTRACTION_TOOL = 'registrar_datos_del_documento';
-
     public function extract(
         string $text,
         array $images,
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult {
-        $timeout = (int) config('services.ai.extraction.timeout', 120);
+        $spec ??= StructuredOutputSpec::documentExtraction();
 
         try {
             $client = new Client(
                 apiKey: $this->apiKey,
                 requestOptions: [
-                    'transporter' => new GuzzleClient($this->guzzleOptions($timeout)),
+                    'transporter' => new GuzzleClient($this->guzzleOptions($spec->timeout)),
                 ],
             );
 
+            $generation = $this->tracer()->current()->generation($spec->generationName, $model, ['max_tokens' => $spec->maxTokens])
+                ->input(['messages' => [
+                    ['role' => 'system', 'content' => $systemPrompt],
+                    ['role' => 'user', 'content' => $text !== '' ? $text : count($images).' páginas escaneadas (imágenes, no exportadas)'],
+                ], 'tools' => [$spec->toolName]]);
+
             // Se fuerza la tool en vez de dejarla opcional: no queremos una
             // respuesta en prosa, queremos el objeto validado contra el schema.
-            $response = $client->messages->create(
+            $response = $this->traced($generation, fn () => $client->messages->create(
                 model: $model,
-                maxTokens: (int) config('services.ai.extraction.max_tokens', 8000),
+                maxTokens: $spec->maxTokens,
                 system: $systemPrompt,
                 messages: [['role' => 'user', 'content' => $this->documentContent($text, $images)]],
                 tools: [
                     Tool::with(
                         inputSchema: $schema,
-                        name: self::EXTRACTION_TOOL,
-                        description: 'Registra los datos extraídos del documento.',
+                        name: $spec->toolName,
+                        description: $spec->toolDescription,
                         strict: true,
                     ),
                 ],
-                toolChoice: ToolChoiceTool::with(name: self::EXTRACTION_TOOL),
-            );
+                toolChoice: ToolChoiceTool::with(name: $spec->toolName),
+            ));
         } catch (\Throwable $e) {
             $mapped = AiErrorMapper::fromStatus($this->statusFrom($e), $e->getMessage());
 
@@ -489,11 +630,16 @@ class AnthropicProvider implements AiProvider
             return AiExtractionResult::failure($mapped['code'], $mapped['message']);
         }
 
+        $generation->output($this->extractionToolInput($response->content ?? [], $spec->toolName))
+            ->usage(UsageDetails::fromAnthropic($response->usage ?? null))
+            ->metadata(['stop_reason' => $response->stopReason ?? null])
+            ->end();
+
         $inputTokens = $response->usage->inputTokens ?? null;
         $outputTokens = $response->usage->outputTokens ?? null;
 
         foreach ($response->content as $block) {
-            if ($block->type !== 'tool_use' || $block->name !== self::EXTRACTION_TOOL) {
+            if ($block->type !== 'tool_use' || $block->name !== $spec->toolName) {
                 continue;
             }
 
@@ -520,6 +666,18 @@ class AnthropicProvider implements AiProvider
             $inputTokens,
             $outputTokens,
         );
+    }
+
+    /** Input del bloque tool_use de la herramienta pedida, o null si el modelo no lo devolvió. */
+    private function extractionToolInput(iterable $blocks, string $toolName): mixed
+    {
+        foreach ($blocks as $block) {
+            if ($block->type === 'tool_use' && $block->name === $toolName) {
+                return $block->input;
+            }
+        }
+
+        return null;
     }
 
     /**

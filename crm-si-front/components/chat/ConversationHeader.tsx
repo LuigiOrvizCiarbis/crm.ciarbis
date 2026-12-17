@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search } from "lucide-react"
+import { ArrowLeft, Info, History, Pencil, Check, X, User, Users, Plus, Bot, MoreVertical, ReceiptText, CalendarOff, Search, Ban } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +13,9 @@ import {
 import { AdReferral, Conversation } from "@/data/types"
 import { useEffect, useRef, useState } from "react"
 import { AdReferralBadge } from "./AdReferralBadge"
+import { PlatformIcon } from "./PlatformIcon"
+import { PlatformChatAnchor } from "./PlatformChatAnchor"
+import { platformChatLink } from "@/lib/utils/channelHelpers"
 import { ContactHistoryDrawer } from "./ContactHistoryDrawer"
 import { ContactTimeline } from "./timeline/ContactTimeline"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
@@ -20,6 +23,8 @@ import { CalendarAvailabilityBlockDialog } from "@/components/calendar/CalendarA
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useBlockContact } from "@/components/contacts/BlockContactDialog"
+import { useToast } from "@/components/Toast"
 
 interface ConversationHeaderProps {
   conversation: Conversation
@@ -30,9 +35,16 @@ interface ConversationHeaderProps {
   onRenameContact?: (name: string) => Promise<void> | void
   onRenameGroup?: (subject: string) => Promise<void> | void
   onToggleAiAutoreply?: (enabled: boolean) => Promise<void> | void
+  /**
+   * Por qué el bot no contesta acá aunque el chat lo tenga prendido: IA pausada
+   * en Configuración (`tenant`) o apagada en el canal (`channel`).
+   */
+  aiBlockedBy?: "tenant" | "channel" | null
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
+  /** Se llama con el `blocked_at` que devolvió el backend tras bloquear/desbloquear. */
+  onContactBlockedChange?: (contactId: number, blockedAt: string | null) => void
 }
 
 export function ConversationHeader({
@@ -43,8 +55,10 @@ export function ConversationHeader({
   onRenameContact,
   onRenameGroup,
   onToggleAiAutoreply,
+  aiBlockedBy = null,
   onSearchMessages,
   adReferral,
+  onContactBlockedChange,
 }: ConversationHeaderProps) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
@@ -68,7 +82,29 @@ export function ConversationHeader({
   const role = useAuthStore((state) => state.role)
   const canCreateInvoice = hasContactId && (role?.is_owner === true || (permissions ?? []).includes("invoices.manage"))
   const { t } = useTranslation()
+  const { addToast } = useToast()
+  // Lo que ve el operador es si el bot contesta de verdad: el flag del chat
+  // queda guardado y vuelve a valer cuando se prende la IA del canal o del tenant.
+  const aiBlocked = aiBlockedBy !== null
+  const aiOn = !aiBlocked && Boolean(conversation.aiAutoreplyEnabled)
+  const aiHint = t(
+    aiBlockedBy === "tenant" ? "chats.channelAi.tenantPaused"
+      : aiBlockedBy === "channel" ? "chats.channelAi.conversationBlocked"
+        : "chats.aiAutoreplyHint",
+  )
   const leadScore = conversation.leadScore ?? 0
+  const platformLink = platformChatLink(conversation)
+  const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
+  const isBlocked = !isGroup && Boolean(conversation.contact?.blocked_at)
+  const { toggleBlock, canBlock, pending: isBlockPending, dialog: blockDialog } = useBlockContact({
+    onChanged: (contact) => onContactBlockedChange?.(contact.id, contact.blocked_at ?? null),
+  })
+  const showBlockControl = hasContactId && canBlock
+  const handleToggleBlock = () => {
+    if (!showBlockControl) return
+    toggleBlock({ id: contactId, name: conversation.contact?.name, blocked_at: conversation.contact?.blocked_at })
+  }
+  const blockLabel = isBlocked ? t("chats.unblockContact") : t("chats.blockContact")
 
   useEffect(() => {
     if (isEditingName) {
@@ -136,12 +172,13 @@ export function ConversationHeader({
               contactId={conversation.contact?.id}
               name={conversation.contact?.name}
               imageUrl={conversation.contact?.avatar_url}
-              className="h-10 w-10 ring-1 ring-border"
+              className="h-10 w-10 shrink-0 ring-1 ring-border"
               fallbackClassName="text-sm font-semibold"
             />
           )}
-          {/* Contenedor propio: el badge del anuncio se adapta al ancho que le dejan las acciones, no al de la ventana. */}
-          <div className="@container flex-1 min-w-0">
+          {/* Contenedor propio: el badge del anuncio se adapta al ancho que le dejan las acciones, no al de la ventana.
+              El mínimo deja el nombre a la vista: las acciones muestran sus textos sólo cuando sobra ancho. */}
+          <div className="@container min-w-28 flex-1">
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               {isEditingName ? (
                 <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -205,6 +242,12 @@ export function ConversationHeader({
                   title={`${t("chats.leadScore")}: ${leadScore}/100 - ${t("chats.leadScoreHint")}`}
                 />
               )}
+              {isBlocked && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                  <Ban className="h-3 w-3" aria-hidden="true" />
+                  {t("chats.blockedBadge")}
+                </span>
+              )}
             </div>
             {/* El anuncio va junto al teléfono: en la fila del nombre competía con las acciones y lo truncaba.
                 Si no entra al lado del número queda solo el ícono, y si tampoco entra se oculta
@@ -240,15 +283,24 @@ export function ConversationHeader({
             <Search className="h-[18px] w-[18px]" aria-hidden="true" />
           </Button>
           {onToggleAiAutoreply && (
+            // aria-disabled y no disabled: un botón deshabilitado no recibe toques ni foco, y en
+            // táctil el title no se ve; así el toque explica por qué el bot no contesta.
             <Button
               variant="ghost"
               size="sm"
               className={`h-10 w-10 shrink-0 rounded-full p-0 ${
-                conversation.aiAutoreplyEnabled ? "bg-ai/10 text-ai" : "text-muted-foreground"
-              }`}
-              onClick={() => void onToggleAiAutoreply(!conversation.aiAutoreplyEnabled)}
-              aria-pressed={Boolean(conversation.aiAutoreplyEnabled)}
-              title={t("chats.aiAutoreplyHint")}
+                aiOn ? "bg-ai/10 text-ai" : "text-muted-foreground"
+              } ${aiBlocked ? "opacity-50" : ""}`}
+              onClick={() => {
+                if (aiBlocked) {
+                  addToast({ type: "info", title: aiHint })
+                  return
+                }
+                void onToggleAiAutoreply(!conversation.aiAutoreplyEnabled)
+              }}
+              aria-disabled={aiBlocked}
+              aria-pressed={aiOn}
+              title={aiHint}
               aria-label={t("chats.aiAutoreply")}
             >
               <Bot className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -267,6 +319,14 @@ export function ConversationHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              {platformLink && (
+                <DropdownMenuItem className="min-h-11" asChild>
+                  <PlatformChatAnchor link={platformLink} title={platformLinkTitle}>
+                    <PlatformIcon type={platformLink.channel} className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t(`chats.platformLink.${platformLink.channel}.menu`)}
+                  </PlatformChatAnchor>
+                </DropdownMenuItem>
+              )}
               {canCreateInvoice && <DropdownMenuItem onSelect={() => setInvoiceDialogOpen(true)}>
                 <ReceiptText className="mr-2 h-4 w-4" />
                 {t("chats.createInvoice")}
@@ -291,6 +351,16 @@ export function ConversationHeader({
                 <Info className="mr-2 h-4 w-4" />
                 {t("chats.contactInfo")}
               </DropdownMenuItem>
+              {showBlockControl && (
+                <DropdownMenuItem
+                  className={isBlocked ? undefined : "text-destructive focus:text-destructive"}
+                  onSelect={handleToggleBlock}
+                  disabled={isBlockPending}
+                >
+                  <Ban className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {blockLabel}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -298,13 +368,14 @@ export function ConversationHeader({
         <div className="hidden items-center gap-1 @2xl:flex @3xl:gap-2">
           {onToggleAiAutoreply && (
             <label
-              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60"
-              title={t("chats.aiAutoreplyHint")}
+              className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60 has-[:disabled]:cursor-not-allowed has-[:disabled]:hover:bg-transparent"
+              title={aiHint}
             >
-              <Bot className={`h-4 w-4 ${conversation.aiAutoreplyEnabled ? "text-ai" : ""}`} />
-              <span className={`hidden @3xl:inline ${conversation.aiAutoreplyEnabled ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
+              <Bot className={`h-4 w-4 ${aiOn ? "text-ai" : ""}`} />
+              <span className={`hidden @4xl:inline ${aiOn ? "text-foreground" : ""}`}>{t("chats.aiAutoreply")}</span>
               <Switch
-                checked={Boolean(conversation.aiAutoreplyEnabled)}
+                checked={aiOn}
+                disabled={aiBlocked}
                 onCheckedChange={(checked) => void onToggleAiAutoreply(checked)}
                 aria-label={t("chats.aiAutoreply")}
                 className="data-[state=checked]:bg-ai"
@@ -320,7 +391,7 @@ export function ConversationHeader({
             aria-label={t("chats.createTask")}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden @3xl:inline">{t("chats.createTask")}</span>
+            <span className="hidden @4xl:inline">{t("chats.createTask")}</span>
           </Button>
           <Button
             type="button"
@@ -332,7 +403,7 @@ export function ConversationHeader({
             aria-label={t("calendarAvailability.entry")}
           >
             <CalendarOff className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden 2xl:inline">{t("calendarAvailability.entry")}</span>
+            <span className="hidden @7xl:inline">{t("calendarAvailability.entry")}</span>
           </Button>
           {canCreateInvoice && <Button
             variant="ghost"
@@ -343,8 +414,16 @@ export function ConversationHeader({
             aria-label={t("chats.createInvoice")}
           >
             <ReceiptText className="h-4 w-4" />
-            <span className="hidden @4xl:inline">{t("chats.createInvoice")}</span>
+            <span className="hidden @5xl:inline">{t("chats.createInvoice")}</span>
           </Button>}
+          {/* Sale del CRM: va con el ícono del canal, en su color, para distinguirlo de las acciones de acá. */}
+          {platformLink && (
+            <Button variant="ghost" size="sm" asChild>
+              <PlatformChatAnchor link={platformLink} title={platformLinkTitle} aria-label={platformLinkTitle}>
+                <PlatformIcon type={platformLink.channel} className="h-4 w-4" aria-hidden="true" />
+              </PlatformChatAnchor>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -374,6 +453,19 @@ export function ConversationHeader({
               aria-label={t("chats.viewFullHistory")}
             >
               <History className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          )}
+          {showBlockControl && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={isBlocked ? "text-destructive" : undefined}
+              onClick={handleToggleBlock}
+              disabled={isBlockPending}
+              title={blockLabel}
+              aria-label={blockLabel}
+            >
+              <Ban className="w-4 h-4" aria-hidden="true" />
             </Button>
           )}
           <Button
@@ -430,6 +522,7 @@ export function ConversationHeader({
         onOpenChange={setInvoiceDialogOpen}
         contact={{ id: contactId, name: conversation.contact.name, phone: conversation.contact.phone }}
       />}
+      {hasContactId && blockDialog}
     </div>
   )
 }

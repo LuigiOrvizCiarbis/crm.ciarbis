@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\ChannelType;
+use App\Enums\MarketingConsentStatus;
 use App\Enums\TemplateStatus;
 use App\Events\BroadcastResultsUpdated;
 use App\Events\MessageStatusUpdated;
@@ -12,6 +13,8 @@ use App\Jobs\CompleteBillingProvisioningJob;
 use App\Jobs\ProcessWhatsAppWebhookReceiptJob;
 use App\Jobs\VerifyContactSyncJob;
 use App\Models\Channel;
+use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Invoice;
 use App\Models\InvoiceEvent;
 use App\Models\InvoiceSetting;
@@ -64,6 +67,14 @@ class WhatsAppController extends Controller
      * verificar antes daría falsos negativos.
      */
     private const CONTACT_SYNC_VERIFY_DELAY_MINUTES = 15;
+
+    /**
+     * "Unable to deliver the message: this recipient has chosen to stop
+     * receiving marketing messages": el contacto desactivó el marketing de este
+     * negocio en WhatsApp. Es el único opt-out que Meta nos informa, así que se
+     * persiste como `denied`.
+     */
+    private const MARKETING_OPT_OUT_ERROR_CODE = 131050;
 
     /**
      * Memo por request de businessAppState(). Solo guarda respuestas efectivas de
@@ -1553,6 +1564,7 @@ class WhatsAppController extends Controller
                             'errors' => $status['errors'] ?? [],
                         ]);
                     }
+                    $this->recordMarketingOptOut($message, $status);
                     break;
 
                     // `sent` no aporta más que el wamid que ya tenemos al crear el mensaje.
@@ -1594,6 +1606,49 @@ class WhatsAppController extends Controller
         }
 
         return $parts !== [] ? implode('; ', $parts) : null;
+    }
+
+    /**
+     * Un 131050 es un opt-out explícito del contacto: pasa a `denied` aunque
+     * antes tuviera `granted` (escribirnos no implica aceptar marketing para
+     * siempre). `denied` excluye al contacto de toda difusión de marketing,
+     * incluidas las ya programadas (ver SendBroadcastMessageJob). Idempotente:
+     * Meta reenvía statuses y un contacto ya `denied` no se reescribe.
+     */
+    private function recordMarketingOptOut(Message $message, array $status): void
+    {
+        $optOutError = collect($status['errors'] ?? [])
+            ->first(fn ($error) => (int) ($error['code'] ?? 0) === self::MARKETING_OPT_OUT_ERROR_CODE);
+
+        if ($optOutError === null || $message->conversation_id === null) {
+            return;
+        }
+
+        $contactId = Conversation::withoutGlobalScopes()
+            ->where('tenant_id', $message->tenant_id)
+            ->whereKey($message->conversation_id)
+            ->value('contact_id');
+
+        if ($contactId === null) {
+            return;
+        }
+
+        $deniedAt = isset($status['timestamp'])
+            ? CarbonImmutable::createFromTimestamp((int) $status['timestamp'], config('app.timezone'))
+            : now();
+
+        Contact::withoutGlobalScopes()
+            ->where('tenant_id', $message->tenant_id)
+            ->whereKey($contactId)
+            ->where(fn ($query) => $query
+                ->whereNull('marketing_consent_status')
+                ->orWhere('marketing_consent_status', '!=', MarketingConsentStatus::Denied->value))
+            ->update([
+                'marketing_consent_status' => MarketingConsentStatus::Denied->value,
+                'marketing_consent_source' => 'meta_131050',
+                'marketing_consent_at' => $deniedAt,
+                'marketing_consent_evidence' => json_encode(['wamid' => $status['id'] ?? null, 'error' => $optOutError], JSON_UNESCAPED_UNICODE),
+            ]);
     }
 
     private function handleSmbAppStateSync(?string $wabaId, array $value): void

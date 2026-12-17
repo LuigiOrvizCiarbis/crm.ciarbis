@@ -1,4 +1,4 @@
-import { Channel, FilterType } from "@/data/types";
+import { Channel, Conversation, FilterType } from "@/data/types";
 import { ChannelType } from "@/data/enums";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
@@ -45,17 +45,55 @@ export function getChannelIdentifier(channel: Channel): string | undefined {
 }
 
 /**
+ * Número de WhatsApp sin el código de país, para que su inicio distinga la línea:
+ * "+54 9 11 2345-6789" → "11 2345-6789". En Argentina el 9 de celular solo va en el
+ * formato internacional y taparía la característica, así que también se saca.
+ */
+function localPhoneLabel(raw: string): { short: string; full: string } {
+  const normalized = raw.trim().startsWith("+") ? raw.trim() : `+${raw.replace(/\D/g, "")}`;
+  const parsed = parsePhoneNumberFromString(normalized);
+  if (!parsed?.isValid()) return { short: raw, full: raw };
+  const full = parsed.formatInternational();
+  const local = full.slice(`+${parsed.countryCallingCode} `.length);
+  return { short: parsed.country === "AR" ? local.replace(/^9 /, "") : local, full };
+}
+
+/**
+ * Etiqueta del canal para las vistas que mezclan canales: nombre de Ajustes › Canales más su
+ * número o cuenta. `short` va en el chip (se corta con CSS); `full`, en el tooltip.
+ * Los ids internos (phone_number_id, page_id) no le dicen nada al usuario y quedan afuera.
+ */
+export function getChannelLabel(channel: Channel): { short: string; full: string } {
+  let identifier: { short: string; full: string } | undefined;
+  switch (channel.type) {
+    case ChannelType.WHATSAPP: {
+      const phone = channel.whatsapp_config?.display_phone_number;
+      if (phone) identifier = localPhoneLabel(phone);
+      break;
+    }
+    case ChannelType.INSTAGRAM:
+    case ChannelType.MAIL: {
+      const account = channel.type === ChannelType.INSTAGRAM
+        ? (channel.instagram_config?.username ? `@${channel.instagram_config.username}` : undefined)
+        : channel.mail_config?.email_address;
+      if (account) identifier = { short: account, full: account };
+      break;
+    }
+  }
+  // Nombres como "Ventas 11 2345-6789" ya traen el número (con otro formato, quizás): no se repite.
+  const identifierDigits = identifier?.short.replace(/\D/g, "") ?? "";
+  const named = identifier
+    && (channel.name.includes(identifier.short)
+      || (identifierDigits.length >= 6 && channel.name.replace(/\D/g, "").includes(identifierDigits)));
+  if (!identifier || named) return { short: channel.name, full: channel.name };
+  return { short: `${channel.name} - ${identifier.short}`, full: `${channel.name} - ${identifier.full}` };
+}
+
+/**
  * Verifica si un canal está conectado
  */
 export function isChannelConnected(channel: Channel): boolean {
   return channel.status === "active";
-}
-
-/**
- * Obtiene el número de conversaciones del canal
- */
-export function getChannelConversationsCount(channel: Channel): number {
-  return channel.conversations_count || 0;
 }
 
 /**
@@ -76,6 +114,22 @@ export function canSendMessages(type: ChannelType): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * Canales donde responde el agente de IA (los que despachan la respuesta
+ * automática en el backend).
+ */
+export function supportsAiAutoreply(type: ChannelType): boolean {
+  return type === ChannelType.WHATSAPP
+    || type === ChannelType.INSTAGRAM
+    || type === ChannelType.FACEBOOK
+    || type === ChannelType.MAIL;
+}
+
+/** El backend arranca los canales con la IA prendida; un canal viejo sin el campo cuenta como prendido. */
+export function isChannelAiEnabled(channel: Channel | undefined | null): boolean {
+  return channel?.ai_enabled !== false;
 }
 
 /**
@@ -139,6 +193,26 @@ const CHANNEL_ICON_CLASS: Record<string, string> = {
   mail: "text-orange-600 dark:text-orange-400",
 };
 
+// Saliente escrito en la app nativa del canal (echo): borde y etiqueta en el color del canal.
+// La etiqueta usa el tono 700 y no el 600 del ícono: a 11px necesita ≥ 4.5:1 sobre el fondo.
+interface NativeAppStyle {
+  labelKey: string;
+  outline: string;
+  text: string;
+}
+
+const NATIVE_APP_STYLE: Record<string, NativeAppStyle> = {
+  whatsapp: { labelKey: "chats.nativeAppWhatsapp", outline: "border-green-600/70 dark:border-green-400/60", text: "text-green-700 dark:text-green-400" },
+  instagram: { labelKey: "chats.nativeAppInstagram", outline: "border-pink-600/70 dark:border-pink-400/60", text: "text-pink-700 dark:text-pink-400" },
+  facebook: { labelKey: "chats.nativeAppMessenger", outline: "border-blue-600/70 dark:border-blue-400/60", text: "text-blue-700 dark:text-blue-400" },
+};
+
+const NATIVE_APP_FALLBACK: NativeAppStyle = { labelKey: "chats.nativeAppOther", outline: "border-border", text: "text-muted-foreground" };
+
+export function nativeAppStyle(type: number | string | null | undefined): NativeAppStyle {
+  return NATIVE_APP_STYLE[channelKey(type)] ?? NATIVE_APP_FALLBACK;
+}
+
 const NEUTRAL_CHIP_CLASS = "border-border bg-muted text-muted-foreground";
 
 /** Chip de categoría por canal (manual/desconocido → neutro). */
@@ -149,4 +223,64 @@ export function channelChipClass(type: number | string | null | undefined): stri
 /** Color de ícono por canal (manual/desconocido → neutro). */
 export function channelIconClass(type: number | string | null | undefined): string {
   return CHANNEL_ICON_CLASS[channelKey(type)] ?? "text-muted-foreground";
+}
+
+export interface PlatformChatLink {
+  channel: "whatsapp" | "instagram" | "facebook" | "mail";
+  href: string;
+}
+
+const META_INBOX_URL = "https://business.facebook.com/latest/inbox/all";
+
+/** Bandeja de Business Suite de la página del canal; sin página, la de la cuenta con sesión iniciada. */
+function metaInboxUrl(pageId?: string | null): string {
+  return pageId ? `${META_INBOX_URL}?asset_id=${encodeURIComponent(pageId)}` : META_INBOX_URL;
+}
+
+/**
+ * Enlace para seguir el chat desde la plataforma, fuera del CRM.
+ * wa.me abre el chat con el contacto en la app instalada (WhatsApp Business incluida). Meta no expone
+ * enlaces a un hilo puntual de Instagram o Messenger, así que esos abren la bandeja de la página.
+ */
+export function platformChatLink(conversation: Conversation): PlatformChatLink | null {
+  const channel = conversation.channel;
+  switch (channelKey(channel?.type)) {
+    case "whatsapp": {
+      // Los grupos viven en la API de grupos: no hay un chat individual que abrir con wa.me.
+      if (conversation.kind === "group") return null;
+      const digits = conversation.contact?.phone?.replace(/\D/g, "");
+      return digits ? { channel: "whatsapp", href: `https://wa.me/${digits}` } : null;
+    }
+    case "instagram":
+      return { channel: "instagram", href: metaInboxUrl(channel?.instagram_config?.page_id) };
+    case "facebook":
+      return { channel: "facebook", href: metaInboxUrl(channel?.facebook_config?.page_id) };
+    case "mail": {
+      const email = conversation.contact?.email;
+      return email ? { channel: "mail", href: `mailto:${email}` } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Más largo que esto, algunos navegadores y apps cortan la URL: el link abre el chat vacío. */
+const MAX_PREFILLED_URL_LENGTH = 2000;
+
+/** Parámetro de la URL que deja el texto escrito en la plataforma, sin enviarlo. */
+const PREFILL_PARAM: Partial<Record<PlatformChatLink["channel"], string>> = {
+  whatsapp: "text",
+  mail: "body",
+};
+
+/**
+ * Agrega el borrador al enlace en los canales que lo aceptan (wa.me `text`, mailto `body`).
+ * Instagram y Messenger no tienen parámetro para eso: el enlace queda igual.
+ */
+export function platformChatHref(link: PlatformChatLink, text: string): string {
+  const param = PREFILL_PARAM[link.channel];
+  const trimmed = text.trim();
+  if (!param || !trimmed) return link.href;
+  const href = `${link.href}?${param}=${encodeURIComponent(trimmed)}`;
+  return href.length <= MAX_PREFILLED_URL_LENGTH ? href : link.href;
 }

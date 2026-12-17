@@ -1,16 +1,22 @@
 "use client"
 
-import { Message, TranslationLanguage, SharedContact } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Message, TranslationLanguage, SharedContact } from "@/data/types"
 import { MessageStatus } from "./MessageStatus"
 import { MessageReactions } from "./MessageReactions"
 import { ReactionPicker } from "./ReactionPicker"
 import { EmojiPicker } from "./EmojiPicker"
-import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart } from "lucide-react"
+import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp } from "lucide-react"
+import { RatingButton } from "@/components/RatingButton"
+import { AiReasonPicker } from "./AiReasonPicker"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useLongPress } from "@/hooks/useLongPress"
 import { useSwipeToReply, SWIPE_REPLY_THRESHOLD } from "@/hooks/useSwipeToReply"
 import { QuotedMessage } from "./QuotedMessage"
-import { memo, useState } from "react"
+import { memo, useId, useRef, useState } from "react"
+import { senderHueStyle, senderInk, senderTint } from "@/lib/senderColor"
+import { channelKey, nativeAppStyle } from "@/lib/utils/channelHelpers"
+import type { ChannelType } from "@/data/enums"
+import { PlatformIcon } from "./PlatformIcon"
 import {
   Sheet,
   SheetContent,
@@ -36,6 +42,7 @@ import {
 import { MessageText } from "./MessageText"
 import { LinkPreviewCard } from "./LinkPreviewCard"
 import { AudioPlayer } from "./AudioPlayer"
+import { CatalogMessageCard, isCatalogInteractive } from "./CatalogMessageCard"
 import { FlowMessageCard } from "./FlowMessageCard"
 
 export interface TranslationState {
@@ -62,6 +69,8 @@ interface MessageBubbleProps {
   onDelete?: (message: Message) => void
   onReact?: (message: Message, emoji: string) => void
   onSaveContact?: (message: Message, index: number) => void
+  onRetrySend?: (message: Message) => void
+  onDiscardFailedSend?: (message: Message) => void
   canEdit: boolean
   canDelete: boolean
   canTranslate: boolean
@@ -74,6 +83,16 @@ interface MessageBubbleProps {
   currentUserId?: number
   /** Muestra el nombre de quien escribió sobre las burbujas inbound de un grupo. */
   isGroupConversation?: boolean
+  /** Canal del chat: etiqueta y color de los mensajes escritos en su app nativa. */
+  channelType?: ChannelType
+  /** Calificación actual del operador sobre esta respuesta de la IA. */
+  aiRating?: AiFeedbackRating | null
+  /** Califica una respuesta de la IA (👍/👎); se envía como score a Langfuse. */
+  onRateAi?: (message: Message, rating: AiFeedbackRating) => void
+  /** Hay una calificación en vuelo: los botones se deshabilitan hasta que responda. */
+  aiRatingPending?: boolean
+  /** Qué salió mal en una respuesta calificada con 👎; se pregunta al marcarlo. */
+  onExplainAiRating?: (message: Message, reason: AiInterventionReason, comment?: string) => void
 }
 
 /**
@@ -104,16 +123,31 @@ export const MessageBubble = memo(function MessageBubble({
   contactName,
   currentUserId,
   isGroupConversation = false,
+  channelType,
   onSaveContact,
+  onRetrySend,
+  onDiscardFailedSend,
+  aiRating = null,
+  onRateAi,
+  aiRatingPending = false,
+  onExplainAiRating,
 }: MessageBubbleProps) {
   const { t, language } = useTranslation()
   const [showOriginal, setShowOriginal] = useState(false)
+  const [askingAiReason, setAskingAiReason] = useState(false)
+  const aiReasonTitleId = useId()
+  const thumbsDownRef = useRef<HTMLSpanElement>(null)
+  // Como Radix con un PopoverTrigger: al cerrar, el foco vuelve al 👎 salvo
+  // que el operador haya hecho clic en otro lado.
+  const aiReasonDismissedOutside = useRef(false)
 
   const isUser = msg.sender_type === "user"
   const isBot = msg.sender_type === "system" && msg.direction === "outbound"
   const isOwn = isUser || isBot
   const isDeleted = !!msg.deleted_at
   const isEdited = !!msg.edited_at && !isDeleted
+  // Optimista: id temporal hasta que el back confirma el envío.
+  const isLocal = typeof msg.id !== "number"
   const hasOriginalContent =
     isEdited && !!msg.original_content && msg.original_content !== msg.content
 
@@ -127,8 +161,9 @@ export const MessageBubble = memo(function MessageBubble({
   const isDocument = msg.message_type === "document"
   const isContacts = msg.message_type === "contacts" && Array.isArray(msg.contacts)
   const isFlow = msg.message_type === "flow" || msg.message_type === "flow_response"
+  const catalogInteractive = isCatalogInteractive(msg.interactive) ? msg.interactive : null
 
-  const parsed = !isImage && !isSticker && !isAudio && !isVideo && !isDocument && !isContacts && !isFlow && !isDeleted
+  const parsed = !isImage && !isSticker && !isAudio && !isVideo && !isDocument && !isContacts && !isFlow && !catalogInteractive && !isDeleted
     ? parseTemplateContent(msg.content || "")
     : { isTemplate: false, title: "", body: "" }
 
@@ -326,16 +361,34 @@ export const MessageBubble = memo(function MessageBubble({
       ? "rounded-2xl rounded-br-sm"
       : "rounded-2xl rounded-bl-sm"
 
+  // Escrito en la app nativa del canal: Meta no dice quién, así que muestra la app y no al dueño del canal.
+  const isNativeApp = isUser && !!msg.sent_from_native_app
+  const nativeApp = isNativeApp ? nativeAppStyle(channelType) : null
+  // Varios agentes responden en el mismo canal: cada tanda dice quién la escribió.
+  // Sin sender_id es un optimista propio (algunos envíos no lo setean).
+  const isMine = isUser && !isNativeApp && (msg.sender_id == null || msg.sender_id === currentUserId)
+  const isOtherAgent = isUser && !isNativeApp && !isMine
+  const authorLabel = !isUser || isNativeApp ? null : isMine ? t("chats.senderMe") : msg.sender?.name ?? null
+  // Color por autor: otros agentes (burbuja teñida y nombre) y participantes de un grupo (sólo el nombre).
+  const authorHueStyle =
+    msg.sender_id != null && (isOtherAgent || (isGroupConversation && !isOwn)) ? senderHueStyle(msg.sender_id) : undefined
+
+  // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color; lo de la app
+  // nativa, sin relleno y con borde del canal, para no confundirse nunca con un agente.
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
-    : isUser
-      ? "bg-primary text-primary-foreground"
-      : isBot
-        ? "border border-ai/30 bg-ai/10"
-        : "bg-muted"
-  const onAccent = isUser && !isDeleted
+    : nativeApp
+      ? `border ${nativeApp.outline}`
+      : isMine
+        ? "bg-primary text-primary-foreground"
+        : isOtherAgent
+          ? senderTint
+          : isBot
+            ? "border border-ai/30 bg-ai/10"
+            : "bg-muted"
+  const onAccent = isMine && !isDeleted
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -394,7 +447,7 @@ export const MessageBubble = memo(function MessageBubble({
     </div>
   ) : isImage && mediaUrl ? (
     <div className="space-y-1">
-      <MessageBubbleImage mediaUrl={mediaUrl} isUser={isUser} />
+      <MessageBubbleImage mediaUrl={mediaUrl} onAccent={onAccent} />
       {msg.content && (
         <p className="mt-1 text-sm">
           <MessageText
@@ -442,10 +495,10 @@ export const MessageBubble = memo(function MessageBubble({
   ) : isDocument ? (
     <div className="space-y-1">
       <MessageBubbleDocument
-        messageId={msg.id}
+        messageId={isLocal ? null : msg.id}
         filename={msg.media_filename}
         mimeType={msg.media_mime_type}
-        isUser={isUser}
+        onAccent={onAccent}
       />
       {msg.content && (
         <p className="mt-1 text-sm">
@@ -472,7 +525,17 @@ export const MessageBubble = memo(function MessageBubble({
       ))}
     </div>
   ) : isFlow ? (
-    <FlowMessageCard message={msg} isUser={isUser} />
+    <FlowMessageCard message={msg} onAccent={onAccent} />
+  ) : catalogInteractive ? (
+    <CatalogMessageCard interactive={catalogInteractive} onAccent={onAccent}>
+      <MessageText
+        content={msg.content || ""}
+        query={normalizedQuery}
+        activeMatchKey={activeMatchKey}
+        matchKeyPrefix={matchKeyPrefix}
+        onAccent={onAccent}
+      />
+    </CatalogMessageCard>
   ) : parsed.isTemplate ? (
     <div className="space-y-1">
       <span className="text-xs font-medium opacity-75">{parsed.title}</span>
@@ -502,7 +565,7 @@ export const MessageBubble = memo(function MessageBubble({
           onAccent={onAccent}
         />
       </p>
-      {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} isUser={isUser} />}
+      {msg.link_preview && <LinkPreviewCard preview={msg.link_preview} onAccent={onAccent} />}
     </div>
   )
 
@@ -542,6 +605,7 @@ export const MessageBubble = memo(function MessageBubble({
               ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background transition-shadow motion-reduce:transition-none"
               : ""
           }`}
+          style={authorHueStyle}
           {...bubbleTouchHandlers}
         >
           {isBot && (
@@ -551,8 +615,25 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           )}
 
+          {authorLabel && isFirstOfGroup && (
+            <div
+              className={`mb-0.5 text-[11px] font-semibold ${
+                isOtherAgent ? senderInk : onAccent ? "text-primary-foreground/80" : "text-muted-foreground"
+              }`}
+            >
+              {authorLabel}
+            </div>
+          )}
+
+          {nativeApp && (
+            <div className={`mb-0.5 flex items-center gap-1 text-[11px] font-semibold ${nativeApp.text}`}>
+              <PlatformIcon type={channelKey(channelType)} className="h-3 w-3" aria-hidden="true" />
+              {t(nativeApp.labelKey)}
+            </div>
+          )}
+
           {isGroupConversation && !isOwn && isFirstOfGroup && msg.sender?.name && (
-            <div className="mb-0.5 text-[11px] font-semibold text-primary">
+            <div className={`mb-0.5 text-[11px] font-semibold ${senderInk}`}>
               {msg.sender.name}
             </div>
           )}
@@ -561,6 +642,7 @@ export const MessageBubble = memo(function MessageBubble({
             <QuotedMessage
               quoted={msg.reply_to}
               contactName={contactName}
+              channelType={channelType}
               onAccent={onAccent}
               className="mb-1"
               onClick={onJumpToMessage ? () => onJumpToMessage(msg.reply_to!.id) : undefined}
@@ -629,6 +711,90 @@ export const MessageBubble = memo(function MessageBubble({
               {msg.error_message ? `${t("chats.messageFailed")}: ${msg.error_message}` : t("chats.messageFailed")}
             </span>
           </p>
+        )}
+        {msg.direction === "outbound" && msg.failed_at && isLocal && (onRetrySend || onDiscardFailedSend) && (
+          <div className="mt-0.5 flex items-center gap-3 text-xs font-medium">
+            {onRetrySend && (
+              <button
+                type="button"
+                className="rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onRetrySend(msg)}
+              >
+                {t("chats.retrySend")}
+              </button>
+            )}
+            {onDiscardFailedSend && (
+              <button
+                type="button"
+                className="rounded-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onDiscardFailedSend(msg)}
+              >
+                {t("chats.discardFailedSend")}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Siempre visible (no sólo al hover) para que funcione en mobile. */}
+        {isBot && msg.ai_traced && !isDeleted && onRateAi && (
+          <div className="mt-0.5 flex items-center gap-0.5">
+            <RatingButton
+              label={t("chats.aiFeedbackUp")}
+              active={aiRating === 1}
+              disabled={aiRatingPending}
+              onClick={() => onRateAi(msg, 1)}
+              icon={ThumbsUp}
+            />
+            {/* Si el 👎 falla y vuelve atrás, la pregunta se cierra: no hay voto que explicar. */}
+            <Popover
+              open={askingAiReason && aiRating === -1}
+              onOpenChange={(open) => {
+                if (open) aiReasonDismissedOutside.current = false
+                setAskingAiReason(open)
+              }}
+            >
+              <PopoverAnchor asChild>
+                <span ref={thumbsDownRef} className="inline-flex">
+                  <RatingButton
+                    label={t("chats.aiFeedbackDown")}
+                    active={aiRating === -1}
+                    disabled={aiRatingPending}
+                    onClick={() => {
+                      // Se pregunta sólo al marcar el 👎, no al volver a tocarlo.
+                      if (aiRating !== -1 && onExplainAiRating) {
+                        aiReasonDismissedOutside.current = false
+                        setAskingAiReason(true)
+                      }
+                      onRateAi(msg, -1)
+                    }}
+                    icon={ThumbsDown}
+                  />
+                </span>
+              </PopoverAnchor>
+              <PopoverContent
+                side="top"
+                align="start"
+                className="w-80 p-3"
+                aria-labelledby={aiReasonTitleId}
+                onInteractOutside={() => {
+                  aiReasonDismissedOutside.current = true
+                }}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault()
+                  if (!aiReasonDismissedOutside.current) thumbsDownRef.current?.querySelector("button")?.focus()
+                }}
+              >
+                <p id={aiReasonTitleId} className="text-sm font-medium">{t("chats.aiFeedbackReason.title")}</p>
+                <p className="text-xs text-muted-foreground">{t("chats.aiFeedbackReason.hint")}</p>
+                <AiReasonPicker
+                  onSubmit={(reason, comment) => {
+                    setAskingAiReason(false)
+                    onExplainAiRating?.(msg, reason, comment)
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
         )}
 
         <MessageReactions

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AiProvider as AiProviderEnum;
 use App\Models\AiConfig;
 use App\Models\DocumentExtraction;
 use App\Models\MediaAsset;
@@ -68,6 +69,13 @@ class DocumentExtractionService
         // lo mismo con su propia config.
         if (! $config->enabled) {
             return $this->fail('ai_disabled', 'La IA está desactivada para este espacio.');
+        }
+
+        // El schema de documentos usa maxLength, format y enum con null, que el
+        // modo strict de OpenAI rechaza: hasta tener un schema por proveedor,
+        // la extracción de documentos queda solo con Claude.
+        if ($config->provider === AiProviderEnum::OPENAI) {
+            return $this->fail('unsupported', 'La extracción de datos desde documentos requiere Claude como proveedor de IA.');
         }
 
         $provider = AiProviderFactory::make($config);

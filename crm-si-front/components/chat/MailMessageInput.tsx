@@ -20,10 +20,13 @@ import {
 import { useEffect, useRef, useState } from "react"
 import type { ManualAiDraft } from "@/lib/api/manual-ai-drafts"
 import { useComposerStore } from "@/store/useComposerStore"
+import { ContactBlockedBanner } from "./ContactBlockedBanner"
 
 interface MailMessageInputProps {
   onSend: (input: SendMailMessageInput) => void | Promise<void>
   disabled?: boolean
+  /** Deshabilita el composer y explica por qué, como en los otros canales. */
+  isContactBlocked?: boolean
   subject?: string | null
   aiDraft?: ManualAiDraft | null
   onRequestAiDraft?: () => void
@@ -40,7 +43,8 @@ function parseAddresses(value: string): string[] {
 
 export function MailMessageInput({
   onSend,
-  disabled = false,
+  disabled: disabledProp = false,
+  isContactBlocked = false,
   subject,
   aiDraft,
   onRequestAiDraft,
@@ -48,6 +52,7 @@ export function MailMessageInput({
   onUseAiDraft,
 }: MailMessageInputProps) {
   const { t } = useTranslation()
+  const disabled = disabledProp || isContactBlocked
   const value = useComposerStore((state) => state.draft)
   const onChange = useComposerStore((state) => state.setDraft)
   const editorRef = useRef<HTMLDivElement>(null)
@@ -118,6 +123,7 @@ export function MailMessageInput({
 
   return (
     <section className="sticky bottom-0 border-t border-border bg-card px-3 py-3 md:relative md:px-4" aria-label={t("chats.mailReplyComposer")}>
+      {isContactBlocked && <ContactBlockedBanner className="pb-3" />}
       <div className="overflow-hidden rounded-lg border border-border bg-background shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
         <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs">
           <div className="min-w-0">

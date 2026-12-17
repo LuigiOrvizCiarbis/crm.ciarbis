@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\TemplateHeaderMediaLinks;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -24,7 +25,7 @@ class SendTemplateRequest extends FormRequest
     {
         return [
             'template_id' => 'required|exists:whatsapp_templates,id',
-            'components' => 'nullable|array',
+            'components' => ['nullable', 'array', new TemplateHeaderMediaLinks],
             'components.*.type' => 'sometimes|string',
             'components.*.parameters' => 'sometimes|array',
         ];

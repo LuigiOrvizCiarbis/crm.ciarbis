@@ -1,6 +1,7 @@
 "use client"
 
 import { TrendingDown, TrendingUp } from "lucide-react"
+import { DashboardModuleHandle } from "@/components/dashboard/DashboardModuleHandle"
 import { StatStrip, type Stat } from "@/components/ui/stat-strip"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { DashboardKpis } from "@/lib/api/dashboard"
@@ -67,5 +68,13 @@ export function MetricsCards({ kpis, previous, trends, isLoading }: MetricsCards
     metric(t("dashboard.kpis.avgTicket"), formatCompactCurrency, (k) => k.avg_ticket, (tr) => tr.avg_ticket),
   ]
 
-  return <StatStrip stats={stats} loading={loading} />
+  return (
+    <section aria-labelledby="panel-kpis-title" aria-busy={loading || undefined}>
+      <div className="mb-3 flex items-center gap-1.5">
+        <DashboardModuleHandle />
+        <h2 id="panel-kpis-title" className="text-base font-semibold tracking-tight">{t("dashboard.kpis.title")}</h2>
+      </div>
+      <StatStrip stats={stats} loading={loading} />
+    </section>
+  )
 }

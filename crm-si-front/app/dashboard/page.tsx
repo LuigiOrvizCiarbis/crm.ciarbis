@@ -10,12 +10,14 @@ import { MetricsCards } from "@/components/metrics-cards"
 import { StalledStages } from "@/components/dashboard/StalledStages"
 import { NewOpportunitiesTrend } from "@/components/dashboard/NewOpportunitiesTrend"
 import { ChannelBreakdown } from "@/components/dashboard/ChannelBreakdown"
-import { BranchComparisonSection } from "@/components/dashboard/BranchComparisonSection"
+import { BranchComparisonSection, useBranchComparisonVisible } from "@/components/dashboard/BranchComparisonSection"
+import { SortableDashboard } from "@/components/dashboard/SortableDashboard"
 import { TeamEfficiency } from "@/components/dashboard/TeamEfficiency"
 import { AiImpact } from "@/components/dashboard/AiImpact"
 import { RevenueSection } from "@/components/dashboard/RevenueSection"
 import { Button } from "@/components/ui/button"
 import { useDashboardMetrics } from "@/hooks/useDashboardMetrics"
+import { useDashboardOrder } from "@/hooks/useDashboardOrder"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useIsOwner, usePermission } from "@/hooks/usePermission"
 import type { DashboardFilters, DashboardPeriodo } from "@/lib/api/dashboard"
@@ -57,6 +59,10 @@ export default function Dashboard() {
   )
 
   const { data, isLoading, error, refresh } = useDashboardMetrics(filters)
+  const { order, customized, move, reset } = useDashboardOrder()
+  const branchesVisible = useBranchComparisonVisible()
+  // El backend sólo manda el bloque de IA a quien ve todo el equipo.
+  const aiVisible = !error && Boolean(data?.ai || (isLoading && (isOwner || canViewTeamAnalytics)))
 
   if (!isAuthenticated) {
     return null
@@ -76,12 +82,14 @@ export default function Dashboard() {
         onPipelineChange={setPipeline}
         sucursal={sucursal}
         onSucursalChange={setSucursal}
+        customized={customized}
+        onResetOrder={reset}
       />
 
       {/* Una sola vista que responde "cómo viene el negocio y dónde actuar". Los módulos
           dependen de la misma consulta de métricas; sucursales carga aparte. */}
       <div className="mx-auto w-full max-w-[1400px] space-y-6 px-4 py-6 md:px-6 lg:px-8 lg:py-8">
-        {error ? (
+        {error && (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-5 py-4 text-sm">
             <span className="font-medium text-destructive">{t("dashboard.errors.loadFailed")}</span>
             <span className="text-foreground">{error}</span>
@@ -89,47 +97,44 @@ export default function Dashboard() {
               {t("dashboard.errors.retry")}
             </Button>
           </div>
-        ) : (
-          <>
-            <MetricsCards
-              kpis={data?.kpis}
-              previous={data?.previous}
-              trends={data?.trends as Record<string, number> | undefined}
-              isLoading={isLoading}
-            />
-            <div className="grid items-start gap-6 xl:grid-cols-12">
-              <StalledStages
-                className="xl:col-span-7"
-                stages={data?.stages}
-                staleAfterDays={data?.stale_after_days}
-                isLoading={isLoading}
-              />
-              <div className="space-y-6 xl:col-span-5">
-                <NewOpportunitiesTrend series={data?.daily_series} isLoading={isLoading} />
-                <ChannelBreakdown channels={data?.omnichannel} isLoading={isLoading} />
-              </div>
-            </div>
-            <RevenueSection
-              revenue={data?.revenue}
-              isLoading={isLoading}
-              goalApplies={periodo === "este-mes" || periodo === "este-trimestre" || periodo === "este-ano"}
-              narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL}
-              collectionsIgnoreFilters={canal !== ALL || owner !== ALL || pipeline !== DEFAULT_PIPELINE}
-              canSetGoal={isOwner || canViewTeamAnalytics}
-              canSetProbabilities={isOwner || canManageStages}
-            />
-            <TeamEfficiency efficiency={data?.efficiency} isLoading={isLoading} canEditGoals={isOwner || canViewTeamAnalytics} />
-            {/* El backend sólo manda el bloque a quien ve todo el equipo. */}
-            {(data?.ai || (isLoading && (isOwner || canViewTeamAnalytics))) && (
-              <AiImpact
-                ai={data?.ai}
-                isLoading={isLoading}
-                ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE}
-              />
-            )}
-          </>
         )}
-        <BranchComparisonSection filters={comparisonFilters} selectedBranchId={sucursal === ALL ? null : Number(sucursal)} />
+        <SortableDashboard
+          order={order}
+          onMove={move}
+          modules={{
+            ...(!error && {
+              kpis: (
+                <MetricsCards
+                  kpis={data?.kpis}
+                  previous={data?.previous}
+                  trends={data?.trends as Record<string, number> | undefined}
+                  isLoading={isLoading}
+                />
+              ),
+              stalled: <StalledStages stages={data?.stages} staleAfterDays={data?.stale_after_days} isLoading={isLoading} />,
+              trend: <NewOpportunitiesTrend series={data?.daily_series} isLoading={isLoading} />,
+              channels: <ChannelBreakdown channels={data?.omnichannel} isLoading={isLoading} />,
+              revenue: (
+                <RevenueSection
+                  revenue={data?.revenue}
+                  isLoading={isLoading}
+                  goalApplies={periodo === "este-mes" || periodo === "este-trimestre" || periodo === "este-ano"}
+                  narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL}
+                  collectionsIgnoreFilters={canal !== ALL || owner !== ALL || pipeline !== DEFAULT_PIPELINE}
+                  canSetGoal={isOwner || canViewTeamAnalytics}
+                  canSetProbabilities={isOwner || canManageStages}
+                />
+              ),
+              efficiency: <TeamEfficiency efficiency={data?.efficiency} isLoading={isLoading} canEditGoals={isOwner || canViewTeamAnalytics} />,
+            }),
+            ...(aiVisible && {
+              ai: <AiImpact ai={data?.ai} isLoading={isLoading} ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE} />,
+            }),
+            ...(branchesVisible && {
+              branches: <BranchComparisonSection filters={comparisonFilters} selectedBranchId={sucursal === ALL ? null : Number(sucursal)} />,
+            }),
+          }}
+        />
       </div>
     </SidebarLayout>
   )

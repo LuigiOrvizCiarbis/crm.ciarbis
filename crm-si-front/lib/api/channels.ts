@@ -75,7 +75,14 @@ export async function syncMailChannel(channelId: number): Promise<void> {
   throw new ChannelError({ code: "channelErrorMailSync" });
 }
 
-export async function getChannels(): Promise<Channel[]> {
+/**
+ * Estado de la IA del tenant: `unconfigured` sin config o sin API key propia
+ * (los switches de IA se ocultan), `paused` apagada en Configuración (se
+ * deshabilitan) o `active`.
+ */
+export type TenantAiStatus = "unconfigured" | "paused" | "active";
+
+export async function getChannelsWithAiStatus(): Promise<{ channels: Channel[]; aiStatus: TenantAiStatus }> {
   const response = await fetch("/api/channels", {
     method: "GET",
     headers: {
@@ -91,7 +98,11 @@ export async function getChannels(): Promise<Channel[]> {
 
   const json = await response.json();
 
-  return json.data ?? [];
+  return { channels: json.data ?? [], aiStatus: json.meta?.ai_status ?? "active" };
+}
+
+export async function getChannels(): Promise<Channel[]> {
+  return (await getChannelsWithAiStatus()).channels;
 }
 
 export interface ChannelHandoffSettings {
@@ -112,6 +123,18 @@ export async function updateChannelHandoffSettings(id: number, settings: Channel
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throwApiError(response.status, data, "Error al guardar la configuración de derivaciones");
+  return data.data ?? data;
+}
+
+/** Prende o apaga el agente de IA en todos los chats del canal, sea cual sea el proveedor. */
+export async function updateChannelAiEnabled(id: number, enabled: boolean): Promise<Channel> {
+  const response = await fetch(`/api/channels/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ai_enabled: enabled }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throwApiError(response.status, data, "Error al cambiar la IA del canal");
   return data.data ?? data;
 }
 

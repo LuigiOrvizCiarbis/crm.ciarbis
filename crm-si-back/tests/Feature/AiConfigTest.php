@@ -144,6 +144,26 @@ class AiConfigTest extends TestCase
         $this->assertSame($prompt, $config->system_prompt);
     }
 
+    /** Un texto nuevo pierde la versión de Langfuse del anterior; guardar el mismo texto la conserva. */
+    public function test_saving_a_different_prompt_clears_its_langfuse_version(): void
+    {
+        [$user, $tenant] = $this->makeAdmin();
+        $config = AiConfig::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'provider' => AiProvider::CLAUDE,
+            'enabled' => true,
+            'system_prompt' => 'Sé breve.',
+        ]);
+        $config->forceFill(['langfuse_prompt_version' => 3])->save();
+        Sanctum::actingAs($user);
+
+        $this->putJson('/api/ai-config', ['provider' => 'claude', 'enabled' => false, 'system_prompt' => 'Sé breve.'])->assertOk();
+        $this->assertSame(3, $config->fresh()->langfuse_prompt_version);
+
+        $this->putJson('/api/ai-config', ['provider' => 'claude', 'enabled' => true, 'system_prompt' => 'Sé breve y cordial.'])->assertOk();
+        $this->assertNull($config->fresh()->langfuse_prompt_version);
+    }
+
     public function test_update_rejects_system_prompt_over_max_length(): void
     {
         [$user] = $this->makeAdmin();
@@ -383,6 +403,22 @@ class AiConfigTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.model_vision_warning', $this->expectedWarning('gpt-3.5-turbo'))
             ->assertJsonPath('data.ok', false);
+    }
+
+    public function test_connection_test_sends_the_prompt_with_the_tenant_name(): void
+    {
+        Http::fake(['api.anthropic.com/*' => Http::response(['error' => ['message' => 'bad key']], 401)]);
+        [$user, $tenant] = $this->makeAdmin();
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/ai-config/test', [
+            'provider' => 'claude',
+            'api_key' => 'sk-ant-fake',
+            'system_prompt' => 'Sos el asistente de atención de {{tenant_name}}.',
+        ])->assertOk();
+
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
+            && $request['system'] === 'Sos el asistente de atención de '.$tenant->name.'.');
     }
 
     public function test_update_returns_null_vision_warning_for_multimodal_model(): void

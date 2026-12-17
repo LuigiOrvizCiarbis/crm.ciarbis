@@ -11,11 +11,13 @@ import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
-import { formatPhoneNumber } from "@/lib/utils/channelHelpers"
+import { channelChipClass, formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 interface ConversationCardProps {
   conversation: Conversation
   channel?: Channel
+  /** El bot contesta este chat: prendido en el chat, en su canal y en el tenant. */
+  aiOn: boolean
   isSelected: boolean
   onClick: (id: number) => void
   /** Roving tabindex: solo la opción activa del listbox entra en el orden de tabulación. */
@@ -25,11 +27,14 @@ interface ConversationCardProps {
   isChecked?: boolean
   onToggleSelect?: (id: number) => void
   compact?: boolean
+  /** La vista mezcla canales: el chip dice a qué canal (y número) entró el chat. */
+  showChannelLabel?: boolean
 }
 
 const ConversationCard = memo(function ConversationCard({
   conversation,
   channel,
+  aiOn,
   isSelected,
   onClick,
   tabIndex,
@@ -38,8 +43,10 @@ const ConversationCard = memo(function ConversationCard({
   isChecked = false,
   onToggleSelect,
   compact = false,
+  showChannelLabel = false,
 }: ConversationCardProps) {
   const { t, language } = useTranslation()
+  const channelLabel = showChannelLabel && channel ? getChannelLabel(channel) : null
   const cardRef = useRef<HTMLDivElement>(null)
 
   // En la columna lateral, el chat abierto (p. ej. desde un deep-link) puede
@@ -163,7 +170,7 @@ const ConversationCard = memo(function ConversationCard({
               <span className={`text-sm truncate min-w-0 ${isUnread ? 'font-semibold text-foreground' : 'font-medium'}`}>
                 {contactName}
               </span>
-              {conversation.aiAutoreplyEnabled && (
+              {aiOn && (
                 <Bot className="size-3.5 shrink-0 text-ai" role="img" aria-label={t("chats.list.aiOn")}>
                   <title>{t("chats.list.aiOn")}</title>
                 </Bot>
@@ -224,10 +231,13 @@ const ConversationCard = memo(function ConversationCard({
           {!compact && conversation.tags && conversation.tags.length > 0 && (
             <TagChips tags={conversation.tags} maxVisible={2} className="mt-2" />
           )}
-          {channel && !compact && (
-            <p className="text-xs text-muted-foreground truncate">
-              {channel.name}
-            </p>
+          {channel && channelLabel && (
+            <span
+              title={channelLabel.full}
+              className={`mt-1.5 block w-fit max-w-full truncate rounded-full border px-1.5 text-[11px] font-medium leading-4 tabular-nums ${channelChipClass(channel.type)}`}
+            >
+              {channelLabel.short}
+            </span>
           )}
         </div>
       </div>
@@ -239,12 +249,14 @@ interface ConversationListboxProps {
   label: string
   conversations: Conversation[]
   channelMap: Map<number, Channel>
+  aiActive: boolean
   selectedConversationId?: number | null
   onConversationClick: (conversationId: number) => void
   selectionMode?: boolean
   selectedIds?: Set<number>
   onToggleSelect?: (conversationId: number) => void
   compact: boolean
+  showChannelLabel: boolean
   className: string
 }
 
@@ -258,12 +270,14 @@ function ConversationListbox({
   label,
   conversations,
   channelMap,
+  aiActive,
   selectedConversationId,
   onConversationClick,
   selectionMode = false,
   selectedIds,
   onToggleSelect,
   compact,
+  showChannelLabel,
   className,
 }: ConversationListboxProps) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -316,11 +330,15 @@ function ConversationListbox({
       onKeyDown={handleKeyDown}
       className={className}
     >
-      {conversations.map((conversation) => (
+      {conversations.map((conversation) => {
+        // Primero el canal del estado de la página: refleja al toque cambios como apagar la IA.
+        const channel = channelMap.get(conversation.channelId) ?? conversation.channel
+        return (
         <ConversationCard
           key={conversation.id}
           conversation={conversation}
-          channel={conversation.channel || channelMap.get(conversation.channelId)}
+          channel={channel}
+          aiOn={aiActive && Boolean(conversation.aiAutoreplyEnabled) && isChannelAiEnabled(channel)}
           isSelected={selectedConversationId === conversation.id}
           onClick={onConversationClick}
           tabIndex={conversation.id === tabStopId ? 0 : -1}
@@ -329,8 +347,10 @@ function ConversationListbox({
           isChecked={selectedIds?.has(conversation.id) ?? false}
           onToggleSelect={onToggleSelect}
           compact={compact}
+          showChannelLabel={showChannelLabel}
         />
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -338,6 +358,8 @@ function ConversationListbox({
 interface ConversationListProps {
   conversations: Conversation[]
   channels: Channel[]
+  /** IA del tenant configurada y prendida; si no, ningún chat muestra el bot activo. */
+  aiActive?: boolean
   isLoading?: boolean
   selectedConversationId?: number | null
   onConversationClick: (conversationId: number) => void
@@ -359,11 +381,14 @@ interface ConversationListProps {
   onLoadMore?: () => void
   /** Variante angosta para la columna junto a un hilo abierto. */
   compact?: boolean
+  /** La lista junta chats de más de un canal: cada tarjeta muestra el suyo. */
+  showChannelLabel?: boolean
 }
 
 export function ConversationList({
   conversations,
   channels,
+  aiActive = true,
   isLoading = false,
   selectedConversationId,
   onConversationClick,
@@ -379,6 +404,7 @@ export function ConversationList({
   isLoadingMore = false,
   onLoadMore,
   compact = false,
+  showChannelLabel = false,
 }: ConversationListProps) {
   const { t } = useTranslation()
   const resolvedEmptyState: NonNullable<ConversationListProps["emptyState"]> = emptyState ?? {
@@ -473,12 +499,14 @@ export function ConversationList({
         label={t("chats.conversationListLabel")}
         conversations={uniqueConversations}
         channelMap={channelMap}
+        aiActive={aiActive}
         selectedConversationId={selectedConversationId}
         onConversationClick={onConversationClick}
         selectionMode={selectionMode}
         selectedIds={selectedIds}
         onToggleSelect={onToggleSelect}
         compact={compact}
+        showChannelLabel={showChannelLabel}
         className={`${compact ? 'space-y-1' : 'space-y-2'} brand:space-y-0`}
       />
       {hasMore && (
@@ -498,9 +526,11 @@ export function ConversationList({
             label={t("chats.messageResults")}
             conversations={uniqueMessageResults}
             channelMap={channelMap}
+            aiActive={aiActive}
             selectedConversationId={selectedConversationId}
             onConversationClick={onConversationClick}
             compact={compact}
+            showChannelLabel={showChannelLabel}
             className="space-y-2 brand:space-y-0"
           />
         </div>

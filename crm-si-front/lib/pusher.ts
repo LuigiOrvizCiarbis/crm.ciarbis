@@ -1,4 +1,4 @@
-import Pusher from "pusher-js";
+import Pusher, { type Channel } from "pusher-js";
 import { workspaceHeaders } from "@/lib/api/auth-token";
 
 let pusherInstance: Pusher | null = null;
@@ -48,4 +48,32 @@ export function disconnectPusher(): void {
     pusherInstance.disconnect();
     pusherInstance = null;
   }
+  channelUsers.clear();
+}
+
+const channelUsers = new Map<string, number>();
+
+/**
+ * Canal compartido entre componentes: cada uno lo pide y lo suelta, y la
+ * desuscripción llega recién con el último (si no, uno dejaría sordo al otro).
+ */
+export function acquireChannel(name: string): { channel: Channel; release: () => void } {
+  const pusher = getPusher();
+  const channel = pusher.subscribe(name);
+  channelUsers.set(name, (channelUsers.get(name) ?? 0) + 1);
+  let released = false;
+
+  const release = () => {
+    if (released) return;
+    released = true;
+    const remaining = (channelUsers.get(name) ?? 1) - 1;
+    if (remaining > 0) {
+      channelUsers.set(name, remaining);
+      return;
+    }
+    channelUsers.delete(name);
+    pusher.unsubscribe(name);
+  };
+
+  return { channel, release };
 }

@@ -1,21 +1,8 @@
-import { Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
+import { AiFeedbackRating, AiInterventionReason, Message, MessageReaction, TranslationLanguage, SharedContact } from "@/data/types";
 import { throwApiError } from "./api-error";
 import { audioExtensionForMime } from "@/lib/audio";
 import { AssetForbiddenError, AssetMissingError } from "./media-assets";
-
-// El grabador guarda el blob como "video/webm" en algunos navegadores (mismo
-// contenedor que un audio-only webm, pero el browser no distingue el track).
-// Sin esto, un audio grabado se clasificaría por defecto como "image" y el
-// backend lo rechazaría.
-const AUDIO_LIKE_MIME_PREFIXES = ["audio/", "video/webm", "video/mp4"];
-
-function resolveMediaType(file: File): "image" | "audio" {
-  if (AUDIO_LIKE_MIME_PREFIXES.some((prefix) => file.type.startsWith(prefix))) {
-    return "audio";
-  }
-
-  return "image";
-}
+import { attachmentKind } from "@/lib/chat-attachments";
 
 /**
  * Nombra el File con una extensión coherente con su mime real antes de
@@ -44,14 +31,14 @@ export async function sendMessage(
   replyToMessageId?: number,
 ) {
   if (media) {
-    const type = resolveMediaType(media);
+    const type = attachmentKind(media);
     const outgoingFile = type === "audio" ? withAudioFilename(media) : media;
     const formData = new FormData();
     formData.append("conversation_id", String(conversationId));
     formData.append("type", type);
     formData.append(type, outgoingFile);
     if (voice) formData.append("voice", "1");
-    if (content && type === "image") formData.append("content", content);
+    if (content && type !== "audio") formData.append("content", content);
     if (replyToMessageId) formData.append("reply_to_message_id", String(replyToMessageId));
 
     const res = await fetch("/api/messages", {
@@ -67,7 +54,7 @@ export async function sendMessage(
       throwApiError(
         res.status,
         data,
-        type === "audio" ? "No se pudo enviar el audio" : "No se pudo enviar la imagen"
+        type === "audio" ? "No se pudo enviar el audio" : type === "document" ? "No se pudo enviar el documento" : "No se pudo enviar la imagen"
       );
     }
     return data.data;
@@ -240,6 +227,47 @@ export async function reactToMessage(messageId: number, emoji: string): Promise<
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) throwApiError(res.status, payload, "No se pudo enviar la reacción");
   return payload.data ?? [];
+}
+
+/**
+ * Califica una respuesta de la IA; el backend la envía como score a Langfuse.
+ * Un 👎 puede llevar qué salió mal, que va como un score aparte.
+ */
+export async function sendAiMessageFeedback(
+  messageId: number,
+  rating: AiFeedbackRating,
+  explanation?: { reason: AiInterventionReason; comment?: string },
+): Promise<void> {
+  const res = await fetch(`/api/messages/${messageId}/ai-feedback`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ rating, ...explanation }),
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throwApiError(res.status, payload, "No se pudo guardar la calificación");
+  }
+}
+
+/** Motivo por el que el operador tomó la conversación, sobre la última respuesta de la IA. */
+export async function sendAiInterventionReason(messageId: number, reason: AiInterventionReason, comment?: string): Promise<void> {
+  const res = await fetch(`/api/messages/${messageId}/ai-intervention-reason`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ reason, comment }),
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throwApiError(res.status, payload, "No se pudo guardar el motivo");
+  }
 }
 
 /**

@@ -8,6 +8,7 @@ use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Exceptions\MetaApiException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\Channel;
@@ -15,9 +16,11 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\InstagramConfig;
 use App\Models\Message;
-use App\Models\PipelineStage;
 use App\Models\User;
+use App\Services\Observability\Langfuse\TraceReference;
+use App\Support\InstagramMessageId;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -92,24 +95,41 @@ class InstagramMessageService
             $tenantId = $channel->tenant_id;
 
             $contact = $this->findOrCreateContact($channel, (string) $igsid);
+            // Lo que escribe el contacto se descarta; los echoes (enviados por el
+            // negocio desde la app de Instagram) se guardan, como en WhatsApp.
+            if (! $isEcho && $contact->isBlocked()) {
+                return null;
+            }
+
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            if ($isEcho) {
+                // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+                $conversation->markReadByNativeAppReply(now());
+            }
 
             $extracted = $this->extractContent($message, $channel, $tenantId);
 
             $created = $this->createMessage([
                 'tenant_id' => $tenantId,
                 'conversation_id' => $conversation->getKey(),
-                'sender_type' => SenderType::CONTACT,
-                'sender_id' => $contact->getKey(),
+                // Los echoes los escribió el negocio: se atribuyen al dueño del
+                // canal, como los echoes de coexistence de WhatsApp.
+                'sender_type' => $isEcho ? SenderType::USER : SenderType::CONTACT,
+                'sender_id' => $isEcho ? $channel->user_id : $contact->getKey(),
                 'content' => $extracted['content'],
                 'message_type' => $extracted['type'],
                 'media_url' => $extracted['media_url'],
                 'media_mime_type' => $extracted['media_mime_type'],
                 'media_filename' => $extracted['media_filename'],
                 'direction' => $isEcho ? MessageDirection::OUTBOUND : MessageDirection::INBOUND,
+                // Los echoes de lo enviado por API ya existen por mid: el que llega acá se escribió en la app.
+                'sent_from_native_app' => $isEcho,
                 'external_id' => $mid,
                 'delivered_at' => now(),
-                'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->getKey(), $message['reply_to']['mid'] ?? null),
+                'reply_to_message_id' => Message::replyTargetIdByExternalId(
+                    $conversation->getKey(),
+                    isset($message['reply_to']['mid']) ? InstagramMessageId::aliases((string) $message['reply_to']['mid']) : null,
+                ),
             ], $isEcho);
 
             if ($created && ! $isEcho) {
@@ -280,22 +300,6 @@ class InstagramMessageService
             ]
         );
 
-        if (! $conversation->pipeline_stage_id) {
-            $defaultStage = PipelineStage::where('tenant_id', $channel->tenant_id)
-                ->whereHas('pipeline', fn ($query) => $query->where('is_default', true))
-                ->where(function ($query) {
-                    $query->where('is_default', true)
-                        ->orWhereNotNull('id');
-                })
-                ->orderByDesc('is_default')
-                ->orderBy('sort_order', 'asc')
-                ->first();
-
-            if ($defaultStage) {
-                $conversation->update(['pipeline_stage_id' => $defaultStage->id]);
-            }
-        }
-
         return $conversation;
     }
 
@@ -404,8 +408,8 @@ class InstagramMessageService
     {
         $externalId = $messageData['external_id'] ?? null;
 
-        // Dedupe optimista: si ya existe ese mid, no reprocesamos.
-        if ($externalId && Message::where('external_id', $externalId)->exists()) {
+        // Dedupe optimista: si ya existe ese mid (o su alias de prefijo), no reprocesamos.
+        if ($externalId && Message::whereIn('external_id', InstagramMessageId::aliases($externalId))->exists()) {
             return null;
         }
 
@@ -437,8 +441,9 @@ class InstagramMessageService
 
         // Handoff: un echo que llegó hasta acá fue tipeado por un humano en la
         // app de Instagram (los echoes de mensajes enviados por la API — CRM o
-        // IA — se dedupean antes por external_id). Si intervino una persona,
-        // el bot se apaga en esta conversación.
+        // IA — se dedupean antes por external_id, incluido su alias de prefijo
+        // vía InstagramMessageId::aliases). Si intervino una persona, el bot se
+        // apaga en esta conversación.
         if ($isEcho) {
             $conversationUpdates['ai_autoreply_enabled'] = false;
         }
@@ -463,7 +468,7 @@ class InstagramMessageService
 
     /**
      * Despacha la auto-respuesta de IA si corresponde: mensaje entrante de
-     * texto/imagen del contacto, conversación con auto-respuesta activa y
+     * texto o media que la IA lee (MessageType::readByAi) del contacto, conversación con auto-respuesta activa y
      * tenant con config de IA habilitada. Mismo criterio y anti-ráfaga
      * (delay + ShouldBeUnique) que el flujo de WhatsApp.
      */
@@ -471,12 +476,12 @@ class InstagramMessageService
     {
         if ($message->direction !== MessageDirection::INBOUND
             || $message->sender_type !== SenderType::CONTACT
-            || ! in_array($message->message_type, [MessageType::Text, MessageType::Image], true)) {
+            || ! in_array($message->message_type, MessageType::readByAi(), true)) {
             return;
         }
 
         $conversation = Conversation::find($message->conversation_id);
-        if (! $conversation || ! $conversation->ai_autoreply_enabled) {
+        if (! $conversation || ! $conversation->aiAutoreplyActive()) {
             return;
         }
 
@@ -524,6 +529,10 @@ class InstagramMessageService
 
         if (! $channel->isActive()) {
             throw new \InvalidArgumentException('El canal de Instagram está desconectado.');
+        }
+
+        if ($conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
         }
 
         $config = $channel->instagramConfig;
@@ -646,6 +655,70 @@ class InstagramMessageService
     }
 
     /**
+     * Instagram sólo recibe PDF como archivo (OutboundDocument lo filtra antes).
+     * Meta descarga el archivo de la URL pública y muestra su nombre.
+     */
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?string $messageTag = null,
+        ?Message $replyTo = null,
+    ): Message {
+        ['page_id' => $pageId, 'recipient_id' => $recipientId, 'token' => $token] =
+            $this->resolveOutboundContext($conversation);
+
+        $externalId = $this->postMessage($pageId, $token, [
+            'recipient' => ['id' => $recipientId],
+            'message' => [
+                'attachment' => [
+                    'type' => 'file',
+                    'payload' => [
+                        'url' => $this->publicMediaUrl($mediaUrl),
+                        'is_reusable' => false,
+                    ],
+                ],
+            ],
+            ...$this->replyToPayload($replyTo),
+        ], $messageTag);
+
+        $filename = basename($localMediaPath);
+
+        // Se guarda apenas Meta devuelve el id: el eco del webhook lo encuentra
+        // por external_id y no lo duplica.
+        $document = $this->persistOutbound($conversation, $user, [
+            'content' => '',
+            'message_type' => MessageType::Document,
+            'external_id' => $externalId,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => $filename,
+            'last_content' => '📄 '.$filename,
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        // Los adjuntos de la Send API no llevan texto: el epígrafe sale como
+        // un mensaje de texto propio, con su id de Meta. El documento ya llegó
+        // al contacto, así que si el texto falla el envío no se da por fallido.
+        if ($caption) {
+            try {
+                $this->sendTextMessageFromCRM($conversation, $caption, $user, $messageTag);
+            } catch (MetaApiException|ConnectionException $e) {
+                Log::warning('No se pudo enviar el epígrafe del documento por Instagram', [
+                    'conversation_id' => $conversation->id,
+                    'document_message_id' => $document->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $document;
+    }
+
+    /**
      * POST al endpoint de mensajes de la página. Devuelve el message_id de Meta.
      * Mapea los errores de Graph a MetaApiException tipada.
      *
@@ -684,7 +757,10 @@ class InstagramMessageService
 
         $base = config('services.facebook.public_media_base_url') ?: config('app.url');
 
-        return rtrim((string) $base, '/').$relativeUrl;
+        // Los documentos conservan su nombre original (espacios, acentos).
+        $path = implode('/', array_map('rawurlencode', explode('/', $relativeUrl)));
+
+        return rtrim((string) $base, '/').$path;
     }
 
     /**
@@ -747,7 +823,7 @@ class InstagramMessageService
      * GenerateAiReplyJob (worker de colas): el timeout de postMessage evita
      * bloquear el worker si Graph se cuelga.
      */
-    public function sendSystemTextMessageFromCRM(Conversation $conversation, string $content): Message
+    public function sendSystemTextMessageFromCRM(Conversation $conversation, string $content, ?TraceReference $aiTrace = null): Message
     {
         ['page_id' => $pageId, 'recipient_id' => $recipientId, 'token' => $token] =
             $this->resolveOutboundContext($conversation);
@@ -766,6 +842,8 @@ class InstagramMessageService
             'delivered_at' => now(),
             'message_type' => MessageType::Text,
             'external_id' => $externalId,
+            'ai_trace_id' => $aiTrace?->traceId,
+            'ai_observation_id' => $aiTrace?->observationId,
         ]);
 
         $conversation->update([

@@ -9,12 +9,15 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\AiProvider;
+use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\TenantAiProviderFactory;
 use App\Services\AiReplyService;
 use App\Support\PermissionCatalog;
 use App\Support\RoleProvisioner;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
@@ -139,6 +142,7 @@ class AiWebsiteContextTest extends TestCase
             app(AiReplyService::class),
             new AiConfig(['system_prompt' => 'Sos el asistente de Acme.', 'website_context' => '## Horarios']),
             $tenant->id,
+            $tenant->name,
             [],
         );
 
@@ -148,7 +152,7 @@ class AiWebsiteContextTest extends TestCase
         );
     }
 
-    private function html(string $body): \GuzzleHttp\Promise\PromiseInterface
+    private function html(string $body): PromiseInterface
     {
         return Http::response(
             "<html><head><title>Repuestos SA</title></head><body>{$body}</body></html>",
@@ -178,6 +182,16 @@ class AiWebsiteContextTest extends TestCase
                 return null;
             }
 
+            public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
+            }
+
+            public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+            {
+                return AiReplyDecision::reply(null);
+            }
+
             public function translate(string $content, string $systemPrompt, string $model): ?string
             {
                 return null;
@@ -200,7 +214,7 @@ class AiWebsiteContextTest extends TestCase
                 return AiVerificationResult::ok();
             }
 
-            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model): AiExtractionResult
+            public function extract(string $text, array $images, array $schema, string $systemPrompt, string $model, ?StructuredOutputSpec $spec = null): AiExtractionResult
             {
                 return AiExtractionResult::failure('unsupported');
             }

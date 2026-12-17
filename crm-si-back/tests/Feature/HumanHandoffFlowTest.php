@@ -22,8 +22,15 @@ use App\Models\User;
 use App\Models\UserNotification;
 use App\Models\WhatsAppConfig;
 use App\Models\WhatsAppWebhookReceipt;
+use App\Services\Ai\AiProvider as AiProviderContract;
+use App\Services\Ai\Providers\AnthropicProvider;
 use App\Services\AiReplyService;
 use App\Services\HumanHandoffService;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -426,7 +433,7 @@ class HumanHandoffFlowTest extends TestCase
         $this->assertStringContainsString(AiReplyService::HANDOFF_RULE, json_encode($sent[1]['system'], JSON_UNESCAPED_UNICODE));
     }
 
-    /** "Quiero cambiar mi turno" no se deriva antes de que el bot vea su agenda. */
+    /** "Quiero cambiar mi turno" no se deriva antes de que el bot vea su agenda: es una sola llamada con todas las herramientas. */
     public function test_handoff_decision_knows_the_agenda_when_scheduling_is_enabled(): void
     {
         $config = AiConfig::withoutGlobalScopes()->create([
@@ -453,18 +460,29 @@ class HumanHandoffFlowTest extends TestCase
             'status' => 'connected',
         ]);
         $this->createMessage(SenderType::CONTACT, MessageDirection::INBOUND);
-        Http::fake(['api.anthropic.com/*' => Http::response([
+        // Con herramientas el loop usa el SDK (Guzzle), que Http::fake no intercepta.
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200, ['Content-Type' => 'application/json'], json_encode([
             'id' => 'msg_1', 'type' => 'message', 'role' => 'assistant',
-            'content' => [['type' => 'text', 'text' => 'Hola']], 'stop_reason' => 'end_turn',
+            'content' => [['type' => 'text', 'text' => 'Hola']], 'stop_reason' => 'end_turn', 'stop_sequence' => null,
             'model' => 'claude-sonnet-5-5', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
-        ])]);
+        ]))]));
+        $stack->push(Middleware::history($history));
+        AnthropicProvider::$testHttpClient = new GuzzleClient(['handler' => $stack]);
 
-        app(AiReplyService::class)->decide($this->conversation, $config->fresh());
+        try {
+            app(AiReplyService::class)->decide($this->conversation, $config->fresh());
+        } finally {
+            AnthropicProvider::$testHttpClient = null;
+        }
 
-        $decision = Http::recorded()->first()[0];
-        $this->assertSame('request_human_handoff', $decision['tools'][0]['name']);
-        $this->assertStringContainsString('## Agenda de turnos', json_encode($decision['system'], JSON_UNESCAPED_UNICODE));
-        $this->assertStringContainsString('reprogramar_turno', json_encode($decision['system'], JSON_UNESCAPED_UNICODE));
+        $this->assertCount(1, $history);
+        $request = json_decode((string) $history[0]['request']->getBody(), true);
+        $toolNames = array_column($request['tools'], 'name');
+        $this->assertContains(AiProviderContract::HANDOFF_TOOL_NAME, $toolNames);
+        $this->assertContains('reprogramar_turno', $toolNames);
+        $this->assertStringContainsString('## Agenda de turnos', $request['system'][0]['text']);
+        $this->assertStringContainsString(AiReplyService::HANDOFF_RULE, $request['system'][0]['text']);
     }
 
     // --- Configuración del canal ------------------------------------------------

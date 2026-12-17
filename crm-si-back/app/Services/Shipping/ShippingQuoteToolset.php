@@ -74,6 +74,7 @@ class ShippingQuoteToolset implements AiToolset
                     ],
                     'required' => ['items', 'postal_code', 'province'],
                 ],
+                readOnly: true,
             ),
         ];
     }
@@ -93,6 +94,11 @@ class ShippingQuoteToolset implements AiToolset
     }
 
     public function fallbackMessage(): ?string
+    {
+        return null;
+    }
+
+    public function deliveredReply(): ?string
     {
         return null;
     }

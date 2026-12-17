@@ -54,6 +54,20 @@ class AiCatalogPostgresSearchTest extends TestCase
         $this->assertSame('Fawna Cachorro', $typo['products'][0]->name);
     }
 
+    public function test_short_terms_do_not_fuzzy_match_longer_words(): void
+    {
+        $tenant = Tenant::create(['name' => 'Tienda']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Bolígrafo con estuche']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Golosinas surtidas']);
+        Product::create(['tenant_id' => $tenant->id, 'name' => 'Sets de mate']);
+
+        // Por trigramas "che" ≈ "estuche" y "gol" ≈ "golosinas" son candidatos, pero sin coincidencia literal se descartan.
+        $this->assertSame(0, $this->search($tenant->id, 'Hola che!')['matches']);
+        $this->assertSame(0, $this->search($tenant->id, 'gol')['matches']);
+        // El plural sí coincide: el candidato por trigramas se conserva.
+        $this->assertSame('Sets de mate', $this->search($tenant->id, 'set')['products'][0]->name);
+    }
+
     public function test_search_indexes_exist(): void
     {
         $names = collect(DB::select("SELECT indexname FROM pg_indexes WHERE tablename = 'products'"))->pluck('indexname');

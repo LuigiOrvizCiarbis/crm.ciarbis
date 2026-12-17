@@ -6,14 +6,16 @@ use App\Enums\AiProvider;
 use App\Http\Controllers\Controller;
 use App\Models\AiConfig;
 use App\Services\Ai\AiProviderFactory;
+use App\Services\Ai\BotPrompt;
 use App\Services\AiReplyService;
+use App\Services\Observability\Langfuse\LangfusePrompts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class AiConfigController extends Controller
 {
-    private const SYSTEM_PROMPT_MAX_LENGTH = 20000;
+    public const SYSTEM_PROMPT_MAX_LENGTH = 20000;
 
     /** Tope de la información del sitio: viaja (cacheada) en cada respuesta. */
     public const WEBSITE_CONTEXT_MAX_LENGTH = 8000;
@@ -69,6 +71,10 @@ class AiConfigController extends Controller
             $config->human_handoff_enabled = $validated['human_handoff_enabled'];
         }
         $config->system_prompt = $validated['system_prompt'] ?? null;
+        // La versión de Langfuse era del texto anterior: langfuse:sync-prompts publica el nuevo.
+        if ($config->isDirty('system_prompt')) {
+            $config->langfuse_prompt_version = null;
+        }
         // Solo se tocan si vienen: los clientes que no los mandan los conservan.
         foreach (['website_url', 'website_context'] as $field) {
             if (array_key_exists($field, $validated)) {
@@ -119,7 +125,7 @@ class AiConfigController extends Controller
      * key nueva si el usuario mandó una; si no, la ya guardada. Así el tenant
      * detecta el problema al configurar, no cuando llega el primer WhatsApp.
      */
-    public function test(Request $request): JsonResponse
+    public function test(Request $request, LangfusePrompts $prompts): JsonResponse
     {
         $user = $request->user();
 
@@ -157,11 +163,12 @@ class AiConfigController extends Controller
         $model = ($validated['model'] ?? null) ?: $provider->defaultModel();
         $systemPrompt = ($validated['system_prompt'] ?? null)
             ?: $config?->system_prompt
-            ?: AiReplyService::DEFAULT_SYSTEM_PROMPT;
+            ?: $prompts->resolve(BotPrompt::DefaultSystemPrompt)->text;
 
         $driver = AiProviderFactory::makeWithKey($provider, $apiKey);
 
-        $result = $driver->verify(trim($systemPrompt), $model);
+        // Mismo reemplazo que en producción: así el conteo de tokens y la caché coinciden.
+        $result = $driver->verify(AiReplyService::withTenantName(trim($systemPrompt), (string) $user->tenant?->name), $model);
 
         return response()->json([
             'data' => [

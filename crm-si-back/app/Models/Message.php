@@ -14,6 +14,9 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * @property ?string $transcript Texto de un audio entrante para la IA; vacío si no se pudo transcribir.
+ */
 class Message extends Model
 {
     use SoftDeletes;
@@ -32,6 +35,7 @@ class Message extends Model
         'media_filename',
         'link_preview_id',
         'direction',
+        'sent_from_native_app',
         'external_id',
         'mail_message_id',
         'mail_parent_message_id',
@@ -43,6 +47,8 @@ class Message extends Model
         'edited_at',
         'original_content',
         'reply_to_message_id',
+        'ai_trace_id',
+        'ai_observation_id',
     ];
 
     /**
@@ -54,6 +60,7 @@ class Message extends Model
         'sender_type',
         'sender_id',
         'direction',
+        'sent_from_native_app',
         'message_type',
         'deleted_at',
     ];
@@ -73,6 +80,7 @@ class Message extends Model
     protected $casts = [
         'sender_type' => SenderType::class,
         'direction' => MessageDirection::class,
+        'sent_from_native_app' => 'boolean',
         'message_type' => MessageType::class,
         'contacts' => 'array',
         'interactive' => 'array',
@@ -85,7 +93,13 @@ class Message extends Model
         'updated_at' => 'datetime',
     ];
 
-    protected $appends = ['media_full_url', 'reaction_summary'];
+    protected $appends = ['media_full_url', 'reaction_summary', 'ai_traced'];
+
+    /**
+     * Los ids de Langfuse no salen al front ni a los broadcasts: alcanza con
+     * saber si el mensaje se puede calificar (ai_traced).
+     */
+    protected $hidden = ['ai_trace_id', 'ai_observation_id'];
 
     public function getMediaFullUrlAttribute(): ?string
     {
@@ -98,6 +112,17 @@ class Message extends Model
         }
 
         return rtrim(config('app.url'), '/').$this->media_url;
+    }
+
+    /**
+     * Path dentro del disco 'public' de la media guardada por el CRM
+     * (media_url "/storage/messages/..."), o null si está en otro host.
+     */
+    public function publicDiskPath(): ?string
+    {
+        $url = (string) $this->media_url;
+
+        return str_starts_with($url, '/storage/') ? substr($url, strlen('/storage/')) : null;
     }
 
     /**
@@ -114,6 +139,18 @@ class Message extends Model
         }
 
         return MessageReaction::summaryFor($this);
+    }
+
+    /** El mensaje lo escribió la IA y tiene trace en Langfuse: se puede calificar. */
+    public function getAiTracedAttribute(): bool
+    {
+        return $this->ai_trace_id !== null;
+    }
+
+    /** Valoraciones de operadores sobre esta respuesta de la IA. */
+    public function aiFeedback(): HasMany
+    {
+        return $this->hasMany(AiMessageFeedback::class);
     }
 
     public function sender(): MorphTo
@@ -195,18 +232,22 @@ class Message extends Model
 
     /**
      * Resuelve el id local del mensaje citado a partir del id externo del canal
-     * (wamid / mid). Acotar por conversación también acota por tenant; un
-     * destino que no está en el CRM devuelve null y no se muestra cita.
+     * (wamid / mid), o de una lista de alias del mismo mensaje. Acotar por
+     * conversación también acota por tenant; un destino que no está en el CRM
+     * devuelve null y no se muestra cita.
+     *
+     * @param  string|list<string>|null  $externalId
      */
-    public static function replyTargetIdByExternalId(int $conversationId, ?string $externalId): ?int
+    public static function replyTargetIdByExternalId(int $conversationId, string|array|null $externalId): ?int
     {
-        if ($externalId === null || $externalId === '') {
+        $ids = array_values(array_filter((array) $externalId, fn ($id) => is_string($id) && $id !== ''));
+        if ($ids === []) {
             return null;
         }
 
         return self::withTrashed()
             ->where('conversation_id', $conversationId)
-            ->where('external_id', $externalId)
+            ->whereIn('external_id', $ids)
             ->value('id');
     }
 
@@ -343,7 +384,7 @@ class Message extends Model
             MessageType::Sticker => '🏷️ Sticker',
             MessageType::Video => '🎥 '.($this->content ?: 'Video'),
             MessageType::Audio => '🎵 Audio',
-            MessageType::Document => '📄 '.($this->content ?: 'Documento'),
+            MessageType::Document => '📄 '.($this->content ?: $this->media_filename ?: 'Documento'),
             MessageType::Contacts => '👤 '.($this->content ?: 'Contactos compartidos'),
             default => $this->content ?? '',
         };

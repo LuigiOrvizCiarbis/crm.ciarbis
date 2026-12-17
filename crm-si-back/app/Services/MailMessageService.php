@@ -8,14 +8,15 @@ use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\MessageSent;
 use App\Events\TenantMessageReceived;
+use App\Exceptions\ContactBlockedException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\MailConfig;
 use App\Models\Message;
-use App\Models\PipelineStage;
 use App\Models\User;
+use App\Services\Observability\Langfuse\TraceReference;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
 use Illuminate\Database\QueryException;
@@ -333,6 +334,11 @@ class MailMessageService
             return false;
         }
 
+        $sender = strtolower($fromEmail);
+        if (Contact::blockedExists($channel->tenant_id, fn ($query) => $query->whereRaw('lower(email) = ?', [$sender])->orWhere('external_id', $sender))) {
+            return false;
+        }
+
         $subject = trim((string) $mail->subject());
         $bodyText = $this->extractBodyText($mail);
         $sanitizedHtml = $this->htmlSanitizer->sanitize($mail->html());
@@ -584,18 +590,6 @@ class MailMessageService
             ]
         );
 
-        if (! $conversation->pipeline_stage_id) {
-            $defaultStage = PipelineStage::where('tenant_id', $channel->tenant_id)
-                ->whereHas('pipeline', fn ($query) => $query->where('is_default', true))
-                ->orderByDesc('is_default')
-                ->orderBy('sort_order', 'asc')
-                ->first();
-
-            if ($defaultStage) {
-                $conversation->update(['pipeline_stage_id' => $defaultStage->id]);
-            }
-        }
-
         return $conversation;
     }
 
@@ -612,7 +606,7 @@ class MailMessageService
         }
 
         $conversation = Conversation::find($message->conversation_id);
-        if (! $conversation || ! $conversation->ai_autoreply_enabled) {
+        if (! $conversation || ! $conversation->aiAutoreplyActive()) {
             return;
         }
 
@@ -651,6 +645,10 @@ class MailMessageService
 
         if (! $channel->isActive()) {
             throw new \InvalidArgumentException('El canal de email está desconectado.');
+        }
+
+        if ($conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
         }
 
         $config = $channel->mailConfig;
@@ -940,6 +938,26 @@ class MailMessageService
         );
     }
 
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user
+    ): Message {
+        return $this->sendAttachmentFromCRM(
+            $conversation,
+            $localMediaPath,
+            $mediaUrl,
+            $mimeType,
+            $caption ?? '',
+            $user,
+            MessageType::Document,
+            '📄 '.($caption ?: basename($localMediaPath)),
+        );
+    }
+
     public function sendAudioMessageFromCRM(
         Conversation $conversation,
         string $localMediaPath,
@@ -1070,7 +1088,7 @@ class MailMessageService
      * Auto-respuesta de IA: igual que el envío manual pero con sender SYSTEM y
      * sin handoff (el bot no se apaga a sí mismo).
      */
-    public function sendSystemTextMessageFromCRM(Conversation $conversation, string $content): Message
+    public function sendSystemTextMessageFromCRM(Conversation $conversation, string $content, ?TraceReference $aiTrace = null): Message
     {
         ['config' => $config, 'to' => $to] = $this->resolveOutboundContext($conversation);
 
@@ -1086,6 +1104,8 @@ class MailMessageService
             'message_type' => MessageType::Text,
             'external_id' => $externalId ?: null,
             'mail_message_id' => $externalId ?: null,
+            'ai_trace_id' => $aiTrace?->traceId,
+            'ai_observation_id' => $aiTrace?->observationId,
         ]);
 
         $conversation->update([

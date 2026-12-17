@@ -4,7 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Services\WooCommerceCatalogWriter;
+use App\Services\Catalog\ManagedProductFields;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,9 +30,7 @@ class ProductResource extends JsonResource
             'requires_shipping' => $this->requires_shipping,
             'custom_data' => $this->custom_data ?? [],
             // Campos que pisa el sync: la UI los muestra bloqueados.
-            'managed_fields' => $this->source === WooCommerceCatalogWriter::SOURCE
-                ? WooCommerceCatalogWriter::managedKeys($this->tenant_id)
-                : [],
+            'managed_fields' => ManagedProductFields::forProduct($this->resource),
             'variants_count' => $this->whenCounted('variants'),
             'variants' => $this->whenLoaded('variants', fn () => $this->variants->map(fn (ProductVariant $variant): array => [
                 'id' => $variant->id,

@@ -16,13 +16,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil } from "lucide-react"
+import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3 } from "lucide-react"
 import { contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, type ContactFilters } from "./contacts/contactFilters"
+import { ContactStagePicker } from "./contacts/ContactStagePicker"
+import { ContactOpportunitiesSection } from "./contacts/ContactOpportunitiesSection"
+import { matchesStageKeys, type OpportunitiesUpdate } from "./contacts/useContactOpportunityActions"
+import { useStageNames } from "@/hooks/usePipelineCatalog"
+import { cn } from "@/lib/utils"
 import { ActiveFiltersBar } from "./contacts/ActiveFiltersBar"
 import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
+import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
-import { ContactPipelineDialog } from "@/components/contact-pipeline-dialog"
-import { updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactUpdate } from "@/lib/api/contacts"
+import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { useBlockContact } from "./contacts/BlockContactDialog"
 import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
@@ -47,6 +53,10 @@ const UniversalImportDialog = dynamic(
 )
 const BulkTagsDialog = dynamic(
   () => import("./contacts/bulk-tags-dialog").then((module) => module.BulkTagsDialog),
+  { ssr: false },
+)
+const BulkStageDialog = dynamic(
+  () => import("./opportunities/BulkStageDialog").then((module) => module.BulkStageDialog),
   { ssr: false },
 )
 const ExtractDocumentDialog = dynamic(
@@ -79,6 +89,8 @@ interface Contact {
     last_message_content: string
   }>
   tags?: Tag[]
+  opportunities?: ContactOpportunity[]
+  blocked_at?: string | null
 }
 
 const DEFAULT_FORM: { name: string; phone: string; email: string; source: string; custom_data: Record<string, unknown> } = {
@@ -101,7 +113,7 @@ const sourceLabels: Record<string, string> = {
   manual: "Manual",
 }
 
-type ColumnId = "contact" | "phone" | "email" | "source" | "tags" | "lastContact" | "actions" | `custom:${string}`
+type ColumnId = "contact" | "phone" | "email" | "source" | "tags" | "stage" | "lastContact" | "actions" | `custom:${string}`
 type SortField = "name" | "phone" | "email" | "source" | "updated_at" | `custom:${string}`
 type SortDirection = "asc" | "desc"
 
@@ -118,6 +130,7 @@ const DEFAULT_COLUMNS: Column[] = [
   { id: "email", labelKey: "contactsPage.table.email", width: "220px", minWidth: "180px" },
   { id: "source", labelKey: "contactsPage.table.source", width: "140px", minWidth: "120px" },
   { id: "tags", labelKey: "Etiquetas", width: "210px", minWidth: "180px" },
+  { id: "stage", labelKey: "contactsPage.stage.column", width: "200px", minWidth: "160px" },
   { id: "lastContact", labelKey: "contactsPage.table.lastContact", width: "150px", minWidth: "130px" },
   { id: "actions", labelKey: "contactsPage.table.actions", width: "150px", minWidth: "130px" },
 ]
@@ -216,12 +229,15 @@ interface ContactsListProps {
   onFiltersChange: (filters: ContactFilters) => void
   /** Avisa que se crearon, editaron, borraron o importaron contactos (p. ej. para refrescar métricas). */
   onContactsChanged?: () => void
+  /** Total de contactos con los filtros actuales (botón "Ver N contactos" del filtro en teléfono). */
+  onTotalChange?: (total: number) => void
 }
 
 export function ContactsList({
   filters,
   onFiltersChange,
   onContactsChanged,
+  onTotalChange,
 }: ContactsListProps) {
   const { t, language } = useTranslation()
   const router = useRouter()
@@ -274,11 +290,14 @@ export function ContactsList({
 
   const [deleteContact, setDeleteContact] = useState<Contact | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [pipelineContact, setPipelineContact] = useState<Contact | null>(null)
   const [taskContact, setTaskContact] = useState<Contact | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkFieldsOpen, setBulkFieldsOpen] = useState(false)
+  const [bulkStageOpen, setBulkStageOpen] = useState(false)
+  const canChangeStage = usePermission("opportunities.change_stage")
+  const canCreateOpportunity = usePermission("opportunities.create")
+  const canBulkStage = canChangeStage || canCreateOpportunity
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
@@ -475,6 +494,7 @@ export function ContactsList({
         from: result.meta?.from ?? 0,
         to: result.meta?.to ?? 0,
       })
+      onTotalChange?.(result.meta?.total ?? 0)
     } catch (err) {
       if (controller.signal.aborted) return
       setError(err instanceof Error ? err.message : "No se pudieron cargar los contactos.")
@@ -484,7 +504,7 @@ export function ContactsList({
         setLoading(false)
       }
     }
-  }, [contactsQuery, page])
+  }, [contactsQuery, page, onTotalChange])
 
   const refreshAfterChange = (): void => {
     void fetchContacts()
@@ -674,16 +694,31 @@ export function ContactsList({
     setProfileContact((prev) => (prev?.id === contactId ? { ...prev, tags } : prev))
   }
 
+  const updateContactOpportunities = (contactId: number, update: OpportunitiesUpdate): void => {
+    const apply = <T extends Contact>(contact: T): T => ({ ...contact, opportunities: update(contact.opportunities ?? []) })
+    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? apply(contact) : contact)))
+    setProfileContact((prev) => (prev?.id === contactId ? apply(prev) : prev))
+  }
+
   const updateContactAvatar = (contactId: number, avatar: ContactAvatarPayload): void => {
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, ...avatar } : contact)))
     setProfileContact((prev) => (prev?.id === contactId ? { ...prev, ...avatar } : prev))
   }
+
+  const { toggleBlock, canBlock, pending: blockPending, dialog: blockDialog } = useBlockContact({
+    onChanged: (updated) => {
+      const blockedAt = updated.blocked_at ?? null
+      setContacts((prev) => prev.map((contact) => (contact.id === updated.id ? { ...contact, blocked_at: blockedAt } : contact)))
+      setProfileContact((prev) => (prev?.id === updated.id ? { ...prev, blocked_at: blockedAt } : prev))
+    },
+  })
 
   const filteredContacts = contacts
   const isInitialLoading = loading && contacts.length === 0 && !error
   // Distingue "no hay resultados para estos filtros" de "todavía no hay contactos".
   const hasActiveFilters = hasActiveContactFilters(filters)
   const onlySearchActive = hasActiveFilters && !hasActiveContactFilters({ ...filters, search: "" })
+  const stageNames = useStageNames(filters.stages, t("contactsPage.stage.filterNone"))
 
   const renderCell = (contact: Contact, columnId: ColumnId): React.ReactNode => {
     switch (columnId) {
@@ -713,7 +748,14 @@ export function ContactsList({
                 onEditStart={() => setEditingCell({ contactId: contact.id, field: "name" })}
                 onCancel={() => setEditingCell(null)}
                 onSave={(val) => handleCellSave(contact, "name", val)}
-                renderDisplay={(val) => <p className="font-semibold text-sm truncate">{val}</p>}
+                renderDisplay={(val) => (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <p className="font-semibold text-sm truncate">{val}</p>
+                    {contact.blocked_at && (
+                      <Badge variant="destructive" className="shrink-0 px-1.5 py-0 text-[10px]">Bloqueado</Badge>
+                    )}
+                  </div>
+                )}
                 className="px-1"
               />
               {contact.conversations && contact.conversations.length > 0 ? (
@@ -805,6 +847,15 @@ export function ContactsList({
             />
           </div>
         )
+      case "stage":
+        return (
+          <ContactStagePicker
+            contact={contact}
+            opportunities={contact.opportunities ?? []}
+            onChange={(update) => updateContactOpportunities(contact.id, update)}
+            onSaved={onContactsChanged}
+          />
+        )
       case "lastContact":
         return <span className="text-sm text-muted-foreground tabular-nums">{getLastContact(contact)}</span>
       case "actions": {
@@ -859,9 +910,15 @@ export function ContactsList({
                   Extraer datos de un PDF
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setTaskContact(contact)}>Crear tarea</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setPipelineContact(contact)}>
-                  Agregar a un embudo
-                </DropdownMenuItem>
+                {canBlock && (
+                  <DropdownMenuItem
+                    className={contact.blocked_at ? undefined : "text-destructive focus:text-destructive"}
+                    disabled={blockPending}
+                    onSelect={() => toggleBlock(contact)}
+                  >
+                    {contact.blocked_at ? "Desbloquear" : "Bloquear"}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
                   onClick={() => setDeleteContact(contact)}
@@ -1046,11 +1103,20 @@ export function ContactsList({
         <>
           <h3 className="text-lg font-medium text-foreground mb-2">{t("contactsPage.filters.active.noResults")}</h3>
           <p className="text-muted-foreground">
-            {filters.search ? "Probá con otros términos de búsqueda o ajustá los filtros." : "Probá ajustando o quitando los filtros."}
+            {filters.stages.length > 0
+              ? t("contactsPage.stage.emptyFiltered", { stages: filters.stages.map((key) => stageNames[key] ?? "…").join(", ") })
+              : filters.search ? "Probá con otros términos de búsqueda o ajustá los filtros." : "Probá ajustando o quitando los filtros."}
           </p>
-          <Button variant="outline" className="mt-4" onClick={() => onFiltersChange(EMPTY_CONTACT_FILTERS)}>
-            {onlySearchActive ? "Limpiar búsqueda" : t("contactsPage.filters.active.clearAll")}
-          </Button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {filters.stages.length > 0 && hasActiveContactFilters({ ...filters, stages: [] }) && (
+              <Button variant="outline" onClick={() => onFiltersChange({ ...filters, stages: [] })}>
+                {t("contactsPage.stage.clearFilter")}
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => onFiltersChange(EMPTY_CONTACT_FILTERS)}>
+              {onlySearchActive ? "Limpiar búsqueda" : t("fieldFilters.active.clearAll")}
+            </Button>
+          </div>
         </>
       ) : (
         <>
@@ -1126,6 +1192,12 @@ export function ContactsList({
             <Tags className="h-4 w-4" aria-hidden="true" />
             {t("contactsPage.bulk.editTags")}
           </Button>
+          {canBulkStage && (
+            <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setBulkStageOpen(true)}>
+              <Columns3 className="h-4 w-4" aria-hidden="true" />
+              {t("contactsPage.bulk.editStage")}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -1188,7 +1260,8 @@ export function ContactsList({
         <BulkTagsDialog
           open
           onOpenChange={setBulkTagsOpen}
-          selectedIds={Array.from(selectedIds)}
+          count={selectedIds.size}
+          onApply={(change) => bulkUpdateContactTags({ ids: Array.from(selectedIds), ...change })}
           onSuccess={() => {
             setSelectedIds(new Set())
             refreshAfterChange()
@@ -1207,6 +1280,20 @@ export function ContactsList({
           refreshAfterChange()
         }}
       />
+
+      {bulkStageOpen ? (
+        <BulkStageDialog
+          open
+          onOpenChange={setBulkStageOpen}
+          description={t("contactsPage.bulk.stage.subtitle", { count: selectedIds.size })}
+          hint={t("contactsPage.bulk.stage.hint")}
+          onApply={(stageId, value) => bulkUpdateContactStage({ ids: Array.from(selectedIds), pipeline_stage_id: stageId, value })}
+          onSuccess={(failedIds) => {
+            setSelectedIds(new Set(failedIds))
+            refreshAfterChange()
+          }}
+        />
+      ) : null}
 
 
       {isInitialLoading ? (
@@ -1228,7 +1315,13 @@ export function ContactsList({
               const mailHref = contact.email ? `mailto:${contact.email}` : undefined
 
               return (
-                <div key={contact.id} className="rounded-lg border bg-card p-4 shadow-sm">
+                <div
+                  key={contact.id}
+                  className={cn(
+                    "rounded-lg border bg-card p-4 shadow-sm transition-opacity duration-200 motion-reduce:transition-none",
+                    !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
+                  )}
+                >
                   <div className="flex items-start gap-3">
                     <button
                       type="button"
@@ -1250,6 +1343,15 @@ export function ContactsList({
                       <p className="mt-1 truncate text-xs text-muted-foreground">
                         {conversation?.last_message_content || "Sin conversación"}
                       </p>
+                      <div className="mt-2 -ml-1">
+                        <ContactStagePicker
+                          contact={contact}
+                          opportunities={contact.opportunities ?? []}
+                          onChange={(update) => updateContactOpportunities(contact.id, update)}
+                          onSaved={onContactsChanged}
+                          variant="card"
+                        />
+                      </div>
                     </div>
                     <Checkbox
                       checked={selectedIds.has(contact.id)}
@@ -1320,6 +1422,11 @@ export function ContactsList({
             selectable
             selectedIds={selectedIds}
             onSelectedIdsChange={(ids) => setSelectedIds(new Set(Array.from(ids, Number)))}
+            // La fila que deja de coincidir con el filtro de etapa queda atenuada hasta el próximo fetch.
+            rowClassName={(contact) => cn(
+              "group/row transition-opacity duration-200 motion-reduce:transition-none",
+              !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
+            )}
             reorderable
             onColumnOrderChange={(orderedIds) => setColumns((current) => orderedIds
               .map((id) => current.find((column) => column.id === id))
@@ -1463,6 +1570,9 @@ export function ContactsList({
                 />
                 <div>
                   <h3 className="text-lg font-semibold">{profileContact.name}</h3>
+                  {profileContact.blocked_at && (
+                    <Badge variant="destructive" className="mr-1.5">Bloqueado</Badge>
+                  )}
                   <Badge className={channelChipClass(profileContact.source)} variant="outline">
                     {sourceLabels[profileContact.source] || profileContact.source}
                   </Badge>
@@ -1507,6 +1617,13 @@ export function ContactsList({
                     buttonLabel="Gestionar etiquetas"
                   />
                 </div>
+                <ContactOpportunitiesSection
+                  key={profileContact.id}
+                  contact={profileContact}
+                  opportunities={profileContact.opportunities ?? []}
+                  onChange={(update) => updateContactOpportunities(profileContact.id, update)}
+                  onSaved={onContactsChanged}
+                />
                 <div className="flex items-center gap-3">
                   <Calendar className="w-4 h-4 text-muted-foreground" />
                   <div>
@@ -1542,6 +1659,18 @@ export function ContactsList({
                   setProfileOpen(false)
                   setTimeout(() => openEditDialog(profileContact), 300)
                 }}>Editar</Button>
+                {canBlock && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={cn("flex-1", !profileContact.blocked_at && "text-destructive hover:text-destructive")}
+                    disabled={blockPending}
+                    onClick={() => toggleBlock(profileContact)}
+                  >
+                    {blockPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    {profileContact.blocked_at ? "Desbloquear" : "Bloquear"}
+                  </Button>
+                )}
                 <Button variant="destructive" size="sm" className="flex-1" onClick={() => {
                   setProfileOpen(false)
                   setTimeout(() => setDeleteContact(profileContact), 300)
@@ -1551,16 +1680,6 @@ export function ContactsList({
           )}
         </SheetContent>
       </Sheet>
-
-      <ContactPipelineDialog
-        contact={pipelineContact}
-        open={Boolean(pipelineContact)}
-        onOpenChange={(open) => { if (!open) setPipelineContact(null) }}
-        onSaved={() => {
-          addToast({ type: "success", title: "Oportunidad actualizada", description: `${pipelineContact?.name} quedó en el embudo seleccionado.` })
-          setPipelineContact(null)
-        }}
-      />
 
       {taskContact ? (
         <NewTaskModal
@@ -1618,6 +1737,8 @@ export function ContactsList({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {blockDialog}
 
       {/* AlertDialog Eliminar */}
       <AlertDialog open={!!deleteContact} onOpenChange={(open) => { if (!open && !deleting) setDeleteContact(null) }}>

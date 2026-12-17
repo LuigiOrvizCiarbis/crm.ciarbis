@@ -28,4 +28,11 @@ interface AiToolset
      * modelo no llegó a redactar la respuesta; null si no corresponde.
      */
     public function fallbackMessage(): ?string;
+
+    /**
+     * El texto que una herramienta ya le mandó al cliente como respuesta de
+     * esta generación (p. ej. el catálogo con el texto del modelo), o null.
+     * Con texto, el loop termina sin otra vuelta y no sale un mensaje aparte.
+     */
+    public function deliveredReply(): ?string;
 }

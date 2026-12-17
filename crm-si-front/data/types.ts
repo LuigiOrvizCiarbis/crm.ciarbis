@@ -60,6 +60,7 @@ export interface Channel {
     last_synced_at: string | null
     last_error: string | null
   }
+  /** Puede venir null: el backend no siempre resuelve el usuario que conectó el canal. */
   user: {
     id: number
     tenant_id: number
@@ -68,11 +69,13 @@ export interface Channel {
     role: number
     created_at: string
     updated_at: string
-  }
+  } | null
   conversations_count?: number
   phone?: string
   handoff_responsible_user_id?: number | null
   handoff_whatsapp_alert_enabled?: boolean
+  /** Corte general del agente de IA en el canal; ausente cuenta como prendido. */
+  ai_enabled?: boolean
   users?: Array<{ id: number; name: string; email: string }>
 }
 
@@ -115,7 +118,7 @@ export interface Conversation {
   contact_id?: number
   // null en conversaciones de grupo (kind === "group"): un grupo no tiene un
   // contacto único, ver whatsapp-group-panel / conversation-header.
-  contact: {id: string, name: string, phone?: string, avatar_url?: string | null} | null
+  contact: {id: string, name: string, phone?: string, email?: string | null, avatar_url?: string | null, blocked_at?: string | null} | null
   kind?: "direct" | "group"
   group?: WhatsAppGroupSummary
   last_message: string
@@ -194,7 +197,7 @@ export interface TemplateComponent {
   format?: string
   parameters?: { type: string; text?: string }[]
   /** Ejemplos enviados a revisión; en encabezados con media, `header_handle` trae la URL del ejemplo. */
-  example?: { header_handle?: string[] }
+  example?: { header_handle?: string[]; body_text_named_params?: { param_name: string; example: string }[] }
   buttons?: {
     /** QUICK_REPLY | URL | PHONE_NUMBER | COPY_CODE | FLOW */
     type: string
@@ -399,6 +402,27 @@ export type MessageInteractive =
       whatsapp_flow_id: number
       button: { text: string; url: string } | null
     }
+  | {
+      /** Catálogo completo de WhatsApp (`catalog_message`). */
+      kind: "catalog"
+      retailer_ids: string[]
+    }
+  | {
+      /** Fichas de productos (`product` / `product_list`) que llegaron al cliente. */
+      kind: "products"
+      retailer_ids: string[]
+      /** Falta en los mensajes enviados antes de guardar las fichas. */
+      items?: MessageCatalogItem[]
+    }
+
+export interface MessageCatalogItem {
+  retailer_id: string
+  name: string
+  /** Atributos de la variante, p. ej. "Talle: 4". */
+  variant: string | null
+  price: string | null
+  image_url: string | null
+}
 
 export interface FlowResponseGroup {
   key: string
@@ -419,6 +443,8 @@ export interface WhatsAppTemplate {
     | "IN_APPEAL" | "PENDING_DELETION" | "DELETED" | "PAUSED" | "LIMIT_EXCEEDED" | "UNKNOWN"
   rejected_reason?: string | null
   components: TemplateComponent[]
+  /** Archivo del espacio que se manda en el encabezado cuando el envío no elige otro. */
+  default_header_asset_id?: number | null
   synced_at: string
   created_at: string
   updated_at: string
@@ -463,7 +489,17 @@ export interface WhatsAppCheckoutSummary {
   order_admin_url: string | null
 }
 
+/** Calificación del operador sobre una respuesta de la IA: 👍 = 1, 👎 = -1. */
+export type AiFeedbackRating = 1 | -1
+
+/** Por qué el operador tomó una conversación que atendía la IA (categorías del score en Langfuse). */
+export type AiInterventionReason = "wrong_answer" | "missing_info" | "customer_asked_human" | "other"
+
 export interface Message {
+  /** True si el mensaje lo generó la IA y tiene trace en Langfuse. */
+  ai_traced?: boolean
+  /** Calificación del usuario actual (sólo viene en el listado de mensajes). */
+  ai_feedback?: { rating: AiFeedbackRating }[]
   id: number
   conversation_id: number
   content: string
@@ -482,6 +518,9 @@ export interface Message {
   // batch y se adjunta al serializar.
   sender?: { id: number; name: string } | null
   direction: "inbound" | "outbound"
+  // Saliente escrito en la app nativa del canal (WhatsApp Business, Instagram,
+  // Messenger) y no en el CRM: Meta no dice quién, sender_id es el dueño del canal.
+  sent_from_native_app?: boolean
   // wamid de WhatsApp. Lo necesita canReact: sin esto, Meta no sabe a qué
   // mensaje reaccionar.
   external_id?: string | null
@@ -513,6 +552,7 @@ export interface MessageReplyPreview {
   sender_id?: number | null
   sender?: { id: number; name: string } | null
   direction: Message["direction"]
+  sent_from_native_app?: boolean
   media_url?: string | null
   media_full_url?: string | null
   media_mime_type?: string | null
@@ -558,7 +598,7 @@ export interface ScheduledMessage {
   conversation_id: number
   user_id: number
   user?: { id: number; name: string }
-  message_type: "text" | "image" | "audio"
+  message_type: "text" | "image" | "audio" | "document"
   content: string | null
   media_url: string | null
   media_mime: string | null

@@ -13,6 +13,10 @@ export type NotificationType =
   | "channel.token_invalid"
   | "trial.expiring"
   | "scheduled_message.failed"
+  | "lead.stage_suggested"
+  | "lead.stage_changed"
+  | "zonaprop.found"
+  | "zonaprop.failed"
 
 export const NOTIFICATION_TYPES: NotificationType[] = [
   "message.received",
@@ -25,6 +29,10 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "channel.token_invalid",
   "trial.expiring",
   "scheduled_message.failed",
+  "lead.stage_suggested",
+  "lead.stage_changed",
+  "zonaprop.found",
+  "zonaprop.failed",
 ]
 
 /** Campos que arma DomainNotifier / NotifyInboundMessageJob; cada tipo usa un subconjunto. */
@@ -40,6 +48,14 @@ export interface AppNotificationData {
   channel_name?: string
   days_left?: number
   error_message?: string | null
+  /** Calificador de IA: de qué etapa a cuál y por qué. */
+  from_stage?: string | null
+  to_stage?: string | null
+  reason?: string | null
+  /** ZonaProp: inmobiliaria encontrada (found) o mensaje final listo para mostrar (failed). */
+  publisher_name?: string
+  total?: number
+  error?: string
   [key: string]: unknown
 }
 

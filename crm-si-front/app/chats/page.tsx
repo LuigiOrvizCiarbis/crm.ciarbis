@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic"
 import { SidebarLayout } from "@/components/SidebarLayout"
 import { BrandPilot } from "@/components/brand/BrandPilot"
-import { ChatFilters } from "@/components/chat/ChatFilters"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -29,9 +28,9 @@ const NewGroupDialog = dynamic(
 )
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
-import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error"
-import { FilterType, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
-import { ChannelType, filterTypeToChannelType } from "@/data/enums"
+import type { ChannelErrorDetail } from "@/lib/channel-error"
+import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { ChatQuickBar } from "@/components/ChatQuickBar"
@@ -42,9 +41,13 @@ import {
   bulkAiAutoreplyConversations,
   bulkDeleteConversations,
   bulkMarkReadConversations,
+  bulkUpdateConversationStage,
   ConversationUnavailableError,
   getConversationMessages,
   getConversationsCursorPage,
+  getConversationCounts,
+  type ConversationCounts,
+  type ConversationListFilters,
   getConversationWithMessages,
   markConversationAsRead,
   markConversationAsUnread,
@@ -58,6 +61,10 @@ const BulkTagsConversationsDialog = dynamic(
 )
 const BulkAssignConversationsDialog = dynamic(
   () => import("@/components/chat/BulkAssignConversationsDialog").then(m => m.BulkAssignConversationsDialog),
+  { loading: () => null }
+)
+const BulkStageDialog = dynamic(
+  () => import("@/components/opportunities/BulkStageDialog").then(m => m.BulkStageDialog),
   { loading: () => null }
 )
 const BroadcastDialog = dynamic(
@@ -75,7 +82,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 
-import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, type SendMailMessageInput } from "@/lib/api/messages"
+import { sendMessage, sendContactsMessage, saveSharedContact, sendMailMessage, editMessage, deleteMessage, translateMessage, reactToMessage, sendAiMessageFeedback, sendAiInterventionReason, type SendMailMessageInput } from "@/lib/api/messages"
 import { sendFlowMessage, type SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ConversationHeader } from "@/components/chat/ConversationHeader"
 import { PendingAiBookingsBanner } from "@/components/chat/PendingAiBookingsBanner"
@@ -87,21 +94,22 @@ import { applyReactionToggle } from "@/components/chat/messageThreadUtils"
 import { MessageInput } from "@/components/chat/MessageInput"
 import { toReplyPreview } from "@/components/chat/QuotedMessage"
 import { MailMessageInput } from "@/components/chat/MailMessageInput"
+import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
+import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
-import { FilteredConversationsHeader } from "@/components/chat/FilteredConversationsHeader"
-import { ChannelsList } from "@/components/chat/ChannelsList"
-import { getChannels, updateChannelName, updateChannelHandoffSettings, syncMailChannel, disconnectChannel, type ChannelHandoffSettings } from "@/lib/api/channels"
+import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
+import { getChannels, getChannelsWithAiStatus, type TenantAiStatus } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
 import { updateWhatsAppGroup } from "@/lib/api/whatsapp-groups"
 import { isExpectedBusinessErrorMessage } from "@/lib/observability/sentry"
-import { ChannelHeader } from "@/components/chat/AccountHeader"
-import { useConversationFilters } from "@/hooks/useConversationFilters"
+import { useChatsChannelScope } from "@/hooks/useChatsChannelScope"
+import { normalizeScope, resolveScopeChannelIds, scopeTypeOf, type ScopeChannelType } from "@/lib/chats/channel-scope"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
-import { StageFilterMenu, matchesStageFilter, stageKeysOf } from "@/components/chat/StageFilterMenu"
-import { AdFilterMenu, adKeysOf, matchesAdFilter } from "@/components/chat/AdFilterMenu"
+import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilterMenu"
+import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useSSEMessages, type MessageStatusUpdate, type MessageReactionUpdate, type HumanHandoffUpdate } from "@/hooks/useSSEMessages"
-import { useTenantSSE } from "@/hooks/useTenantSSE"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
 import { getPusher } from "@/lib/pusher"
 import { cancelManualAiDraft, getManualAiDraft, requestManualAiDraft, type ManualAiDraft } from "@/lib/api/manual-ai-drafts"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -120,6 +128,7 @@ import { useNotificationsStore } from "@/store/useNotificationsStore"
 import { useScheduledMessages } from "@/hooks/useScheduledMessages"
 import { useMessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { createScheduledMessage, supportsScheduledMessages } from "@/lib/api/scheduled-messages"
+import { attachmentKind } from "@/lib/chat-attachments"
 import { ScheduledMessagesBar } from "@/components/chat/ScheduledMessagesBar"
 import { EmptyState } from "@/components/EmptyState"
 import { SkeletonList } from "@/components/Skeleton"
@@ -137,17 +146,17 @@ import {
   MessageCircle,
   MailOpen,
   Megaphone,
-  Menu,
   MoreHorizontal,
   Search,
   Tags,
   Trash2,
   UserPlus,
+  Columns3,
   Users,
   X,
   Zap,
 } from "lucide-react"
-import { channelIconClass } from "@/lib/utils/channelHelpers"
+import { channelIconClass, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 /** Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones. */
 function matchesConversationView(conversation: Conversation, view: ConversationView): boolean {
@@ -171,6 +180,14 @@ function matchesConversationView(conversation: Conversation, view: ConversationV
  * conversaciones se filtran como "facebook" (que es el ChannelType).
  */
 type ConnectableChannel = "whatsapp" | "instagram" | "messenger" | "mail"
+
+/** Reconectar un canal es volver a conectarlo con su proveedor: Facebook entra por Messenger. */
+const CONNECTABLE_BY_SCOPE_TYPE: Record<ScopeChannelType, ConnectableChannel> = {
+  whatsapp: "whatsapp",
+  instagram: "instagram",
+  facebook: "messenger",
+  mail: "mail",
+}
 
 type BroadcastTarget =
   | { channelId: number; ids: number[]; skippedCount: number }
@@ -196,7 +213,6 @@ interface ChatsCompactHeaderProps {
   searchQuery: string
   onSearchChange: (query: string) => void
   onConnectChannel: (channelType?: ConnectableChannel) => void
-  onOpenChannels: () => void
   /**
    * En mobile la vista es una pila: al abrir un hilo, la lista de
    * conversaciones deja de estar en pantalla y este encabezado pierde sentido
@@ -210,7 +226,6 @@ function ChatsCompactHeader({
   searchQuery,
   onSearchChange,
   onConnectChannel,
-  onOpenChannels,
   hideOnMobile = false,
 }: ChatsCompactHeaderProps) {
   const { t } = useTranslation()
@@ -221,15 +236,6 @@ function ChatsCompactHeader({
       }`}
     >
       <div className="flex h-18.75 items-center gap-3 px-4 md:px-6">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onOpenChannels}
-          aria-label={t("chats.openChannels")}
-          className="md:hidden"
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
         {/* Sin ícono ni subtítulo: el ✦ es el símbolo de la IA, y "Bandeja omnicanal" repetía el título. */}
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-foreground">Chats</h1>
 
@@ -298,6 +304,32 @@ function ChatsCompactHeader({
 
 const EMPTY_MESSAGES: Message[] = []
 
+/** Lo necesario para reintentar un envío fallido sin volver a adjuntar el archivo. */
+interface PendingSend {
+  conversationId: number
+  content: string
+  media?: File
+  voice: boolean
+  replyTo: Message | null
+  /** Vista previa de la conversación antes del envío, para volver a ella si falla. */
+  previousPreview?: string
+  /** blob: del adjunto que muestra la burbuja optimista; se revoca cuando la burbuja ya no lo usa. */
+  previewUrl?: string
+}
+
+/** Vista previa del último mensaje en la lista de conversaciones. */
+function outgoingPreview(content: string, media?: File): string {
+  if (!media) return content
+  switch (attachmentKind(media)) {
+    case "audio":
+      return "🎵 Audio"
+    case "document":
+      return `📄 ${content || media.name}`
+    default:
+      return `📷 ${content || "Imagen"}`
+  }
+}
+
 /**
  * Reemplaza sólo el mensaje que coincide. Sin coincidencia o sin cambios devuelve
  * la misma conversación: React no re-renderiza y las demás burbujas (memoizadas)
@@ -356,6 +388,7 @@ export default function ChatsPage() {
   const canUpdateChannels = (permissions ?? []).includes("channels.update")
   const canDisconnectChannels = (permissions ?? []).includes("channels.disconnect")
   const canCreateGroups = (permissions ?? []).includes("whatsapp_groups.create")
+  const canChangeStage = (permissions ?? []).includes("conversations.change_stage")
 
   const chatIdFromUrl = searchParams.get("chat")
 
@@ -364,16 +397,12 @@ export default function ChatsPage() {
   const chatIdNumber = chatIdFromUrl ? parseInt(chatIdFromUrl, 10) : null
 
 
-  const [selectedChannel, setSelectedChannel] = useState<number | null>(null)
-  const [selectedChannelId, setSelectedChannelId] = useState<number | null>(null)
   const [isContactInfoOpen, setIsContactInfoOpen] = useState(false)
   // Conversación con el buscador del hilo abierto: con el id (y no un booleano) cambiar de chat lo cierra solo.
   const [threadSearchFor, setThreadSearchFor] = useState<number | null>(null)
   const contactInfoTriggerRef = useRef<HTMLElement | null>(null)
   const isLgViewport = useSyncExternalStore(subscribeToLgViewport, getLgViewportSnapshot, getLgViewportServerSnapshot)
-  const [isChannelsSheetOpen, setIsChannelsSheetOpen] = useState(false)
   const [isMailConnectOpen, setMailConnectOpen] = useState(false)
-  const [activeFilter, setActiveFilter] = useState<FilterType>("todos")
   const [tagFilterSlugs, setTagFilterSlugs] = useState<string[]>([])
   const [stageFilter, setStageFilter] = useState<string[]>([])
   const [adFilter, setAdFilter] = useState<string[]>([])
@@ -383,10 +412,13 @@ export default function ChatsPage() {
   const [messageSearchResults, setMessageSearchResults] = useState<Conversation[]>([])
   const [isSearchingMessages, setIsSearchingMessages] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [isChannelsLoading, setIsChannelsLoading] = useState(false)
+  // true desde el inicio: la bandeja espera los canales para resolver una selección por tipo.
+  const [isChannelsLoading, setIsChannelsLoading] = useState(true)
   // Escribe el borrador del composer sin suscribirse: tipear no re-renderiza la página.
   const setMessage = useComposerStore((state) => state.setDraft)
   const [channels, setChannels] = useState<Channel[]>([])
+  // "active" hasta que llegan los canales: mantiene los switches como estaban antes de saberlo.
+  const [tenantAiStatus, setTenantAiStatus] = useState<TenantAiStatus>("active")
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null)
   const [selectedConversationId, setSelectedConversationId] = useState<number | null>(chatIdNumber)
@@ -403,6 +435,7 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
 
   const hotkeyExpansionContext = useMemo(() => ({
     contactName: (currentConversation ?? activeConversation)?.contact?.name ?? null,
@@ -478,6 +511,17 @@ export default function ChatsPage() {
     setCurrentConversation((prev) => (prev ? withAvatar(prev) : prev))
   }, [])
 
+  // Sin evento realtime para contactos: el bloqueo se refleja con lo que devolvió el backend.
+  const handleContactBlockedChange = useCallback((contactId: number, blockedAt: string | null) => {
+    const withBlocked = (c: Conversation): Conversation => (
+      c.contact && (c.contact_id ?? Number(c.contact.id)) === contactId
+        ? { ...c, contact: { ...c.contact, blocked_at: blockedAt } }
+        : c
+    )
+    setConversations((prev) => prev.map(withBlocked))
+    setCurrentConversation((prev) => (prev ? withBlocked(prev) : prev))
+  }, [])
+
   const handleRenameGroup = useCallback(async (subject: string) => {
     if (!selectedConversationId) return
 
@@ -511,7 +555,6 @@ export default function ChatsPage() {
     }
   }, [selectedConversationId, addToast, t])
 
-  const activeChannel = useMemo(() => channels.find((channel) => channel.id === selectedChannelId), [channels, selectedChannelId])
 
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
@@ -555,6 +598,7 @@ export default function ChatsPage() {
   const [selectedConversationIds, setSelectedConversationIds] = useState<Set<number>>(new Set())
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
+  const [bulkStageOpen, setBulkStageOpen] = useState(false)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [bulkSubmitting, setBulkSubmitting] = useState(false)
@@ -573,6 +617,90 @@ export default function ChatsPage() {
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+  // Hilo visible para los envíos en vuelo: al volver a un chat se recarga del
+  // back y los optimistas ya no están.
+  const currentConversationRef = useRef(currentConversation);
+  useEffect(() => {
+    currentConversationRef.current = currentConversation;
+  }, [currentConversation]);
+
+  // La búsqueda se aplica en el backend cuando se deja de escribir, así no se pide la lista en cada tecla.
+  const [settledSearch, setSettledSearch] = useState("")
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledSearch(searchQuery.trim()), 350)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  // Canales de la bandeja: la selección guardada del usuario contra los canales que puede ver.
+  const [channelScope, setChannelScope] = useChatsChannelScope()
+  // "Todos los WhatsApp" son ids recién con los canales cargados: hasta entonces la lista espera (salvo con "Todos").
+  const scopeResolvable = channelScope === null || !isChannelsLoading || channels.length > 0
+  // La selección que vale: sin canales vigentes (ids viejos, carga fallida) cae a "Todos", y el menú muestra lo mismo que se pide.
+  const effectiveScope = useMemo(
+    () => (scopeResolvable ? normalizeScope(channelScope, channels) : channelScope),
+    [scopeResolvable, channelScope, channels],
+  )
+  const scopeChannelKey = useMemo(() => {
+    const ids = resolveScopeChannelIds(effectiveScope, channels)
+    return ids === null ? "all" : ids.join(",")
+  }, [effectiveScope, channels])
+  // Tildar varios canales seguidos es un solo pedido: la lista toma la selección cuando se calma.
+  const [settledChannelKey, setSettledChannelKey] = useState<string | null>(null)
+  if (settledChannelKey === null && scopeResolvable) setSettledChannelKey(scopeChannelKey)
+  useEffect(() => {
+    if (settledChannelKey === null || settledChannelKey === scopeChannelKey) return
+    const timer = setTimeout(() => setSettledChannelKey(scopeChannelKey), 300)
+    return () => clearTimeout(timer)
+  }, [scopeChannelKey, settledChannelKey])
+  const listReady = settledChannelKey !== null
+  const listChannelIds = useMemo(
+    () => (settledChannelKey && settledChannelKey !== "all" ? settledChannelKey.split(",").map(Number) : undefined),
+    [settledChannelKey],
+  )
+  // Con un solo canal en la lista ya se sabe de dónde es cada chat; si mezcla varios, cada tarjeta lo dice.
+  const listMixesChannels = listChannelIds ? listChannelIds.length > 1 : channels.length !== 1
+
+  // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
+  const listFilters = useMemo<ConversationListFilters>(
+    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch }),
+    [tagFilterSlugs, stageFilter, adFilter, listChannelIds, groupsOnly, settledSearch],
+  )
+  const listFiltersRef = useRef(listFilters)
+  useEffect(() => {
+    listFiltersRef.current = listFilters
+  }, [listFilters])
+
+  // Los números de la bandeja (etapas, anuncios y vistas) salen del backend, sobre todos los chats.
+  // null mientras llega el primero; undefined si falló (los menús se muestran sin números).
+  const [chatCounts, setChatCounts] = useState<ConversationCounts | null | undefined>(null)
+  const [chatCountsVersion, setChatCountsVersion] = useState(0)
+  const refreshChatCounts = useCallback(() => setChatCountsVersion((version) => version + 1), [])
+  useEffect(() => {
+    if (!listReady) return
+    const controller = new AbortController()
+    getConversationCounts({ view: viewType, filters: listFilters }, controller.signal)
+      .then(setChatCounts)
+      .catch(() => {
+        if (!controller.signal.aborted) setChatCounts(undefined)
+      })
+    return () => controller.abort()
+  }, [listReady, viewType, listFilters, chatCountsVersion])
+  // Lo que mostraría la vista actual con los filtros elegidos: el botón "Mostrar N resultados" de los menús.
+  const viewResultCount = viewType === "review" ? undefined : chatCounts?.views[viewType]
+  // Cada mensaje puede mover los números (no leídos, derivadas, chats nuevos): se piden de nuevo cuando la ráfaga se calma.
+  const countsRefreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const scheduleChatCountsRefresh = useCallback(() => {
+    clearTimeout(countsRefreshTimer.current)
+    countsRefreshTimer.current = setTimeout(refreshChatCounts, 1500)
+  }, [refreshChatCounts])
+  useEffect(() => {
+    // Marcar como leído/no leído avisa por este evento.
+    window.addEventListener("conversations:unread-changed", refreshChatCounts)
+    return () => {
+      window.removeEventListener("conversations:unread-changed", refreshChatCounts)
+      clearTimeout(countsRefreshTimer.current)
+    }
+  }, [refreshChatCounts])
 
   /**
    * Las vistas filtran sobre las páginas cargadas, y una derivada puede haber quedado más abajo.
@@ -583,7 +711,8 @@ export default function ChatsPage() {
   const syncAwaitingHuman = useCallback(async () => {
     const requestVersion = ++awaitingRequestVersion.current
     try {
-      const result = await getConversationsCursorPage({ channelId: selectedChannelId, awaitingHuman: true, perPage: 100 })
+      // Con los filtros de la lista: sin ellos, una búsqueda mostraría además todas las derivadas.
+      const result = await getConversationsCursorPage({ awaitingHuman: true, perPage: 100, filters: listFiltersRef.current })
       if (requestVersion !== awaitingRequestVersion.current) return
       const waiting = new Map(result.data.map((conversation) => [conversation.id, conversation]))
       setConversations((current) => {
@@ -598,7 +727,7 @@ export default function ChatsPage() {
     } catch {
       // Es un complemento de la lista: si falla, la bandeja sigue con lo que ya cargó.
     }
-  }, [selectedChannelId])
+  }, [])
 
   const loadConversationPage = useCallback(async (reset = false) => {
     if (!reset && (!hasMoreConversationsRef.current || isLoadingMoreConversationsRef.current)) return
@@ -618,7 +747,7 @@ export default function ChatsPage() {
     try {
       const result = await getConversationsCursorPage({
         cursor: reset ? null : conversationCursorRef.current,
-        channelId: selectedChannelId,
+        filters: listFilters,
       })
       if (requestVersion !== conversationRequestVersion.current) return
 
@@ -649,7 +778,7 @@ export default function ChatsPage() {
         isLoadingMoreConversationsRef.current = false
       }
     }
-  }, [addToast, selectedChannelId, syncAwaitingHuman, t])
+  }, [addToast, listFilters, syncAwaitingHuman, t])
 
   const isTemplateFallbackContent = useCallback((content?: string) => {
     if (!content) return false;
@@ -717,8 +846,13 @@ export default function ChatsPage() {
           if (m.status !== 'sending') return false;
           const timeDiff = Math.abs(new Date(m.created_at).getTime() - new Date(newMessage.created_at).getTime());
           if (timeDiff > 10000) return false;
+          // El epígrafe de un documento de Instagram/Messenger llega como texto
+          // aparte con el mismo contenido: no debe ocupar el lugar del documento.
+          if (m.message_type && newMessage.message_type && m.message_type !== newMessage.message_type) return false;
           // Exact match
           if (m.content === newMessage.content) return true;
+          // Ahí el documento vuelve sin epígrafe: se reconoce por el nombre del archivo.
+          if (m.message_type === 'document' && m.media_filename === newMessage.media_filename) return true;
           // Template match: both start with 📋
           if (m.content?.startsWith('📋') && newMessage.content?.startsWith('📋')) return true;
           return false;
@@ -841,14 +975,38 @@ export default function ChatsPage() {
     onCheckoutUpdated: () => setSystemEventsRefreshKey((k) => k + 1),
   });
 
-  const selectedChannelIdRef = useRef(selectedChannelId);
-  useEffect(() => { selectedChannelIdRef.current = selectedChannelId; }, [selectedChannelId]);
-
-  const tenantRefreshVersionRef = useRef(0);
   const awaitingSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current) }, []);
+  const mergeLatestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(awaitingSyncTimer.current ?? undefined)
+    clearTimeout(mergeLatestTimer.current)
+  }, []);
+
+  /**
+   * Llegó un mensaje de un chat que no está en la lista: puede ser nuevo o haber quedado en
+   * páginas sin cargar o fuera de los filtros. Se pide la primera página con los filtros activos
+   * y se suman arriba los que falten, sin perder lo ya cargado. Si mientras tanto se recargó la
+   * lista (otro filtro, otro canal), la respuesta ya no vale.
+   */
+  const mergeLatestConversations = useCallback(() => {
+    clearTimeout(mergeLatestTimer.current)
+    mergeLatestTimer.current = setTimeout(() => {
+      const requestVersion = conversationRequestVersion.current
+      getConversationsCursorPage({ filters: listFiltersRef.current })
+        .then((page) => {
+          if (requestVersion !== conversationRequestVersion.current) return
+          const known = new Set(conversationsRef.current.map((conversation) => conversation.id))
+          const fresh = page.data.filter((conversation) => !known.has(conversation.id))
+          if (fresh.length === 0) return
+          const freshIds = new Set(fresh.map((conversation) => conversation.id))
+          setConversations((current) => [...fresh, ...current.filter((conversation) => !freshIds.has(conversation.id))])
+        })
+        .catch(() => {})
+    }, 1500)
+  }, [])
 
   const handleTenantMessage = useCallback((message: Message) => {
+    scheduleChatCountsRefresh()
     // Un mensaje de la IA puede venir con una derivación nueva: se revisa la lista de las que esperan.
     if (message.sender_type === "system") {
       if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current)
@@ -856,43 +1014,34 @@ export default function ChatsPage() {
     }
     // Cualquier respuesta de una persona cierra la derivación en el backend.
     const answeredByHuman = message.sender_type === "user" && message.direction === "outbound"
+    // Respuesta desde WhatsApp Web / app (coexistencia): el backend marcó leído el chat,
+    // porque Meta no avisa de lecturas hechas ahí.
+    const readInNativeApp = answeredByHuman && Boolean(message.sent_from_native_app)
+    if (readInNativeApp) window.dispatchEvent(new Event("conversations:unread-changed"))
+    if (!conversationsRef.current.some((conversation) => conversation.id === message.conversation_id)) {
+      mergeLatestConversations()
+      return
+    }
     setConversations(prev => {
       const idx = prev.findIndex(c => c.id === message.conversation_id);
-      if (idx !== -1) {
-        const updated = {
-          ...prev[idx],
-          ...(answeredByHuman ? { humanHandoff: null } : {}),
-          last_message: getRealtimeMessagePreview(
-            message,
-            prev[idx].last_message
-          ),
-          updated_at: message.created_at,
-        };
-        const next = [...prev];
-        next.splice(idx, 1);
-        return [updated, ...next];
-      }
-      // New conversation — refetch respecting the active channel filter
-      const channelId = selectedChannelIdRef.current;
-      const version = ++tenantRefreshVersionRef.current;
-      getConversationsCursorPage({ channelId }).then(data => {
-        if (version !== tenantRefreshVersionRef.current) return;
-        if (selectedChannelIdRef.current !== channelId) return;
-        setConversations(data.data);
-        conversationCursorRef.current = data.nextCursor;
-        setHasMoreConversations(data.hasMore);
-        hasMoreConversationsRef.current = data.hasMore;
-        void syncAwaitingHuman();
-      }).catch(() => {});
-      // Refresh channel list so conversations_count stays in sync after a new chat lands
-      getChannels().then(setChannels).catch(() => {});
-      return prev;
+      if (idx === -1) return prev;
+      const updated = {
+        ...prev[idx],
+        ...(answeredByHuman ? { humanHandoff: null } : {}),
+        ...(readInNativeApp ? { unread: false, unread_count: 0, manual_unread: false } : {}),
+        last_message: getRealtimeMessagePreview(
+          message,
+          prev[idx].last_message
+        ),
+        updated_at: message.created_at,
+      };
+      const next = [...prev];
+      next.splice(idx, 1);
+      return [updated, ...next];
     });
-  }, [getRealtimeMessagePreview, syncAwaitingHuman]);
+  }, [getRealtimeMessagePreview, syncAwaitingHuman, scheduleChatCountsRefresh, mergeLatestConversations]);
 
-  useTenantSSE({
-    onMessage: handleTenantMessage,
-  });
+  useTenantEvent<Message>("message.received", handleTenantMessage)
 
   const handleLoadMoreMessages = useCallback(async () => {
     if (!selectedConversationId || isLoadingMoreMessages || !hasMore) return
@@ -937,95 +1086,40 @@ export default function ChatsPage() {
   }, [addToast, hasMore, isLoadingMoreMessages, page, selectedConversationId, t])
 
 
-  const {
-    filteredConversations,
-    connectedChannels,
-    disconnectedChannels,
-  } = useConversationFilters({
-    conversations,
-    channels,
-    activeFilter,
-    selectedChannelId,
-  })
-
   const tagFilteredConversations = useMemo(() => {
-    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0) return filteredConversations
+    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0) return conversations
 
     const selected = new Set(tagFilterSlugs)
     const stages = new Set(stageFilter)
     const ads = new Set(adFilter)
-    return filteredConversations.filter((conversation) => (
+    return conversations.filter((conversation) => (
       (selected.size === 0 || conversation.tags?.some((tag) => selected.has(tag.slug)))
       && matchesStageFilter(conversation, stages)
       && matchesAdFilter(conversation, ads)
     ))
-  }, [filteredConversations, tagFilterSlugs, stageFilter, adFilter])
+  }, [conversations, tagFilterSlugs, stageFilter, adFilter])
 
-  // Chats por etapa con todos los filtros menos el de etapas: lo que mostraría elegirla.
-  const stageFilterCounts = useMemo(() => {
-    const selectedTags = new Set(tagFilterSlugs)
-    const ads = new Set(adFilter)
-    const counts = new Map<string, number>()
-    filteredConversations.forEach((conversation) => {
-      if (selectedTags.size > 0 && !conversation.tags?.some((tag) => selectedTags.has(tag.slug))) return
-      if (!matchesAdFilter(conversation, ads)) return
-      if (!matchesConversationView(conversation, viewType)) return
-      stageKeysOf(conversation).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1))
-    })
-    return counts
-  }, [filteredConversations, tagFilterSlugs, adFilter, viewType])
-
-  // Chats por anuncio con todos los filtros menos el de anuncios: lo que mostraría elegirlo.
-  const adFilterCounts = useMemo(() => {
-    const selectedTags = new Set(tagFilterSlugs)
-    const stages = new Set(stageFilter)
-    const counts = new Map<string, number>()
-    filteredConversations.forEach((conversation) => {
-      if (selectedTags.size > 0 && !conversation.tags?.some((tag) => selectedTags.has(tag.slug))) return
-      if (!matchesStageFilter(conversation, stages)) return
-      if (!matchesConversationView(conversation, viewType)) return
-      adKeysOf(conversation).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1))
-    })
-    return counts
-  }, [filteredConversations, tagFilterSlugs, stageFilter, viewType])
-
-  const conversationViewCounts = useMemo(() => ({
-    inbox: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "inbox")).length,
-    unread: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "unread")).length,
-    waiting: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "waiting")).length,
-    archived: tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, "archived")).length,
+  const conversationViewCounts = {
+    inbox: chatCounts?.views.inbox ?? null,
+    unread: chatCounts?.views.unread ?? null,
+    waiting: chatCounts?.views.waiting ?? null,
+    archived: chatCounts?.views.archived ?? null,
     review: mailReviewCount,
-  }), [tagFilteredConversations, mailReviewCount])
+  }
 
-  const visibleConversations = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase()
-
-    return tagFilteredConversations.filter((conversation) => {
-      if (!matchesConversationView(conversation, viewType)) return false
-      if (!normalizedQuery) return true
-
-      const contactName = conversation.contact?.name?.toLowerCase() ?? ""
-      const contactPhone = conversation.contact?.phone?.toLowerCase() ?? ""
-      const lastMessage = conversation.last_message?.toLowerCase() ?? ""
-      const channelName = conversation.channel?.name?.toLowerCase() ?? ""
-
-      return (
-        contactName.includes(normalizedQuery) ||
-        contactPhone.includes(normalizedQuery) ||
-        lastMessage.includes(normalizedQuery) ||
-        channelName.includes(normalizedQuery)
-      )
-    })
-  }, [tagFilteredConversations, searchQuery, viewType])
+  const visibleConversations = useMemo(
+    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType)),
+    [tagFilteredConversations, viewType],
+  )
 
   useEffect(() => {
     getMailIntakeCount().then(({ data }) => setMailReviewCount(data.pending)).catch(() => undefined)
   }, [])
 
-  // Búsqueda server-side por contenido de mensajes (debounce; el filtro client-side sigue instantáneo)
+  // Chats cuyo historial de mensajes coincide con la búsqueda, con los filtros de la bandeja.
+  // El backend deja afuera los que ya trae la lista, así cada chat aparece una sola vez.
   useEffect(() => {
-    const query = searchQuery.trim()
-    if (query.length < 2) {
+    if (settledSearch.length < 2) {
       setMessageSearchResults([])
       setIsSearchingMessages(false)
       return
@@ -1033,46 +1127,21 @@ export default function ChatsPage() {
 
     let cancelled = false
     setIsSearchingMessages(true)
-    const timeout = setTimeout(async () => {
-      try {
-        const results = await searchConversationsByContent(query, { channelId: selectedChannelId })
+    searchConversationsByContent(settledSearch, { view: viewType, filters: listFilters })
+      .then((results) => {
         if (!cancelled) setMessageSearchResults(results)
-      } catch {
+      })
+      .catch(() => {
         if (!cancelled) setMessageSearchResults([])
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setIsSearchingMessages(false)
-      }
-    }, 400)
+      })
 
     return () => {
       cancelled = true
-      clearTimeout(timeout)
     }
-  }, [searchQuery, selectedChannelId])
-
-  // Los resultados por contenido respetan los mismos filtros activos que la lista
-  // principal (tipo de canal, no-leídos, tags y vista), además del dedupe.
-  const messageOnlyResults = useMemo(() => {
-    if (searchQuery.trim().length < 2) return []
-
-    const visibleIds = new Set(visibleConversations.map((c) => c.id))
-    const tagSet = new Set(tagFilterSlugs)
-    const stageSet = new Set(stageFilter)
-    const adSet = new Set(adFilter)
-    const targetType = filterTypeToChannelType(activeFilter)
-    const matchingChannelIds = targetType
-      ? new Set(channels.filter((ch) => ch.type === targetType).map((ch) => ch.id))
-      : null
-
-    return messageSearchResults.filter((conversation) => {
-      if (visibleIds.has(conversation.id)) return false
-      if (matchingChannelIds && !matchingChannelIds.has(conversation.channelId)) return false
-      if (tagSet.size > 0 && !conversation.tags?.some((tag) => tagSet.has(tag.slug))) return false
-      if (!matchesStageFilter(conversation, stageSet)) return false
-      if (!matchesAdFilter(conversation, adSet)) return false
-      return matchesConversationView(conversation, viewType)
-    })
-  }, [messageSearchResults, visibleConversations, searchQuery, activeFilter, channels, tagFilterSlugs, stageFilter, adFilter, viewType])
+  }, [settledSearch, viewType, listFilters])
 
   // Channels and the first lightweight cursor page are independent.
   useEffect(() => {
@@ -1081,12 +1150,13 @@ export default function ChatsPage() {
       setIsChannelsLoading(true)
       setChannelsLoadFailed(false)
       const [channelsResult] = await Promise.allSettled([
-        getChannels(),
+        getChannelsWithAiStatus(),
       ])
       if (cancelled) return
 
       if (channelsResult.status === "fulfilled") {
-        setChannels(channelsResult.value)
+        setChannels(channelsResult.value.channels)
+        setTenantAiStatus(channelsResult.value.aiStatus)
       } else {
         setChannelsLoadFailed(true)
         addToast({ type: "error", title: t("chats.loadAccountsError"), description: t("chats.loadAccountsErrorDesc") })
@@ -1144,10 +1214,10 @@ export default function ChatsPage() {
     }
   }, [chatIdFromUrl])
 
-  // Reset the cursor whenever the active channel changes.
+  // Primera página con cada cambio de filtros (incluida la selección de canales), cuando ya se sabe cuáles son.
   useEffect(() => {
-    void loadConversationPage(true)
-  }, [loadConversationPage, selectedChannelId]);
+    if (listReady) void loadConversationPage(true)
+  }, [loadConversationPage, listReady]);
 
   // Single effect: fetch conversation with messages when selected
   useEffect(() => {
@@ -1195,8 +1265,10 @@ export default function ChatsPage() {
   // llega por paginación, loadConversationPage ya descarta ids repetidos.
   useEffect(() => {
     if (!currentConversation || currentConversation.id !== selectedConversationId) return;
-    if (selectedChannelId && currentConversation.channelId !== selectedChannelId) return;
+    if (listChannelIds && !listChannelIds.includes(currentConversation.channelId)) return;
     if (isLoading || conversations.some((c) => c.id === currentConversation.id)) return;
+    // Con búsqueda, la lista es lo que encontró el backend: sumar el chat abierto la contradiría.
+    if (settledSearch) return;
 
     // Sin mensajes: la lista sólo necesita el resumen.
     const entry: Conversation = { ...currentConversation, messages: undefined };
@@ -1207,7 +1279,7 @@ export default function ChatsPage() {
       if (index === -1) return [...prev, entry];
       return [...prev.slice(0, index), entry, ...prev.slice(index)];
     });
-  }, [conversations, currentConversation, isLoading, selectedChannelId, selectedConversationId]);
+  }, [conversations, currentConversation, isLoading, listChannelIds, selectedConversationId, settledSearch]);
 
   useEffect(() => {
     const userId = user?.id;
@@ -1291,16 +1363,6 @@ export default function ChatsPage() {
     }
   }
 
-  const handleFilterChange = (filter: FilterType) => {
-    tenantRefreshVersionRef.current++
-    setActiveFilter(filter)
-    setViewType("inbox")
-    setSelectedChannel(null)
-    setSelectedConversationId(null)
-    setSelectedChannelId(null)
-    router.replace("/chats")
-  }
-
   const handleConversationClick = useCallback((conversationId: number) => {
     setSelectedConversationId(conversationId)
     router.push(`/chats?chat=${conversationId}`)
@@ -1377,97 +1439,6 @@ export default function ChatsPage() {
   const handleThreadSearchOpenChange = useCallback((open: boolean) => {
     setThreadSearchFor(open ? selectedConversationId : null)
   }, [selectedConversationId])
-
-  const handleBackToChannels = useCallback(() => {
-    tenantRefreshVersionRef.current++
-    setSelectedChannel(null)
-    setSelectedChannelId(null)
-    setSelectedConversationId(null)
-    router.replace("/chats")
-  }, [router])
-
-  const handleChannelSelect = useCallback((channelId: number) => {
-    tenantRefreshVersionRef.current++
-    setSelectedChannel(channelId)
-    setSelectedChannelId(channelId)
-
-    setSelectedConversationId(null)
-
-    router.replace("/chats")
-
-  }, [router])
-
-  const handleRenameChannel = useCallback(async (channelId: number, name: string) => {
-    const trimmed = name.trim()
-    if (!trimmed) return
-    try {
-      const updated = await updateChannelName(channelId, trimmed)
-      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, name: updated.name } : c)))
-      addToast({ type: "success", title: t("chats.renameChannelSuccess") })
-    } catch {
-      addToast({ type: "error", title: t("chats.renameChannelError") })
-    }
-  }, [addToast, t])
-
-  // El diálogo se cierra sólo si esto no tira: ante un error queda abierto
-  // para que el usuario corrija o reintente.
-  const handleSaveHandoffSettings = useCallback(async (channelId: number, settings: ChannelHandoffSettings) => {
-    try {
-      const updated = await updateChannelHandoffSettings(channelId, settings)
-      setChannels((prev) => prev.map((c) => (c.id === channelId
-        ? {
-            ...c,
-            handoff_responsible_user_id: updated.handoff_responsible_user_id ?? null,
-            handoff_whatsapp_alert_enabled: updated.handoff_whatsapp_alert_enabled ?? c.handoff_whatsapp_alert_enabled,
-          }
-        : c)))
-      addToast({ type: "success", title: t("chats.handoffSettings.saved") })
-    } catch (err) {
-      addToast({
-        type: "error",
-        title: t("chats.handoffSettings.error"),
-        description: err instanceof Error ? err.message : undefined,
-      })
-      throw err
-    }
-  }, [addToast, t])
-
-  // Sincronización manual de una casilla de email. El backend sólo encola el
-  // job, así que confirmamos el pedido: los mensajes llegan por websocket.
-  const handleSyncMailChannel = useCallback(async (channelId: number) => {
-    try {
-      await syncMailChannel(channelId)
-      addToast({ type: "success", title: t("chats.mailSyncQueued") })
-    } catch (err) {
-      const title = err instanceof ChannelError
-        ? (err.detail.message || (err.detail.code ? t(`chats.${err.detail.code}`) : t("chats.mailSyncError")))
-        : t("chats.mailSyncError")
-      addToast({ type: "error", title })
-    }
-  }, [addToast, t])
-
-  // Desconexión "blanda": el canal pasa a la sección "Desconectados" pero
-  // conserva su historial. Si era el canal seleccionado, hay que volver al
-  // listado — si no, la bandeja queda filtrada por un canal ya no clickeable.
-  const handleDisconnectChannel = useCallback(async (channelId: number) => {
-    try {
-      const { warnings } = await disconnectChannel(channelId)
-      setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, status: "disconnected" } : c)))
-      if (selectedChannelIdRef.current === channelId) {
-        setSelectedChannel(null)
-        setSelectedChannelId(null)
-        setSelectedConversationId(null)
-      }
-      if (warnings.length > 0) {
-        addToast({ type: "info", title: t("chats.disconnectChannelWarning"), description: warnings.join(" ") })
-      } else {
-        addToast({ type: "success", title: t("chats.disconnectChannelSuccess") })
-      }
-    } catch (err) {
-      const title = err instanceof Error && err.message ? err.message : t("chats.disconnectChannelError")
-      addToast({ type: "error", title })
-    }
-  }, [addToast, t])
 
   // Devuelve el rollback que TemplatePicker invoca si el envío falla.
   const handleSendTemplate = (content: string) => {
@@ -1588,6 +1559,7 @@ export default function ChatsPage() {
 
     try {
       await archiveConversation(targetId, next);
+      refreshChatCounts();
     } catch (error) {
       setConversations((prev) => prev.map((c) =>
         c.id === targetId ? { ...c, archived: previous } : c
@@ -1599,7 +1571,7 @@ export default function ChatsPage() {
         description: error instanceof Error ? error.message : t("chats.unknownError"),
       });
     }
-  }, [selectedConversationId, addToast, t]);
+  }, [selectedConversationId, addToast, t, refreshChatCounts]);
 
   const handleToggleAiAutoreply = useCallback(async (enabled: boolean) => {
     if (!selectedConversationId) return;
@@ -1721,6 +1693,95 @@ export default function ChatsPage() {
     }
   }, [currentUserId, addToast, t]);
 
+  // Un PUT de calificación por mensaje a la vez: dos en vuelo llegan sin orden
+  // y la pantalla puede quedar distinta del servidor. El ref corta los clics
+  // dentro del mismo render; el estado deshabilita los botones.
+  const aiRatingsInFlightRef = useRef(new Set<number>());
+  const [pendingAiRatingIds, setPendingAiRatingIds] = useState<ReadonlySet<number>>(() => new Set());
+  // Último voto pedido por mensaje y si se guardó: el motivo del 👎 espera a ese voto.
+  const lastAiRatingRef = useRef(new Map<number, { rating: AiFeedbackRating; saved: Promise<boolean> }>());
+
+  const setAiRatingPending = useCallback((messageId: number, pending: boolean) => {
+    if (pending) aiRatingsInFlightRef.current.add(messageId);
+    else aiRatingsInFlightRef.current.delete(messageId);
+    setPendingAiRatingIds(new Set(aiRatingsInFlightRef.current));
+  }, []);
+
+  const handleRateAiMessage = useCallback(async (msg: Message, rating: AiFeedbackRating) => {
+    if (aiRatingsInFlightRef.current.has(msg.id)) return;
+    setAiRatingPending(msg.id, true);
+    const previous = msg.ai_feedback;
+    const optimistic = [{ rating }];
+
+    setCurrentConversation((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        messages: (prev.messages || []).map((m: Message) =>
+          m.id === msg.id ? { ...m, ai_feedback: optimistic } : m
+        ),
+      };
+    });
+
+    const saved = sendAiMessageFeedback(msg.id, rating).then(() => true, (error: unknown) => {
+      // Rollback sólo si nadie pisó la proyección optimista mientras el PUT estaba en vuelo.
+      setCurrentConversation((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          messages: (prev.messages || []).map((m: Message) =>
+            m.id === msg.id && m.ai_feedback === optimistic ? { ...m, ai_feedback: previous } : m
+          ),
+        };
+      });
+      addToast({
+        type: "error",
+        title: t("chats.aiFeedbackError"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+      return false;
+    });
+    lastAiRatingRef.current.set(msg.id, { rating, saved });
+    await saved;
+    setAiRatingPending(msg.id, false);
+  }, [addToast, t, setAiRatingPending]);
+
+  // Reenvía el 👎 con el motivo. Va después del 👎 que abrió la pregunta, y
+  // sólo si ese sigue siendo el último voto y se guardó: si no, el motivo
+  // pisaría un 👍 posterior o guardaría un 👎 que la pantalla dio por fallido.
+  const handleExplainAiRating = useCallback(async (msg: Message, reason: AiInterventionReason, comment?: string) => {
+    const vote = lastAiRatingRef.current.get(msg.id);
+    if (!vote || vote.rating !== -1 || !(await vote.saved)) return;
+    if (lastAiRatingRef.current.get(msg.id) !== vote || aiRatingsInFlightRef.current.has(msg.id)) return;
+
+    setAiRatingPending(msg.id, true);
+    try {
+      await sendAiMessageFeedback(msg.id, -1, { reason, comment });
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+    } finally {
+      setAiRatingPending(msg.id, false);
+    }
+  }, [addToast, t, setAiRatingPending]);
+
+  const handleExplainAiIntervention = useCallback(async (reason: AiInterventionReason, comment?: string) => {
+    if (aiInterventionReplyId === null) return;
+    dismissAiIntervention();
+    try {
+      await sendAiInterventionReason(aiInterventionReplyId, reason, comment);
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.aiIntervention.error"),
+        description: error instanceof Error ? error.message : t("chats.unknownError"),
+      });
+    }
+  }, [aiInterventionReplyId, dismissAiIntervention, addToast, t]);
+
   const handleDeleteMessage = useCallback(async (msg: Message) => {
     try {
       await deleteMessage(msg.id);
@@ -1738,95 +1799,79 @@ export default function ChatsPage() {
     }
   }, [addToast, t]);
 
-  const handleSendMessage = async (content: string, media?: File, voice = false) => {
-    if (!content && !media) return;
-    if (!selectedConversationId) return;
-
-    const textToSend = content;
-    const replyTarget = replyingTo;
-    const mediaType = media?.type.startsWith("audio/") ? "audio" : media ? "image" : "text";
-
-    setMessage("");
-    setReplyingTo(null);
-
-    const tempId = `temp-${Date.now()}-${Math.random()}`;
-    const optimisticMessage: any = {
-      id: tempId,
-      content: textToSend,
-      message_type: mediaType,
-      media_url: media ? URL.createObjectURL(media) : null,
-      media_filename: media?.name ?? null,
-      created_at: new Date().toISOString(),
-      status: "sending",
-      conversation_id: selectedConversationId,
-      direction: "outbound",
-      sender_type: "user",
-      sender_id: currentUserId,
-      reply_to_message_id: replyTarget?.id ?? null,
-      reply_to: replyTarget ? toReplyPreview(replyTarget) : null,
+  /**
+   * Envíos fallidos que siguen en el hilo con su error. El archivo vive acá
+   * (el optimista no se persiste) para reintentar sin volver a adjuntarlo.
+   */
+  const failedSendsRef = useRef(new Map<string, PendingSend>());
+  // Un fallido cuya burbuja dejó el hilo (cambio de chat, recarga) ya no se
+  // puede reintentar: se suelta con su blob. Se poda contra el hilo y no contra
+  // el chat elegido, porque el fallo puede guardarse justo antes de que el hilo
+  // se reemplace.
+  useEffect(() => {
+    const failed = failedSendsRef.current;
+    if (failed.size === 0) return;
+    const inThread = new Set((currentConversation?.messages ?? []).map((m) => String(m.id)));
+    for (const [tempId, pending] of failed) {
+      if (inThread.has(tempId)) continue;
+      if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl);
+      failed.delete(tempId);
+    }
+  }, [currentConversation]);
+  useEffect(() => {
+    const failed = failedSendsRef.current;
+    return () => {
+      for (const pending of failed.values()) {
+        if (pending.previewUrl) URL.revokeObjectURL(pending.previewUrl);
+      }
     };
+  }, []);
 
-    setCurrentConversation((prev) => {
-      if (!prev) return prev;
-      return { ...prev, messages: [...(prev.messages || []), optimisticMessage] };
-    });
-
-    const sidebarText = mediaType === "audio"
-      ? "🎵 Audio"
-      : mediaType === "image"
-        ? `📷 ${textToSend || 'Imagen'}`
-        : textToSend;
-    setConversations((prevConversations) => {
-      const index = prevConversations.findIndex(c => c.id === selectedConversationId);
-      if (index === -1) return prevConversations;
-
-      const updatedConversation = {
-        ...prevConversations[index],
-        last_message: sidebarText,
-        updated_at: new Date().toISOString(),
-      };
-
-      const newConversations = [...prevConversations];
-      newConversations.splice(index, 1);
-      return [updatedConversation, ...newConversations];
-    });
+  const deliverMessage = useCallback(async (tempId: string, pending: PendingSend) => {
+    const { conversationId, content, media, voice, replyTo, previewUrl } = pending;
+    const isTemp = (m: Message) => String(m.id) === tempId;
 
     try {
-      const savedMessage = await sendMessage(selectedConversationId, textToSend, media, voice, replyTarget?.id);
+      const savedMessage = await sendMessage(conversationId, content, media, voice, replyTo?.id);
+      // La burbuja pasa a la URL del servidor (o ya no está): el blob sobra.
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
 
       setCurrentConversation((prev) => {
-        if (!prev) return prev;
-
-        return {
-          ...prev,
-          // Handoff: al responder un agente, el backend apaga la auto-respuesta
-          // IA. Reflejarlo aquí para que el switch no quede encendido (estado
-          // obsoleto) hasta un refetch.
-          aiAutoreplyEnabled: false,
-          messages: (prev.messages || []).map((m: Message) =>
-            String(m.id) === tempId
-              ? {
-                  ...savedMessage,
-                  content: normalizeIncomingTemplateContent(savedMessage.content, textToSend),
-                }
-              : m
-          ),
-        };
+        // Si el usuario cambió de chat mientras se enviaba, el hilo abierto es otro.
+        if (!prev || prev.id !== conversationId) return prev;
+        // Handoff: al responder un agente, el backend apaga la auto-respuesta
+        // IA. Reflejarlo aquí para que el switch no quede encendido (estado
+        // obsoleto) hasta un refetch.
+        const next = { ...prev, aiAutoreplyEnabled: false };
+        // MessageSent llega por el socket antes que esta respuesta. Si no pudo
+        // reemplazar al optimista (reintento, upload de más de 10 s), el mensaje
+        // real ya está en el hilo: sólo sobra el temporal.
+        const messages = prev.messages || [];
+        if (messages.some((m) => m.id === savedMessage.id)) {
+          return { ...next, messages: messages.filter((m) => !isTemp(m)) };
+        }
+        // En Instagram/Messenger el epígrafe de un documento llega como texto
+        // propio y su MessageSent puede haber reemplazado ya al optimista: el
+        // documento se agrega en vez de perderse.
+        if (!messages.some(isTemp)) {
+          return { ...next, messages: [...messages, savedMessage] };
+        }
+        return patchConversationMessage(
+          next,
+          isTemp,
+          () => ({ ...savedMessage, content: normalizeIncomingTemplateContent(savedMessage.content, content) }),
+        );
       });
 
       setConversations((prevConversations) => {
-        const index = prevConversations.findIndex(c => c.id === selectedConversationId);
+        const index = prevConversations.findIndex(c => c.id === conversationId);
         if (index === -1) return prevConversations;
 
         const updatedConversation = {
           ...prevConversations[index],
           aiAutoreplyEnabled: false,
           last_message: normalizeIncomingTemplateContent(
-            mediaType === "audio"
-              ? "🎵 Audio"
-              : mediaType === "image"
-                ? `📷 ${savedMessage.content || "Imagen"}`
-                : savedMessage.content,
+            outgoingPreview(savedMessage.content ?? "", media),
             prevConversations[index].last_message
           ),
           updated_at: savedMessage.created_at,
@@ -1843,39 +1888,129 @@ export default function ChatsPage() {
         console.error('[ChatsPage] Error sending message:', error);
       }
 
-      if (optimisticMessage.media_url) {
-        URL.revokeObjectURL(optimisticMessage.media_url);
+      // El error queda en la burbuja. Si la burbuja ya no está en el hilo
+      // visible (otro chat abierto, o se salió y se volvió y el hilo se
+      // recargó sin el optimista), el aviso es el toast.
+      const visible = currentConversationRef.current;
+      if (visible?.id === conversationId && (visible.messages || []).some(isTemp)) {
+        failedSendsRef.current.set(tempId, pending);
+        setCurrentConversation((prev) =>
+          patchConversationMessage(prev, isTemp, (m) => ({
+            ...m,
+            // Fuera de "sending": un MessageSent ajeno no debe confundirlo con un envío en curso.
+            status: "failed",
+            failed_at: new Date().toISOString(),
+            error_message: errorMessage || t("chats.sendMessageErrorDesc"),
+          })),
+        );
+      } else {
+        // Sin burbuja no hay reintento: el toast nombra qué no salió.
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        addToast({
+          type: "error",
+          title: t("chats.sendMessageError"),
+          description: [media?.name ?? content, errorMessage || t("chats.sendMessageErrorDesc")].filter(Boolean).join(" · "),
+        });
       }
 
-      addToast({
-        type: "error",
-        title: t("chats.sendMessageError"),
-        description: errorMessage || t("chats.sendMessageErrorDesc")
-      });
-
-      setMessage(textToSend);
-      restoreReplyTarget(replyTarget);
-
-      setCurrentConversation((prev) => {
-        if (!prev) return prev;
-        return { ...prev, messages: (prev.messages || []).filter((m: any) => m.id !== tempId) };
-      });
-
-      setConversations((prevConversations) => {
-        const index = prevConversations.findIndex(c => c.id === selectedConversationId);
-        if (index === -1) return prevConversations;
-
-        const conversation = prevConversations[index];
-        const previousMessage = conversation.messages?.[conversation.messages.length - 2];
-
-        return prevConversations.map(c =>
-          c.id === selectedConversationId
-            ? { ...c, last_message: previousMessage?.content || '', updated_at: previousMessage?.created_at }
-            : c
-        );
-      });
+      // La lista vuelve a mostrar el último mensaje real, salvo que ya haya llegado otro.
+      const { previousPreview } = pending;
+      if (previousPreview !== undefined) {
+        const failedPreview = outgoingPreview(content, media);
+        setConversations((prev) => prev.map((c) => (
+          c.id === conversationId && c.last_message === failedPreview ? { ...c, last_message: previousPreview } : c
+        )));
+      }
     }
+  }, [addToast, t, normalizeIncomingTemplateContent]);
+
+  const handleSendMessage = async (content: string, media?: File, voice = false) => {
+    if (!content && !media) return;
+    if (!selectedConversationId) return;
+
+    const pending: PendingSend = {
+      conversationId: selectedConversationId,
+      content,
+      media,
+      voice,
+      replyTo: replyingTo,
+      previousPreview: conversationsRef.current.find((c) => c.id === selectedConversationId)?.last_message,
+      previewUrl: media ? URL.createObjectURL(media) : undefined,
+    };
+
+    setMessage("");
+    setReplyingTo(null);
+
+    const tempId = `temp-${Date.now()}-${Math.random()}`;
+    // Hasta que responde el back, el id es temporal (string): las burbujas lo
+    // tratan como envío local.
+    const optimisticMessage = {
+      id: tempId,
+      content,
+      message_type: media ? attachmentKind(media) : "text",
+      media_url: pending.previewUrl ?? null,
+      media_filename: media?.name ?? null,
+      media_mime_type: media?.type || null,
+      created_at: new Date().toISOString(),
+      // handleRealTimeMessage reemplaza al optimista "sending" cuando llega su MessageSent.
+      status: "sending",
+      conversation_id: selectedConversationId,
+      direction: "outbound",
+      sender_type: "user",
+      sender_id: currentUserId,
+      reply_to_message_id: pending.replyTo?.id ?? null,
+      reply_to: pending.replyTo ? toReplyPreview(pending.replyTo) : null,
+    } as unknown as Message;
+
+    setCurrentConversation((prev) => {
+      if (!prev) return prev;
+      return { ...prev, messages: [...(prev.messages || []), optimisticMessage] };
+    });
+
+    setConversations((prevConversations) => {
+      const index = prevConversations.findIndex(c => c.id === selectedConversationId);
+      if (index === -1) return prevConversations;
+
+      const updatedConversation = {
+        ...prevConversations[index],
+        last_message: outgoingPreview(content, media),
+        updated_at: new Date().toISOString(),
+      };
+
+      const newConversations = [...prevConversations];
+      newConversations.splice(index, 1);
+      return [updatedConversation, ...newConversations];
+    });
+
+    await deliverMessage(tempId, pending);
   };
+
+  const handleRetrySend = useCallback((failed: Message) => {
+    const tempId = String(failed.id);
+    const pending = failedSendsRef.current.get(tempId);
+    if (!pending) return;
+    failedSendsRef.current.delete(tempId);
+    setCurrentConversation((prev) =>
+      // created_at nuevo: el realtime sólo empareja optimistas dentro de ±10 s.
+      patchConversationMessage(prev, (m) => String(m.id) === tempId, (m) => ({
+        ...m,
+        status: "sending",
+        created_at: new Date().toISOString(),
+        failed_at: null,
+        error_message: null,
+      })),
+    );
+    void deliverMessage(tempId, pending);
+  }, [deliverMessage]);
+
+  const handleDiscardFailedSend = useCallback((failed: Message) => {
+    const tempId = String(failed.id);
+    failedSendsRef.current.delete(tempId);
+    if (failed.media_url?.startsWith("blob:")) URL.revokeObjectURL(failed.media_url);
+    setCurrentConversation((prev) =>
+      prev ? { ...prev, messages: (prev.messages || []).filter((m) => String(m.id) !== tempId) } : prev,
+    );
+  }, []);
 
   const handleScheduleMessage = async (content: string, scheduledFor: Date, media?: File): Promise<boolean> => {
     if (!selectedConversationId) return false;
@@ -2045,8 +2180,9 @@ export default function ChatsPage() {
 
 
   const refreshConversations = useCallback(async () => {
+    refreshChatCounts()
     await loadConversationPage(true)
-  }, [loadConversationPage])
+  }, [loadConversationPage, refreshChatCounts])
 
   const handleToggleSelectionMode = useCallback(() => {
     setSelectionMode((prev) => {
@@ -2244,7 +2380,7 @@ export default function ChatsPage() {
     setBroadcastOpen(true)
   }, [broadcastTarget, addToast, t])
 
-  const viewOptions: { key: ConversationView; label: string; title: string; count: number }[] = [
+  const viewOptions: { key: ConversationView; label: string; title: string; count: number | null }[] = [
     { key: "inbox", label: t("chats.views.inbox"), title: t("chats.views.inbox"), count: conversationViewCounts.inbox },
     { key: "unread", label: t("chats.views.unread"), title: t("chats.views.unread"), count: conversationViewCounts.unread },
     { key: "waiting", label: t("chats.views.waiting"), title: t("chats.views.waitingHint"), count: conversationViewCounts.waiting },
@@ -2267,9 +2403,9 @@ export default function ChatsPage() {
       >
         {viewOptions.map((item) => {
           const isActive = viewType === item.key
-          const hasUnreadCount = item.key === "unread" && item.count > 0
+          const hasUnreadCount = item.key === "unread" && (item.count ?? 0) > 0
           // Que haya derivadas esperando es lo urgente de la bandeja: el contador va en ámbar.
-          const hasWaiting = item.key === "waiting" && item.count > 0
+          const hasWaiting = item.key === "waiting" && (item.count ?? 0) > 0
           return (
             <button
               key={item.key}
@@ -2295,7 +2431,7 @@ export default function ChatsPage() {
                         : "border-border bg-background/80 text-muted-foreground"
                 }`}
               >
-                {item.count > 99 ? "99+" : item.count}
+                {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
               </span>
               <span className="max-w-full truncate leading-none">{item.label}</span>
               <span
@@ -2309,21 +2445,52 @@ export default function ChatsPage() {
       </div>
   )
 
-  const renderChannelsSidebar = (
-    onChannelSelect: (channelId: number) => void,
-    onConnectChannelClick: (channelType?: ConnectableChannel) => void,
-    { withViewTabs }: { withViewTabs: boolean },
-  ) => (
+  const canManageChannels = canUpdateChannels || canDisconnectChannels
+
+  /** Desplegable de canales; "bar" va sobre la lista ancha, "rail" encabeza la columna con un chat abierto. */
+  const renderChannelScopeMenu = (variant: "bar" | "rail") => (
+    <ChannelScopeMenu
+      channels={channels}
+      scope={effectiveScope}
+      onChange={setChannelScope}
+      loading={isChannelsLoading}
+      loadFailed={channelsLoadFailed}
+      onRetry={() => setChannelsReloadKey((key) => key + 1)}
+      unreadByChannel={chatCounts?.channels}
+      variant={variant}
+      canManage={canManageChannels}
+      onReconnect={canUpdateChannels ? (channel) => {
+        const type = scopeTypeOf(channel)
+        if (type) handleConnectChannel(CONNECTABLE_BY_SCOPE_TYPE[type])
+      } : undefined}
+      resultCount={viewResultCount}
+      footerAction={(
+        // En escritorio "Conectar canal" ya está en el encabezado; en el teléfono va al pie del selector.
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" className="w-full justify-center gap-2 bg-transparent">
+              <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+              {t("chats.connectChannel")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-[--radix-dropdown-menu-trigger-width]">
+            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
+              <DropdownMenuItem key={key} onClick={() => handleConnectChannel(key)}>
+                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} aria-hidden="true" />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    />
+  )
+
+  /** Sobre la lista ancha: canales y filtros en una fila, las vistas debajo. */
+  const renderListHeader = () => (
     <>
-      {withViewTabs && renderViewTabs()}
-
-      <ChatFilters
-        activeFilter={activeFilter}
-        onFilterChange={handleFilterChange}
-        availableChannelTypes={["whatsapp", "instagram", "facebook"]}
-      />
-
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5">
+        {renderChannelScopeMenu("bar")}
         <TagFilterMenu
           selectedSlugs={tagFilterSlugs}
           onChange={setTagFilterSlugs}
@@ -2333,70 +2500,24 @@ export default function ChatsPage() {
         <StageFilterMenu
           selected={stageFilter}
           onChange={setStageFilter}
-          counts={stageFilterCounts}
-          resultCount={visibleConversations.length}
-          onShowResults={() => setIsChannelsSheetOpen(false)}
+          counts={chatCounts?.stages}
+          countsLoading={chatCounts === null}
+          resultCount={viewResultCount}
         />
         <AdFilterMenu
           selected={adFilter}
           onChange={setAdFilter}
-          counts={adFilterCounts}
-          resultCount={visibleConversations.length}
-          onShowResults={() => setIsChannelsSheetOpen(false)}
+          counts={chatCounts?.ads}
+          resultCount={viewResultCount}
         />
       </div>
-
-      <div className="flex-1 overflow-y-auto">
-        <ChannelsList
-          channels={connectedChannels.concat(disconnectedChannels)}
-          selectedChannel={selectedChannel}
-          activeFilter={activeFilter}
-          isLoading={isChannelsLoading}
-          error={channelsLoadFailed ? new Error(t("chats.loadAccountsErrorDesc")) : null}
-          onRetry={() => setChannelsReloadKey((key) => key + 1)}
-          onChannelSelect={onChannelSelect}
-          onRenameChannel={canUpdateChannels ? handleRenameChannel : undefined}
-          onSyncMailChannel={canUpdateChannels ? handleSyncMailChannel : undefined}
-          onDisconnectChannel={canDisconnectChannels ? handleDisconnectChannel : undefined}
-          onSaveHandoffSettings={canUpdateChannels ? handleSaveHandoffSettings : undefined}
-        />
-      </div>
-
-      {/* En escritorio "Conectar canal" ya está en el encabezado; acá sólo hace falta en el menú del teléfono. */}
-      <div className="border-t border-border p-4 md:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" className="w-full justify-center gap-2 bg-transparent">
-              <Zap className="h-4 w-4 text-primary" />
-              {t("chats.connectChannel")}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[--radix-dropdown-menu-trigger-width]">
-            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
-              <DropdownMenuItem key={key} onClick={() => onConnectChannelClick(key)}>
-                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
-                {label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {renderViewTabs()}
     </>
   )
-
-  const handleMobileChannelSelect = (channelId: number) => {
-    handleChannelSelect(channelId)
-    setIsChannelsSheetOpen(false)
-  }
 
   const listedConversations = groupsOnly
     ? visibleConversations.filter((c) => c.kind === "group")
     : visibleConversations
-
-  const handleMobileConnectChannel = (channelType?: ConnectableChannel) => {
-    setIsChannelsSheetOpen(false)
-    handleConnectChannel(channelType)
-  }
 
   return (
     <SidebarLayout>
@@ -2405,19 +2526,8 @@ export default function ChatsPage() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onConnectChannel={handleConnectChannel}
-        onOpenChannels={() => setIsChannelsSheetOpen(true)}
         hideOnMobile={Boolean(selectedConversationId)}
       />
-
-      <Sheet open={isChannelsSheetOpen} onOpenChange={setIsChannelsSheetOpen}>
-        <SheetContent
-          side="left"
-          className="flex w-[320px] flex-col gap-0 p-0 sm:max-w-[360px] md:hidden"
-        >
-          <SheetTitle className="sr-only">{t("chats.channels")}</SheetTitle>
-          {renderChannelsSidebar(handleMobileChannelSelect, handleMobileConnectChannel, { withViewTabs: false })}
-        </SheetContent>
-      </Sheet>
 
       {/* `flex-1 min-h-0` en vez de `h-[calc(100vh-75px)]`: el 75px era un
           número mágico que sólo valía para el encabezado de escritorio. En
@@ -2425,64 +2535,59 @@ export default function ChatsPage() {
           todo con un hilo abierto, así que ninguna constante sirve para los
           tres casos. El flex mide lo que sobra, siempre. */}
       <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
-        {/* Con un hilo abierto, la columna de canales cede su lugar a la
-            lista de conversaciones (salvo en pantallas muy anchas, donde
-            entran las tres): saltar de un chat a otro no debería obligar a
-            volver atrás. */}
-        <div
-          className={`hidden w-[360px] flex-col border-r border-border bg-card lg:w-[380px] ${
-            selectedConversationId ? "2xl:flex" : "md:flex"
-          }`}
-        >
-          {renderChannelsSidebar(handleChannelSelect, handleConnectChannel, { withViewTabs: true })}
-        </div>
-
         {selectedConversationId && (
           <aside
             aria-label={t("chats.conversationRail.label")}
             className="hidden w-[300px] shrink-0 flex-col border-r border-border bg-card md:flex lg:w-[340px]"
           >
-            {/* Con un chat abierto la columna de filtros no está: la vista se cambia desde acá. */}
-            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2 text-sm font-semibold" aria-label={t("chats.views.switch")}>
-                    <span className="truncate">{t(`chats.views.${viewType}`)}</span>
-                    {activeChannel && <span className="truncate font-normal text-muted-foreground">· {activeChannel.name}</span>}
-                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-56">
-                  <DropdownMenuRadioGroup value={viewType} onValueChange={(value) => selectView(value as ConversationView)}>
-                    {viewOptions.map((item) => (
-                      <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
-                        <span className="flex-1">{item.label}</span>
-                        <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && item.count > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
-                          {item.count > 99 ? "99+" : item.count}
-                        </span>
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                {listedConversations.length}
-              </span>
+            {/* Con un chat abierto, la columna lleva arriba los canales y la vista: se cambian sin cerrar el chat. */}
+            <div className="flex shrink-0 flex-col gap-0.5 border-b border-border px-2 py-2">
+              {renderChannelScopeMenu("rail")}
+              <div className="flex items-center justify-between gap-2">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2 text-sm font-semibold" aria-label={t("chats.views.switch")}>
+                      <span className="truncate">{t(`chats.views.${viewType}`)}</span>
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-56">
+                    <DropdownMenuRadioGroup value={viewType} onValueChange={(value) => selectView(value as ConversationView)}>
+                      {viewOptions.map((item) => (
+                        <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
+                          <span className="flex-1">{item.label}</span>
+                          <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
+                            {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
+                          </span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
+                {viewResultCount !== undefined && (
+                  <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                    {viewResultCount}
+                  </span>
+                )}
+              </div>
             </div>
             <ConversationList
               compact
               conversations={listedConversations}
               channels={channels}
-              isLoading={isLoading && listedConversations.length === 0}
+              aiActive={tenantAiStatus === "active"}
+              isLoading={(isLoading || !listReady) && listedConversations.length === 0}
               selectedConversationId={selectedConversationId}
               onConversationClick={handleConversationClick}
-              messageResults={messageOnlyResults}
+              messageResults={messageSearchResults}
               isSearchingMessages={isSearchingMessages}
               hasMore={hasMoreConversations}
               isLoadingMore={isLoadingMoreConversations}
               onLoadMore={() => { void loadConversationPage() }}
               loadFailed={conversationsLoadFailed}
               onRetryLoad={() => { void loadConversationPage(true) }}
+              showChannelLabel={listMixesChannels}
             />
           </aside>
         )}
@@ -2490,23 +2595,7 @@ export default function ChatsPage() {
         {/* Panel principal */}
         <div className="flex-1 bg-background flex flex-col overflow-hidden min-h-0">
 
-          {/* En el teléfono no hay columna de filtros: las vistas se muestran sobre la lista. */}
-          {!selectedConversationId && <div className="md:hidden">{renderViewTabs()}</div>}
-
-          {!selectedChannelId && !selectedConversationId && (
-            <div className="hidden md:block">
-              <FilteredConversationsHeader view={viewType} activeFilter={activeFilter} />
-            </div>
-          )}
-
-          {selectedChannelId && !selectedConversationId && activeChannel && (
-
-            <ChannelHeader
-              channel={activeChannel}
-              conversationCount={filteredConversations.length}
-              onBack={handleBackToChannels}
-            />
-          )}
+          {!selectedConversationId && renderListHeader()}
 
           {!selectedConversationId && viewType === "review" && (
             <MailReviewInbox
@@ -2578,6 +2667,12 @@ export default function ChatsPage() {
                         <UserPlus className="h-4 w-4" aria-hidden="true" />
                         {t("chats.bulk.assign")}
                       </Button>
+                      {canChangeStage && (
+                        <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkStageOpen(true)} disabled={bulkSubmitting}>
+                          <Columns3 className="h-4 w-4" aria-hidden="true" />
+                          {t("chats.bulk.changeStage")}
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => handleBulkArchive(viewType !== "archived")} disabled={bulkSubmitting}>
                         {viewType === "archived" ? <ArchiveRestore className="h-4 w-4" aria-hidden="true" /> : <Archive className="h-4 w-4" aria-hidden="true" />}
                         {viewType === "archived" ? t("chats.bulk.unarchive") : t("chats.bulk.archive")}
@@ -2656,13 +2751,15 @@ export default function ChatsPage() {
               <ConversationList
                 conversations={listedConversations}
                 channels={channels}
-                isLoading={isLoading}
+                aiActive={tenantAiStatus === "active"}
+                isLoading={isLoading || !listReady}
                 selectedConversationId={selectedConversationId}
                 onConversationClick={handleConversationClick}
                 selectionMode={selectionMode}
                 selectedIds={selectedConversationIds}
                 onToggleSelect={handleToggleSelectConversation}
-                messageResults={messageOnlyResults}
+                showChannelLabel={listMixesChannels}
+                messageResults={messageSearchResults}
                 isSearchingMessages={isSearchingMessages}
                 hasMore={hasMoreConversations}
                 isLoadingMore={isLoadingMoreConversations}
@@ -2686,6 +2783,21 @@ export default function ChatsPage() {
                           },
                         },
                       }
+                    // Lo que se pidió de verdad: una selección guardada sin canales vigentes ya cayó a "Todos".
+                    : listChannelIds !== undefined
+                    ? {
+                        title: t("chats.channelScope.emptySelection.title"),
+                        description: t("chats.channelScope.emptySelection.description"),
+                        action: { label: t("chats.channelScope.emptySelection.action"), onClick: () => setChannelScope(null) },
+                      }
+                    : !isChannelsLoading && !channelsLoadFailed && channels.length === 0
+                    ? {
+                        title: t("chats.channelScope.noChannels.title"),
+                        description: t(canManageChannels ? "chats.channelScope.noChannels.adminDesc" : "chats.channelScope.noChannels.employeeDesc"),
+                        action: canManageChannels
+                          ? { label: t("chats.connectChannel"), onClick: () => handleConnectChannel() }
+                          : undefined,
+                      }
                     : { title: t(`chats.empty.${viewType}.title`), description: t(`chats.empty.${viewType}.description`) }
                 }
               />
@@ -2707,8 +2819,13 @@ export default function ChatsPage() {
                 }}
                 onRenameContact={handleRenameContact}
                 onRenameGroup={handleRenameGroup}
-                onToggleAiAutoreply={handleToggleAiAutoreply}
+                // Sin IA configurada en el tenant no hay switch; pausada en Configuración o apagada en el canal, queda deshabilitado.
+                onToggleAiAutoreply={tenantAiStatus === "unconfigured" ? undefined : handleToggleAiAutoreply}
+                aiBlockedBy={tenantAiStatus === "paused"
+                  ? "tenant"
+                  : isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId)) ? null : "channel"}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
+                onContactBlockedChange={handleContactBlockedChange}
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,
                 // la lista no se entera hasta recargar.
                 adReferral={loadedConversation?.adReferral ?? null}
@@ -2757,7 +2874,11 @@ export default function ChatsPage() {
                   setConversations(prev => prev.map(c => c.id === selectedConversationId ? { ...c, pipeline_stage_id: stage } : c))
                 }}
                 onOpportunityStagesChange={(chatId, stageIds) => {
+                  const known = conversations.find((c) => c.id === chatId)?.opportunity_stage_ids ?? []
+                  const changed = known.length !== stageIds.length || stageIds.some((id) => !known.includes(id))
+                  if (!changed) return
                   setConversations(prev => prev.map(c => c.id === chatId ? { ...c, opportunity_stage_ids: stageIds } : c))
+                  refreshChatCounts()
                 }}
                 onChangePriority={(priority) => {
                   chatHandlers.handleChangePriority(selectedConversationId)(priority)
@@ -2785,9 +2906,14 @@ export default function ChatsPage() {
                   onEditMessage={handleEditMessage}
                   onDeleteMessage={handleDeleteMessage}
                   onReactMessage={handleReactToMessage}
+                  onRateAi={handleRateAiMessage}
+                  onExplainAiRating={handleExplainAiRating}
+                  pendingAiRatingIds={pendingAiRatingIds}
                   onReplyMessage={handleReplyMessage}
                   contactName={activeConversation.contact?.name}
                   onSaveContact={handleSaveSharedContact}
+                  onRetrySend={handleRetrySend}
+                  onDiscardFailedSend={handleDiscardFailedSend}
                   currentUserId={currentUserId}
                   isAdmin={isAdmin}
                   canSendMessage={canSendMessage}
@@ -2803,11 +2929,19 @@ export default function ChatsPage() {
                   <SkeletonList count={4} />
                 </div>
               )}
+              {aiInterventionReplyId !== null && (
+                <AiInterventionPrompt
+                  key={aiInterventionReplyId}
+                  onSubmit={handleExplainAiIntervention}
+                  onDismiss={dismissAiIntervention}
+                />
+              )}
               {activeConversation?.channel?.type === ChannelType.MAIL ? (
                 <MailMessageInput
                   key={`composer-${selectedConversationId}`}
                   onSend={handleSendMail}
                   disabled={isLoading || !loadedConversation}
+                  isContactBlocked={Boolean(activeConversation?.contact?.blocked_at)}
                   subject={[...(loadedConversation?.messages ?? [])]
                     .reverse()
                     .find((item) => item.mail_details?.subject)
@@ -2830,6 +2964,7 @@ export default function ChatsPage() {
                   key={`composer-${selectedConversationId}`}
                   onSend={editingMessage ? handleSaveEdit : handleSendMessage}
                   disabled={isLoading || !loadedConversation}
+                  isContactBlocked={Boolean(activeConversation?.contact?.blocked_at)}
                   channelId={activeConversation?.channel?.id ?? activeConversation?.channelId}
                   conversationId={selectedConversationId}
                   onSendTemplate={handleSendTemplate}
@@ -2922,6 +3057,8 @@ export default function ChatsPage() {
               isOpen={isContactInfoOpen}
               onClose={() => setIsContactInfoOpen(false)}
               onAvatarChange={handleContactAvatarChange}
+              blockedAt={activeConversation.contact?.blocked_at ?? null}
+              onBlockedChange={handleContactBlockedChange}
               className={panelClassName}
             />
           )
@@ -2973,6 +3110,21 @@ export default function ChatsPage() {
         }}
       />
 
+      {bulkStageOpen ? (
+        <BulkStageDialog
+          open
+          onOpenChange={setBulkStageOpen}
+          description={t("chats.bulk.stage.subtitle", { count: selectedConversationIds.size })}
+          hint={t("chats.bulk.stage.hint")}
+          defaultPipelineOnly
+          onApply={(stageId, value) => bulkUpdateConversationStage({ ids: Array.from(selectedConversationIds), pipeline_stage_id: stageId, value })}
+          onSuccess={() => {
+            refreshConversations()
+            handleExitSelectionMode()
+          }}
+        />
+      ) : null}
+
       <BroadcastDialog
         open={broadcastOpen}
         onOpenChange={setBroadcastOpen}
@@ -2989,7 +3141,7 @@ export default function ChatsPage() {
         open={newGroupOpen}
         onOpenChange={setNewGroupOpen}
         channels={channels}
-        defaultChannelId={selectedChannelId ?? undefined}
+        defaultChannelId={listChannelIds?.length === 1 ? listChannelIds[0] : undefined}
         onCreated={async () => {
           await refreshConversations()
         }}

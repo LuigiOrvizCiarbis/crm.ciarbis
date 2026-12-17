@@ -70,7 +70,7 @@ class AiTypingIndicatorService
 
         $conversation = Conversation::withoutGlobalScopes()->find($conversationId);
         if (! $conversation
-            || ! $conversation->ai_autoreply_enabled
+            || ! $conversation->aiAutoreplyActive()
             || ! $conversation->channel?->isActive()
             || ! $this->eligibility->hasUsableConfig($conversation->tenant_id)
             || now()->timestamp >= (int) $state['expires_at']) {

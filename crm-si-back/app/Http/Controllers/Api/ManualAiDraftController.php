@@ -27,7 +27,7 @@ class ManualAiDraftController extends Controller
     public function store(Request $request, Conversation $conversation): JsonResponse
     {
         $this->authorize('sendMessage', $conversation);
-        if ($conversation->ai_autoreply_enabled) {
+        if ($conversation->aiAutoreplyActive()) {
             return $this->error('autoreply_enabled', 409);
         }
 

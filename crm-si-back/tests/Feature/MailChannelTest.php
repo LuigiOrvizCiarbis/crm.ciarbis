@@ -12,6 +12,7 @@ use App\Models\Conversation;
 use App\Models\MailConfig;
 use App\Models\MailIntake;
 use App\Models\Message;
+use App\Models\Opportunity;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\MailMessageService;
@@ -723,7 +724,7 @@ class MailChannelTest extends TestCase
         $this->assertSame(0, Message::count());
     }
 
-    public function test_channel_user_can_approve_reviewed_email_without_creating_an_opportunity(): void
+    public function test_channel_user_can_approve_reviewed_email_and_it_opens_an_opportunity(): void
     {
         [$tenant, $user] = $this->createTenantAndUser();
         [$config, $channel] = $this->createMailChannel($tenant, $user);
@@ -733,7 +734,7 @@ class MailChannelTest extends TestCase
             'classification_reason' => 'unknown_sender', 'from_email' => 'lead@example.com',
             'from_name' => 'Lead', 'mail_message_id' => '<reviewed@example.com>', 'subject' => 'Quiero cotizar',
             'body_text' => 'Necesito una cotización.', 'to' => [], 'cc' => [], 'bcc' => [], 'in_reply_to' => [],
-            'references' => [], 'attachments' => [], 'received_at' => now(),
+            'references' => [], 'attachments' => [], 'received_at' => now()->subWeek(),
         ]);
 
         Sanctum::actingAs($user);
@@ -743,7 +744,7 @@ class MailChannelTest extends TestCase
         $this->assertDatabaseHas('contacts', ['tenant_id' => $tenant->id, 'email' => 'lead@example.com']);
         $this->assertSame(1, Conversation::count());
         $this->assertSame(1, Message::count());
-        $this->assertDatabaseCount('opportunities', 0);
+        $this->assertSame(1, Opportunity::where('status', 'open')->where('conversation_id', Conversation::sole()->id)->count());
     }
 
     public function test_automatic_email_is_rejected_and_does_not_create_crm_records(): void

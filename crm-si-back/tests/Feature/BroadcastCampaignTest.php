@@ -252,6 +252,41 @@ class BroadcastCampaignTest extends TestCase
             ->assertJsonValidationErrors(['filters.custom_filters.0.value']);
     }
 
+    public function test_store_rejects_header_image_link_that_meta_would_not_parse_as_uri(): void
+    {
+        [$user, $channel, $template] = $this->createSetup();
+        Sanctum::actingAs($user);
+
+        foreach (['www.tienda.com/promo.jpg', 'https://tienda.com/promo navidad.jpg'] as $link) {
+            $payload = $this->payload($channel, $template);
+            $payload['components'] = [[
+                'type' => 'header',
+                'parameters' => [['type' => 'image', 'image' => ['link' => $link]]],
+            ]];
+
+            $this->postJson('/api/broadcasts', $payload)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['components']);
+        }
+    }
+
+    public function test_store_keeps_header_file_and_body_parameters_for_every_recipient(): void
+    {
+        Queue::fakeExcept([DispatchBroadcastCampaignJob::class]);
+        [$user, $channel, $template] = $this->createSetup();
+        $this->createConversation($user, $channel);
+        Sanctum::actingAs($user);
+        $components = [
+            ['type' => 'header', 'parameters' => [['type' => 'image', 'image' => ['id' => '1009118994997967']]]],
+            ['type' => 'body', 'parameters' => [['type' => 'text', 'parameter_name' => 'nombre', 'text' => '{{nombre}}']]],
+        ];
+
+        $this->postJson('/api/broadcasts', [...$this->payload($channel, $template), 'components' => $components])->assertCreated();
+
+        $this->assertSame($components, BroadcastCampaign::firstOrFail()->components);
+        Queue::assertPushed(SendBroadcastMessageJob::class, fn (SendBroadcastMessageJob $job) => $job->components === $components);
+    }
+
     public function test_send_now_persists_recipients_and_queues_one_job_per_contact(): void
     {
         // fakeExcept: DispatchBroadcastCampaignJob corre real (encolado sync
@@ -747,6 +782,140 @@ class BroadcastCampaignTest extends TestCase
         $this->getJson("/api/broadcasts/{$campaign->id}/recipients/{$recipient->id}")
             ->assertOk()
             ->assertJsonPath('data.failure.message', "Failed to send message because this user's phone number is part of an experiment.");
+    }
+
+    public function test_results_recipients_sort_by_derived_columns(): void
+    {
+        [$user, $channel, $template] = $this->createSetup();
+        Sanctum::actingAs($user);
+        $campaign = BroadcastCampaign::create([
+            'tenant_id' => $user->tenant_id,
+            'channel_id' => $channel->id,
+            'whatsapp_template_id' => $template->id,
+            'created_by' => $user->id,
+            'name' => 'Orden de resultados',
+            'status' => BroadcastStatus::Completed,
+            'audience_count' => 4,
+            'scheduled_at' => now(),
+            'results_tracking_version' => 1,
+        ]);
+        $recipient = function (string $name, BroadcastRecipientStatus $status, array $message = []) use ($user, $channel, $campaign): BroadcastRecipient {
+            $conversation = $this->createConversation($user, $channel);
+            $conversation->contact->update(['name' => $name]);
+            $outbound = $message === [] ? null : Message::create([
+                'tenant_id' => $user->tenant_id,
+                'conversation_id' => $conversation->id,
+                'sender_type' => SenderType::USER,
+                'sender_id' => $user->id,
+                'content' => 'Hola',
+                'message_type' => MessageType::Text,
+                'direction' => MessageDirection::OUTBOUND,
+                'external_id' => 'wamid.sort-'.$name,
+                ...$message,
+            ]);
+
+            return BroadcastRecipient::create([
+                'broadcast_campaign_id' => $campaign->id,
+                'conversation_id' => $conversation->id,
+                'contact_id' => $conversation->contact_id,
+                'message_id' => $outbound?->id,
+                'status' => $status,
+                'sent_at' => $status === BroadcastRecipientStatus::Sent ? now() : null,
+            ]);
+        };
+        $interact = fn (BroadcastRecipient $target, string $at) => MessageInteraction::create([
+            'broadcast_recipient_id' => $target->id,
+            'contact_id' => $target->contact_id,
+            'type' => 'text',
+            'content' => 'Gracias',
+            'deduplication_key' => 'sort-'.$target->id,
+            'occurred_at' => $at,
+        ]);
+
+        $recipient('Ana', BroadcastRecipientStatus::Pending);
+        $bruno = $recipient('Bruno', BroadcastRecipientStatus::Sent, ['delivered_at' => now()]);
+        $carla = $recipient('Carla', BroadcastRecipientStatus::Sent, ['delivered_at' => now(), 'read_at' => now()]);
+        $recipient('Diego', BroadcastRecipientStatus::Failed);
+        $interact($bruno, '2026-08-01 10:00:00');
+        $interact($carla, '2026-08-02 10:00:00');
+
+        $names = fn (string $query) => collect($this->getJson("/api/broadcasts/{$campaign->id}/recipients?{$query}")->assertOk()->json('data'))
+            ->pluck('contact.name')->all();
+
+        $this->assertSame(['Ana', 'Bruno', 'Carla', 'Diego'], $names(''));
+        $this->assertSame(['Diego', 'Carla', 'Bruno', 'Ana'], $names('sort_by=status&sort_dir=desc'));
+        $this->assertSame(['Diego', 'Carla', 'Bruno', 'Ana'], $names('sort_by=contact&sort_dir=desc'));
+        // Sin interacción queda al final aunque el orden sea descendente.
+        $this->assertSame(['Carla', 'Bruno', 'Ana', 'Diego'], $names('sort_by=interaction&sort_dir=desc'));
+        $this->assertSame(['Diego', 'Ana', 'Bruno', 'Carla'], $names('sort_by=failure'));
+    }
+
+    public function test_results_filter_recipients_by_interaction_and_list_their_contacts(): void
+    {
+        [$user, $channel, $template] = $this->createSetup();
+        $template->update(['components' => [
+            ['type' => 'BODY', 'text' => 'Hola'],
+            ['type' => 'BUTTONS', 'buttons' => [
+                ['type' => 'QUICK_REPLY', 'text' => 'Quiero info'],
+                ['type' => 'URL', 'text' => 'Ver web', 'url' => 'https://example.com'],
+                ['type' => 'QUICK_REPLY', 'text' => 'No me interesa'],
+            ]],
+        ]]);
+        Sanctum::actingAs($user);
+        $campaign = BroadcastCampaign::create([
+            'tenant_id' => $user->tenant_id,
+            'channel_id' => $channel->id,
+            'whatsapp_template_id' => $template->id,
+            'created_by' => $user->id,
+            'name' => 'Filtro por interacción',
+            'status' => BroadcastStatus::Completed,
+            'audience_count' => 3,
+            'scheduled_at' => now(),
+            'results_tracking_version' => 1,
+        ]);
+        $recipient = function (string $name) use ($user, $channel, $campaign): BroadcastRecipient {
+            $conversation = $this->createConversation($user, $channel);
+            $conversation->contact->update(['name' => $name]);
+
+            return BroadcastRecipient::create([
+                'broadcast_campaign_id' => $campaign->id,
+                'conversation_id' => $conversation->id,
+                'contact_id' => $conversation->contact_id,
+                'status' => BroadcastRecipientStatus::Sent,
+                'sent_at' => now(),
+            ]);
+        };
+        $interact = fn (BroadcastRecipient $target, string $type, string $content) => MessageInteraction::create([
+            'broadcast_recipient_id' => $target->id,
+            'contact_id' => $target->contact_id,
+            'type' => $type,
+            'value' => $type === 'quick_reply' ? 'reply_tag:0' : null,
+            'content' => $content,
+            'deduplication_key' => 'filter-'.$target->id,
+            'occurred_at' => now(),
+        ]);
+
+        $ana = $recipient('Ana');
+        $bruno = $recipient('Bruno');
+        $carla = $recipient('Carla');
+        $interact($bruno, 'quick_reply', 'Quiero info');
+        $interact($carla, 'reply', 'Quiero info');
+
+        $this->getJson("/api/broadcasts/{$campaign->id}/results")
+            ->assertOk()
+            ->assertJsonPath('data.reply_buttons', ['Quiero info', 'No me interesa']);
+
+        $names = fn (string $query) => collect($this->getJson("/api/broadcasts/{$campaign->id}/recipients?{$query}")->assertOk()->json('data'))
+            ->pluck('contact.name')->all();
+        $this->assertSame(['Bruno', 'Carla'], $names('interaction=any'));
+        $this->assertSame(['Ana'], $names('interaction=none'));
+        // Una respuesta escrita con el mismo texto no cuenta como tocar el botón.
+        $this->assertSame(['Bruno'], $names('interaction='.urlencode('button:Quiero info')));
+
+        $contactIds = fn (string $query) => $this->getJson("/api/broadcasts/{$campaign->id}/recipients/contact-ids?{$query}")->assertOk()->json('data');
+        $this->assertSame([$ana->contact_id, $bruno->contact_id, $carla->contact_id], $contactIds(''));
+        $this->assertSame([$bruno->contact_id, $carla->contact_id], $contactIds('interaction=any&status=accepted_unconfirmed'));
+        $this->assertSame([$carla->contact_id], $contactIds('interaction=any&search=Carla'));
     }
 
     public function test_text_reply_matches_recent_broadcast_across_local_and_utc_timestamps(): void

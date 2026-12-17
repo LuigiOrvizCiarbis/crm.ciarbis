@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
@@ -118,6 +119,27 @@ class Conversation extends Model
     public function isGroup(): bool
     {
         return $this->kind === 'group';
+    }
+
+    /**
+     * El agente de IA contesta sólo si está prendido en la conversación y en
+     * su canal. El switch del canal es un corte general (cualquier proveedor)
+     * que no pisa el flag de cada chat.
+     */
+    public function aiAutoreplyActive(): bool
+    {
+        return $this->ai_autoreply_enabled && $this->channelAiEnabled();
+    }
+
+    /**
+     * Lee el switch del canal fresco y sin scopes: el BranchScope del usuario
+     * puede ocultar el canal (la conversación puede quedar en otra sucursal
+     * que su canal) y los chequeos previos a enviar tienen que ver un apagado
+     * hecho mientras la IA generaba. channel_id es siempre del mismo tenant.
+     */
+    public function channelAiEnabled(): bool
+    {
+        return (bool) Channel::withoutGlobalScopes()->whereKey($this->channel_id)->value('ai_enabled');
     }
 
     /**
@@ -341,5 +363,24 @@ class Conversation extends Model
     public function unarchive(): void
     {
         $this->update(['archived_at' => null]);
+    }
+
+    /**
+     * Meta no avisa cuando el negocio lee un chat en la app nativa (WhatsApp
+     * Business/Web en coexistencia, Instagram, Messenger): no hay webhook de
+     * lectura del lado del negocio. El único indicio es que responda desde ahí,
+     * así que un eco marca leído lo que el contacto había enviado hasta entonces.
+     */
+    public function markReadByNativeAppReply(\DateTimeInterface $repliedAt): void
+    {
+        $this->messages()
+            ->where('direction', MessageDirection::INBOUND)
+            ->whereNull('read_at')
+            ->whereRaw('COALESCE(delivered_at, created_at) <= ?', [$repliedAt])
+            ->update(['read_at' => $repliedAt]);
+
+        if ($this->manual_unread) {
+            $this->update(['manual_unread' => false]);
+        }
     }
 }

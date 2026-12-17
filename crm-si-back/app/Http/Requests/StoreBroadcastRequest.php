@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\TemplateHeaderMediaLinks;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -31,7 +32,7 @@ class StoreBroadcastRequest extends FormRequest
                 'integer',
                 Rule::exists('whatsapp_templates', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
             ],
-            'components' => ['nullable', 'array'],
+            'components' => ['nullable', 'array', new TemplateHeaderMediaLinks],
             'reply_tags' => ['nullable', 'array', 'max:10'],
             'reply_tags.*.button_index' => ['required', 'integer', 'min:0', 'max:9', 'distinct'],
             'reply_tags.*.tag_id' => [

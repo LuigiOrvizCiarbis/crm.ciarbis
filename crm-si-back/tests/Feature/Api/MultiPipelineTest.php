@@ -190,7 +190,7 @@ class MultiPipelineTest extends TestCase
         $this->assertSame('conversation', $board[0]['source_type']);
     }
 
-    public function test_assigning_group_chat_stage_does_not_create_opportunity(): void
+    public function test_group_chats_have_no_stage(): void
     {
         $stages = $this->defaultPipeline()->stages()->orderBy('sort_order')->get();
         $group = Conversation::create([
@@ -201,9 +201,9 @@ class MultiPipelineTest extends TestCase
             'pipeline_stage_id' => $stages[0]->id,
         ]);
 
-        $this->patchJson("/api/conversations/{$group->id}/stage", ['pipeline_stage_id' => $stages[1]->id])->assertOk();
+        $this->patchJson("/api/conversations/{$group->id}/stage", ['pipeline_stage_id' => $stages[1]->id])->assertStatus(422);
 
-        $this->assertSame($stages[1]->id, $group->fresh()->pipeline_stage_id);
+        $this->assertSame($stages[0]->id, $group->fresh()->pipeline_stage_id);
         $this->assertDatabaseMissing('opportunities', ['conversation_id' => $group->id]);
     }
 
@@ -380,7 +380,10 @@ class MultiPipelineTest extends TestCase
     public function test_pipeline_names_are_unique_per_tenant(): void
     {
         $this->postJson('/api/pipelines', ['name' => 'Ventas'])->assertStatus(422)->assertJsonValidationErrors('name');
-        $this->postJson('/api/pipelines', ['name' => 'Postventa'])->assertCreated()->assertJsonPath('is_default', false);
+        $this->postJson('/api/pipelines', ['name' => 'Postventa'])->assertCreated()
+            ->assertJsonPath('is_default', false)
+            // Los defaults de la base vienen en la respuesta.
+            ->assertJsonPath('post_sale_days', 0);
     }
 
     public function test_pipeline_can_be_created_with_initial_stages(): void

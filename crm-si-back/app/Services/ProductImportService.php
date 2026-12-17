@@ -6,6 +6,7 @@ use App\Enums\ContactFieldType;
 use App\Models\Product;
 use App\Models\ProductField;
 use App\Models\ProductImport;
+use App\Services\Catalog\ManagedProductFields;
 use App\Support\ProductFieldRegistry;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -91,7 +92,8 @@ class ProductImportService
         $duplicates = 0;
         $errors = 0;
         $errorRows = [];
-        $wooManagedKeys = null;
+        /** @var array<string, list<string>> $managedKeysBySource */
+        $managedKeysBySource = [];
 
         foreach ($rows as $offset => $row) {
             $rowNumber = $offset + ($hasHeaders ? 2 : 1);
@@ -143,11 +145,9 @@ class ProductImportService
                 continue;
             }
             if ($product) {
-                // Lo que trae el sync de WooCommerce se edita en la tienda: el
-                // import solo actualiza los datos propios del CRM.
-                $lockedKeys = $product->source === WooCommerceCatalogWriter::SOURCE
-                    ? ($wooManagedKeys ??= WooCommerceCatalogWriter::managedKeys($tenantId))
-                    : [];
+                // Lo que trae un sync externo (WooCommerce, ZonaProp) se edita en
+                // la fuente: el import solo actualiza los datos propios del CRM.
+                $lockedKeys = $managedKeysBySource[(string) $product->source] ??= ManagedProductFields::forProduct($product);
                 $this->updateProduct($product, $values, $mapping, $preserveEmpty, $lockedKeys);
                 $updated++;
 

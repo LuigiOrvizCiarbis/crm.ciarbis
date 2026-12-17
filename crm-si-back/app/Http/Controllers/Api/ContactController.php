@@ -9,11 +9,15 @@ use App\Http\Resources\ContactResource;
 use App\Models\BillingConfig;
 use App\Models\Contact;
 use App\Models\ContactField;
+use App\Models\Opportunity;
+use App\Models\PipelineStage;
 use App\Models\User;
 use App\Rules\ValidContactCustomData;
+use App\Services\BulkContactStageService;
 use App\Services\ContactImportService;
 use App\Support\BranchRuleResolver;
 use App\Support\ContactCustomDataNormalizer;
+use App\Support\CustomFieldFilterQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,55 +32,18 @@ class ContactController extends Controller
         $this->authorize('viewAny', Contact::class);
 
         $user = $request->user();
-        $search = trim($request->query('search', ''));
 
-        $q = Contact::query()
-            ->visibleTo($user)
+        $q = $this->filteredContacts($request)
             ->with([
                 'tags',
                 'conversations' => fn ($c) => $c->latest('last_message_at')->limit(1),
+                'opportunities' => fn ($o) => $o->listedFor($user)
+                    ->with(['pipelineStage:id,name,color,outcome', 'pipeline:id,name'])
+                    ->orderByDesc('updated_at')
+                    ->orderByDesc('id'),
             ]);
 
-        if ($search !== '') {
-            $q->where(function ($w) use ($search) {
-                $w->whereLike('name', "%$search%", caseSensitive: false)
-                    ->orWhereLike('phone', "%$search%", caseSensitive: false);
-            });
-        }
-
-        if ($request->filled('source')) {
-            $q->where('source', $request->query('source'));
-        }
-
-        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
-            $q->where('branch_id', (int) $request->query('branch_id'));
-        }
-
-        if ($request->filled('tags')) {
-            $q->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
-        }
-
-        $this->applyCustomFieldFilters($q, $request);
-
-        // Un contacto cuenta como cliente con ciclo de cobranza activo cuando
-        // tiene el campo de estado cargado con alguno de los valores que el
-        // motor entiende (BillingConfig::STATUSES). No hay flag ni tabla
-        // aparte: la "calificación" ocurre al cargarle ese campo, sea a mano
-        // o por webhook. Sin config habilitada el filtro no aplica — el front
-        // tampoco ofrece el control en ese caso.
-        if ($request->query('billing') === 'clients') {
-            $billingConfig = BillingConfig::where('tenant_id', $user->tenant_id)
-                ->where('enabled', true)
-                ->first();
-
-            if ($billingConfig) {
-                $q->where(function ($w) use ($billingConfig) {
-                    foreach (BillingConfig::STATUSES as $status) {
-                        $w->orWhereRaw('custom_data ->> ? = ?', [$billingConfig->status_field_key, $status]);
-                    }
-                });
-            }
-        }
+        $this->applyStageFilter($q, $request);
 
         $sortBy = (string) $request->query('sort_by', 'updated_at');
         $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
@@ -119,6 +86,117 @@ class ContactController extends Controller
                 'to' => $contacts->lastItem(),
             ],
         ]);
+    }
+
+    /**
+     * Contactos distintos por etapa (más `none`: sin oportunidad listada) sobre
+     * el mismo universo filtrado que index, ignorando el propio filtro `stages`.
+     */
+    public function stageCounts(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Contact::class);
+
+        $user = $request->user();
+
+        $counts = Opportunity::query()->listedFor($user)
+            ->whereNotNull('pipeline_stage_id')
+            ->whereIn('contact_id', $this->filteredContacts($request)->select('contacts.id'))
+            ->groupBy('pipeline_stage_id')
+            ->selectRaw('pipeline_stage_id, COUNT(DISTINCT contact_id) AS total')
+            ->pluck('total', 'pipeline_stage_id')
+            ->map(fn ($total) => (int) $total)
+            ->all();
+
+        $counts['none'] = $this->filteredContacts($request)
+            ->whereDoesntHave('opportunities', fn ($o) => $o->listedFor($user))
+            ->count();
+
+        return response()->json(['data' => $counts]);
+    }
+
+    /**
+     * Contactos visibles para el usuario con los filtros del listado aplicados
+     * (todos salvo `stages` y el orden), compartido por index y stageCounts.
+     */
+    private function filteredContacts(Request $request): Builder
+    {
+        $user = $request->user();
+        $search = trim($request->query('search', ''));
+
+        $q = Contact::query()->visibleTo($user);
+
+        if ($search !== '') {
+            $q->where(function ($w) use ($search) {
+                $w->whereLike('name', "%$search%", caseSensitive: false)
+                    ->orWhereLike('phone', "%$search%", caseSensitive: false);
+            });
+        }
+
+        if ($request->filled('source')) {
+            $q->where('source', $request->query('source'));
+        }
+
+        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
+            $q->where('branch_id', (int) $request->query('branch_id'));
+        }
+
+        if ($request->filled('tags')) {
+            $q->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
+        }
+
+        CustomFieldFilterQuery::apply($q, $request, fn () => ContactField::forCurrentTenant());
+
+        // Un contacto cuenta como cliente con ciclo de cobranza activo cuando
+        // tiene el campo de estado cargado con alguno de los valores que el
+        // motor entiende (BillingConfig::STATUSES). No hay flag ni tabla
+        // aparte: la "calificación" ocurre al cargarle ese campo, sea a mano
+        // o por webhook. Sin config habilitada el filtro no aplica — el front
+        // tampoco ofrece el control en ese caso.
+        if ($request->query('billing') === 'clients') {
+            $billingConfig = BillingConfig::where('tenant_id', $user->tenant_id)
+                ->where('enabled', true)
+                ->first();
+
+            if ($billingConfig) {
+                $q->where(function ($w) use ($billingConfig) {
+                    foreach (BillingConfig::STATUSES as $status) {
+                        $w->orWhereRaw('custom_data ->> ? = ?', [$billingConfig->status_field_key, $status]);
+                    }
+                });
+            }
+        }
+
+        return $q;
+    }
+
+    /**
+     * `stages=<id>,<id>,none`: el contacto tiene alguna oportunidad listada en
+     * esas etapas, o (con `none`) no tiene ninguna. Ids ajenos no matchean nada.
+     */
+    private function applyStageFilter(Builder $q, Request $request): void
+    {
+        $tokens = array_filter(
+            array_map('trim', explode(',', (string) $request->query('stages', ''))),
+            fn (string $token) => $token !== '',
+        );
+        if ($tokens === []) {
+            return;
+        }
+
+        $user = $request->user();
+        $includeNone = in_array('none', $tokens, true);
+        $stageIds = array_values(array_map('intval', array_filter($tokens, 'ctype_digit')));
+
+        $q->where(function (Builder $w) use ($stageIds, $includeNone, $user) {
+            $w->whereRaw('1 = 0');
+            if ($stageIds !== []) {
+                $w->orWhereHas('opportunities', fn ($o) => $o->listedFor($user)
+                    ->whereIn('pipeline_stage_id', $stageIds));
+            }
+            if ($includeNone) {
+                $w->orWhereDoesntHave('opportunities', fn ($o) => $o->listedFor($user));
+            }
+        });
     }
 
     public function summary(Request $request): JsonResponse
@@ -241,11 +319,17 @@ class ContactController extends Controller
     {
         $this->authorize('view', $contact);
 
+        $user = $request->user();
+
         $contact->load([
             'tags',
             'conversations' => fn ($c) => $c->latest('last_message_at')
                 ->with(['pipelineStage:id,name', 'assignedUser:id,name,email'])
                 ->limit(5),
+            'opportunities' => fn ($o) => $o->listedFor($user)
+                ->with(['pipelineStage:id,name,color,outcome', 'pipeline:id,name'])
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id'),
             // whereHas aplica el BranchScope de Conversation; los huérfanos (conversación borrada) quedan visibles.
             'adReferrals' => fn ($q) => $q
                 ->where(fn ($q) => $q->whereNull('conversation_id')->orWhereHas('conversation'))
@@ -339,9 +423,9 @@ class ContactController extends Controller
 
         foreach ($authorized as $contact) {
             match ($validated['action']) {
-                'add' => $contact->tags()->syncWithoutDetaching($pivotData),
-                'remove' => $contact->tags()->detach($validated['tag_ids']),
-                'replace' => $contact->tags()->sync($pivotData),
+                'add' => $contact->addTags($pivotData),
+                'remove' => $contact->removeTags($validated['tag_ids']),
+                'replace' => $contact->replaceTags($pivotData),
             };
         }
 
@@ -450,6 +534,36 @@ class ContactController extends Controller
     }
 
     /**
+     * Lleva a los contactos seleccionados a una etapa: cada uno mueve su
+     * oportunidad en ese embudo o, si no tiene, suma una nueva. Igual que
+     * bulkFields, lo permitido se aplica aunque otro contacto falle.
+     */
+    public function bulkStage(Request $request, BulkContactStageService $service): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['integer', 'distinct'],
+            'pipeline_stage_id' => [
+                'required',
+                'integer',
+                Rule::exists('pipeline_stages', 'id')->where(fn ($q) => $q->where('tenant_id', $user->tenant_id)),
+            ],
+            // Monto de la venta al pasar a Ganado; se carga sólo donde falta.
+            'value' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
+        ]);
+
+        $value = isset($validated['value']) ? (float) $validated['value'] : null;
+        if ($value !== null && ! $user->can('opportunities.update')) {
+            abort(403, 'No tenés permiso para cargar el valor de la oportunidad.');
+        }
+
+        $stage = PipelineStage::findOrFail($validated['pipeline_stage_id']);
+
+        return response()->json($service->apply($user, $validated['ids'], $stage, $value));
+    }
+
+    /**
      * @param  list<string>|null  $providedCustomKeys  Custom field keys explicitly sent in this request, used to scope
      *                                                 required-field validation to a partial update.
      */
@@ -469,107 +583,6 @@ class ContactController extends Controller
                 __('No tienes permiso para asignar contactos a esa sucursal.')
             ),
         ];
-    }
-
-    /**
-     * Filtros sobre `custom_data`, uno por operador:
-     * - `custom[key]`: igualdad (en Boolean, "false" incluye a quien no lo cargó).
-     * - `custom_any[key][]`: Select es alguno de / Multi-select contiene alguno de.
-     * - `custom_contains[key]`: Text, Email, URL y Teléfono contienen el texto.
-     * - `custom_range[key][from|to]`: Date, Number y Currency dentro del rango.
-     *
-     * Cada key se valida contra los campos del tenant y cada operador solo
-     * aplica a los tipos que lo admiten: lo que no encaja se descarta en vez de
-     * fallar, igual que el resto de los filtros del listado.
-     */
-    private function applyCustomFieldFilters(Builder $q, Request $request): void
-    {
-        $filters = array_filter([
-            'custom' => $request->query('custom'),
-            'custom_any' => $request->query('custom_any'),
-            'custom_contains' => $request->query('custom_contains'),
-            'custom_range' => $request->query('custom_range'),
-        ], fn ($values) => is_array($values) && $values !== []);
-
-        if ($filters === []) {
-            return;
-        }
-
-        $fieldsByKey = ContactField::forCurrentTenant()->keyBy('key');
-
-        foreach ($filters as $param => $values) {
-            foreach ($values as $key => $value) {
-                $field = is_string($key) ? $fieldsByKey->get($key) : null;
-                if ($field === null) {
-                    continue;
-                }
-
-                match ($param) {
-                    'custom' => $this->applyCustomEquals($q, $field, $value),
-                    'custom_any' => $this->applyCustomAny($q, $field, $value),
-                    'custom_contains' => $this->applyCustomContains($q, $field, $value),
-                    'custom_range' => $this->applyCustomRange($q, $field, $value),
-                };
-            }
-        }
-    }
-
-    private function applyCustomEquals(Builder $q, ContactField $field, mixed $value): void
-    {
-        if ($value === null || $value === '') {
-            return;
-        }
-
-        if ($field->type !== ContactFieldType::Boolean) {
-            $q->whereCustomField($field->key, $value);
-
-            return;
-        }
-
-        $boolean = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($boolean !== null) {
-            $q->whereCustomBoolean($field->key, $boolean);
-        }
-    }
-
-    private function applyCustomAny(Builder $q, ContactField $field, mixed $value): void
-    {
-        if (! in_array($field->type, [ContactFieldType::Select, ContactFieldType::MultiSelect], true)) {
-            return;
-        }
-
-        $choices = array_values(array_filter(
-            is_array($value) ? $value : [$value],
-            fn ($choice) => is_string($choice) && $choice !== '',
-        ));
-        if ($choices === []) {
-            return;
-        }
-
-        $q->whereCustomFieldAny($field->key, $field->type, $choices);
-    }
-
-    private function applyCustomContains(Builder $q, ContactField $field, mixed $value): void
-    {
-        $textTypes = [ContactFieldType::Text, ContactFieldType::Email, ContactFieldType::Url, ContactFieldType::Phone];
-        if (! in_array($field->type, $textTypes, true) || ! is_string($value) || trim($value) === '') {
-            return;
-        }
-
-        $q->whereLike("custom_data->{$field->key}", '%'.trim($value).'%', caseSensitive: false);
-    }
-
-    private function applyCustomRange(Builder $q, ContactField $field, mixed $range): void
-    {
-        $rangeTypes = [ContactFieldType::Date, ContactFieldType::Number, ContactFieldType::Currency];
-        if (! is_array($range) || ! in_array($field->type, $rangeTypes, true)) {
-            return;
-        }
-
-        $from = isset($range['from']) && $range['from'] !== '' ? (string) $range['from'] : null;
-        $to = isset($range['to']) && $range['to'] !== '' ? (string) $range['to'] : null;
-
-        $q->whereCustomFieldRange($field->key, $field->type, $from, $to);
     }
 
     private function parseTagSlugs(string $tags): array

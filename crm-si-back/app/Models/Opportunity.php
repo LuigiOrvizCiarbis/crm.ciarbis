@@ -5,17 +5,30 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
+use App\Services\Ai\LeadQualification\LeadQualificationReview;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Auth;
 
 class Opportunity extends Model
 {
     use BelongsToTenant;
     use HasBranch;
     use HasTags;
+
+    public const STAGE_SET_BY_USER = 'user';
+
+    public const STAGE_SET_BY_AI = 'ai';
+
+    public const STAGE_SET_BY_AI_ACCEPTED = 'ai_accepted';
+
+    public const STAGE_SET_BY_SYSTEM = 'system';
+
+    /** Origen explícito del próximo cambio de etapa (ver moveToStage); no se persiste. */
+    private ?string $nextStageSetBy = null;
 
     protected $fillable = [
         'tenant_id',
@@ -57,6 +70,20 @@ class Opportunity extends Model
                 return;
             }
 
+            // Quién decidió la etapa: el calificador de IA solo pisa lo que no
+            // movió una persona. Al crearla no hay decisión de nadie todavía.
+            if ($opportunity->exists) {
+                $opportunity->stage_set_by = $opportunity->nextStageSetBy
+                    ?? (Auth::check() ? self::STAGE_SET_BY_USER : self::STAGE_SET_BY_SYSTEM);
+                $opportunity->stage_set_at = now();
+            }
+            $opportunity->nextStageSetBy = null;
+
+            // Moverla de etapa es actividad del negocio; al crearla, la actividad es su alta.
+            if (! $opportunity->isDirty('last_activity_at')) {
+                $opportunity->last_activity_at = $opportunity->exists ? now() : ($opportunity->created_at ?? now());
+            }
+
             if ($stage?->outcome !== null) {
                 $opportunity->status = $stage->outcome;
             } elseif (! $opportunity->isDirty('status')
@@ -94,6 +121,11 @@ class Opportunity extends Model
         // predeterminado (con varias, la última movida). Se actualiza vía
         // Eloquent para que dispare conversation.stage_changed.
         static::saved(function (Opportunity $opportunity): void {
+            // wasChanged solo es true en updates: un alta no tiene etapa anterior.
+            if ($opportunity->wasChanged('pipeline_stage_id')) {
+                app(LeadQualificationReview::class)->stageChanged($opportunity);
+            }
+
             if (! $opportunity->conversation_id || ! $opportunity->pipeline_stage_id) {
                 return;
             }
@@ -108,6 +140,36 @@ class Opportunity extends Model
             if ($conversation && (int) $conversation->pipeline_stage_id !== (int) $opportunity->pipeline_stage_id) {
                 $conversation->update(['pipeline_stage_id' => $opportunity->pipeline_stage_id]);
             }
+        });
+
+        // Las etiquetas son polimórficas: la base no las borra en cascada.
+        static::deleting(function (Opportunity $opportunity): void {
+            $opportunity->tags()->detach();
+        });
+
+        // Si la etapa del chat venía de esta oportunidad, pasa a la de otra del
+        // pipeline predeterminado (la última movida) o queda sin etapa.
+        static::deleted(function (Opportunity $opportunity): void {
+            if (! $opportunity->conversation_id || ! $opportunity->pipeline_stage_id) {
+                return;
+            }
+            if (! Pipeline::withoutGlobalScopes()->whereKey($opportunity->pipeline_id)->value('is_default')) {
+                return;
+            }
+
+            $conversation = Conversation::withoutGlobalScopes()->find($opportunity->conversation_id);
+            if (! $conversation || (int) $conversation->pipeline_stage_id !== (int) $opportunity->pipeline_stage_id) {
+                return;
+            }
+
+            $nextStageId = static::withoutGlobalScopes()
+                ->where('conversation_id', $conversation->id)
+                ->where('pipeline_id', $opportunity->pipeline_id)
+                ->whereNotNull('pipeline_stage_id')
+                ->latest('updated_at')
+                ->value('pipeline_stage_id');
+
+            $conversation->update(['pipeline_stage_id' => $nextStageId]);
         });
     }
 
@@ -125,6 +187,7 @@ class Opportunity extends Model
             'value' => 'decimal:2',
             'last_activity_at' => 'datetime',
             'closed_at' => 'datetime',
+            'stage_set_at' => 'datetime',
         ];
     }
 
@@ -164,6 +227,17 @@ class Opportunity extends Model
         return $this->hasOne(MetaConversionEvent::class)->where('event_name', MetaConversionEvent::PURCHASE);
     }
 
+    public function leadQualifications(): HasMany
+    {
+        return $this->hasMany(LeadQualification::class);
+    }
+
+    /** Sugerencia del calificador de IA que espera que alguien la acepte o la rechace. */
+    public function pendingAiSuggestion(): HasOne
+    {
+        return $this->hasOne(LeadQualification::class)->where('suggestion_status', LeadQualification::SUGGESTION_PENDING);
+    }
+
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
         if ($user->can('opportunities.view_any')) {
@@ -175,5 +249,34 @@ class Opportunity extends Model
         }
 
         return $query->where('assigned_to', $user->id);
+    }
+
+    /** Las que el listado de contactos muestra: visibles para el usuario y no archivadas. */
+    public function scopeListedFor(Builder $query, User $user): Builder
+    {
+        return $query->visibleTo($user)->where('status', '!=', 'archived');
+    }
+
+    /** La que representa al contacto o al chat primero: la abierta movida más recientemente; si no hay, la última. */
+    public function scopePrimaryFirst(Builder $query): Builder
+    {
+        return $query->orderByRaw("CASE WHEN status = 'open' THEN 0 ELSE 1 END")
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Mueve a la etapa; el monto de la venta se carga sólo si todavía no tiene uno.
+     * $setBy marca el origen cuando no es el usuario autenticado (p. ej. la IA).
+     */
+    public function moveToStage(PipelineStage $stage, ?float $saleValue = null, ?string $setBy = null): void
+    {
+        $attributes = ['pipeline_stage_id' => $stage->id];
+        if ($saleValue !== null && ! ((float) $this->value > 0)) {
+            $attributes['value'] = $saleValue;
+        }
+        $this->nextStageSetBy = $setBy;
+
+        $this->update($attributes);
     }
 }

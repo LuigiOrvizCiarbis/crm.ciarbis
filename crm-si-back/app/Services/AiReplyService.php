@@ -4,20 +4,30 @@ namespace App\Services;
 
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
+use App\Models\AdReferral;
 use App\Models\AiConfig;
 use App\Models\Conversation;
+use App\Models\HumanHandoff;
 use App\Models\Message;
 use App\Models\Product;
 use App\Models\ProductVariant;
-use App\Models\WhatsAppCheckout;
 use App\Services\Ai\AiProviderFactory;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiToolsetGroup;
+use App\Services\Ai\BotPrompt;
 use App\Services\Ai\CatalogProductSearch;
+use App\Services\Ai\InboundAudioTranscriber;
+use App\Services\Ai\ReadOnlyAiToolset;
 use App\Services\Commerce\CommerceToolsetFactory;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfusePrompts;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\PromptVersion;
 use App\Services\Scheduling\AppointmentToolsetFactory;
 use App\Services\Shipping\ShippingQuoteToolsetFactory;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -36,8 +46,15 @@ class AiReplyService
         private readonly AppointmentToolsetFactory $appointmentToolsets,
         private readonly CommerceToolsetFactory $commerceToolsets,
         private readonly ShippingQuoteToolsetFactory $shippingToolsets,
+        private readonly LangfusePrompts $prompts,
+        private readonly InboundAudioTranscriber $audioTranscriber,
+        private readonly PhoneLocationResolver $phoneLocations,
     ) {}
 
+    /**
+     * DEFAULT_SYSTEM_PROMPT, HISTORY_OVERRIDE_RULE y HANDOFF_RULE son el
+     * respaldo y el texto inicial: el vigente se edita en Langfuse (BotPrompt).
+     */
     public const DEFAULT_SYSTEM_PROMPT = 'Sos un asistente de atención al cliente que responde mensajes de WhatsApp '
         .'en nombre de la empresa. Respondé en el mismo idioma del cliente, de forma breve, cordial y útil. '
         .'Si no sabés algo o el cliente pide hablar con una persona, derivá la conversación al equipo. '
@@ -55,7 +72,9 @@ class AiReplyService
         .'única fuente de verdad y SIEMPRE prevalece sobre lo dicho antes en la conversación. Si en mensajes '
         .'anteriores respondiste que no tenías o no sabías algún dato (horarios, direcciones, sucursales, '
         .'servicios, productos) que SÍ figura acá arriba, eso fue un error: ignorá esas respuestas y contestá '
-        .'ahora con los datos de este prompt.';
+        .'ahora con los datos de este prompt. Los productos de este prompt son solo los resultados de búsqueda de '
+        .'los últimos mensajes: que un producto del que ya hablaste no aparezca acá no significa que no exista ni '
+        .'que te hayas equivocado. Nunca desmientas lo que dijiste de un producto por eso.';
 
     /**
      * Refuerzo de la regla anterior, anexado al último mensaje del cliente.
@@ -69,11 +88,78 @@ class AiReplyService
         .'vigente, aunque en mensajes anteriores hayas dicho que no la tenías.]';
 
     /**
+     * Cómo ve la IA un audio del cliente: lo que dijo va a continuación. Sin
+     * la palabra "transcripto": con ella el modelo le hablaba al cliente de
+     * "la transcripción" en vez de responderle (ver VOICE_NOTE_RULE).
+     */
+    public const AUDIO_TRANSCRIPT_PREFIX = '[Mensaje de voz del cliente]: ';
+
+    /**
+     * Audio del cliente sin transcripción usable. Sin esto el audio no llegaba
+     * al modelo y un audio solo quedaba sin respuesta: así pide que lo escriba.
+     */
+    public const AUDIO_UNHEARD = '[El cliente envió un audio que no se pudo escuchar]';
+
+    /** Va en el system prompt solo si en el historial hay un audio del cliente. */
+    public const VOICE_NOTE_RULE = 'MENSAJES DE VOZ: los audios del cliente te llegan como texto, marcados con '
+        .'"[Mensaje de voz del cliente]". Respondé a lo que dijo como si lo hubieras escuchado. Nunca menciones '
+        .'transcripciones ni digas que el audio no te llegó. Si ves "[El cliente envió un audio que no se pudo escuchar]", '
+        .'pedile que te lo escriba.';
+
+    /**
+     * Cómo ve la IA un archivo (PDF, Excel…): sabe que llegó y cómo se llama,
+     * pero no su contenido. Antes los archivos no llegaban al modelo y un
+     * archivo solo quedaba sin respuesta.
+     */
+    public const FILE_NOTICE = '[El cliente envió un archivo: %s. No podés abrirlo ni ver su contenido.]';
+
+    /** Un video: el modelo no lo ve, solo sabe que llegó (y su texto, si trae). */
+    public const VIDEO_NOTICE = '[El cliente envió un video. No podés verlo.]';
+
+    /** Contacto compartido: nombre y teléfono de cada tarjeta, p. ej. alguien que el cliente recomienda. */
+    public const CONTACT_NOTICE = '[El cliente compartió un contacto: %s]';
+
+    /**
+     * Variable de la plantilla de Configuración → Asistente IA. Sin reemplazo
+     * llegaba literal al modelo ("Sos el asistente de atención de {{tenant_name}}").
+     */
+    private const TENANT_NAME_PLACEHOLDER = '{{tenant_name}}';
+
+    /**
      * Encabezado de la información del sitio web del tenant. Va después de sus
      * instrucciones y, si se contradicen, prevalecen las instrucciones.
      */
     public const WEBSITE_CONTEXT_HEADER = "## Información de la empresa (sitio web)\n"
         .'Datos tomados del sitio web de la empresa. Si contradicen las instrucciones de arriba, prevalecen las instrucciones.';
+
+    /**
+     * Encabezado del anuncio de Meta por el que entró el cliente. Con un
+     * anuncio "Click to WhatsApp" el primer mensaje es un texto automático
+     * ("Quiero más información") y sin esto el modelo no sabía de qué
+     * producto o propiedad le preguntaban.
+     */
+    public const AD_CONTEXT_HEADER = "## Anuncio por el que escribió el cliente\n"
+        .'El cliente llegó tocando este anuncio de la empresa. Si pide información sin decir de qué (por ejemplo '
+        .'"Quiero más información"), asumí que es sobre lo que muestra el anuncio.';
+
+    /** Tope del texto del anuncio en el prompt: Meta no lo limita y viaja en cada respuesta. */
+    private const AD_BODY_MAX_CHARS = 1000;
+
+    /**
+     * Zona deducida de la característica del teléfono del cliente, para hablar
+     * de envíos sin preguntarle de dónde es. Es donde se dio de alta la línea,
+     * no donde vive hoy: por eso el modelo propone la localidad y la confirma.
+     * {{location}} se reemplaza por la zona; la versión editada en Langfuse
+     * tiene que conservarlo.
+     */
+    public const LOCATION_RULE = "## Ubicación probable del cliente\n"
+        .'Por la característica de su teléfono, el cliente probablemente es de {{location}}. Usalo para orientar lo que depende de '
+        .'dónde está (envíos, costo y plazo de entrega, sucursal o zona de cobertura) sin preguntarle de dónde es. Es donde '
+        .'se dio de alta su línea, no necesariamente donde vive: antes de cotizar o confirmar un envío, confirmá el destino '
+        .'proponiendo esa localidad (por ejemplo "¿El envío sería a Córdoba?"). Si el cliente dice otra ubicación, vale la suya. '
+        .'No le digas que la sacaste de su número.';
+
+    private const LOCATION_PLACEHOLDER = '{{location}}';
 
     /**
      * Traduce el "derivá" de cualquier prompt de tenant a la herramienta: el
@@ -86,14 +172,12 @@ class AiReplyService
         .'Nunca le digas al cliente que una persona lo va a atender o le va a pasar un dato sin usarla.';
 
     /**
-     * Genera el texto de respuesta para la conversación usando el proveedor
-     * configurado por el tenant, o null si no se pudo. Nunca lanza: los drivers
-     * loguean y devuelven null para no romper el flujo.
+     * Genera el borrador de respuesta que revisa una persona, o null si no se
+     * pudo. Nunca lanza: los drivers loguean y devuelven null para no romper el flujo.
      *
-     * Con la agenda de turnos activa y un calendario conectado, el modelo
-     * recibe las herramientas de agenda. Si reservó un turno pero no llegó a
-     * redactar la respuesta, se devuelve un aviso fijo: el cliente no puede
-     * quedarse sin enterarse de un turno que ya existe.
+     * Sólo ofrece herramientas de consulta (p. ej. horarios libres): las que
+     * mandan algo al cliente o cambian datos actuarían antes de que la persona
+     * revise el borrador.
      */
     public function respond(Conversation $conversation, AiConfig $config): ?string
     {
@@ -117,15 +201,18 @@ class AiReplyService
         }
 
         $toolset = $this->toolsetFor($conversation, $config);
+        $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
-        $reply = $provider->generate(
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation));
+        // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
+
+        return $provider->generate(
             $messages,
-            $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset),
+            $systemPrompt,
             $model,
-            $toolset,
+            $toolset?->definitions() ? $toolset : null,
         );
-
-        return $reply ?? $toolset?->fallbackMessage();
     }
 
     /** Herramientas de agenda, venta y envíos disponibles en la conversación, o null si no hay ninguna. */
@@ -140,6 +227,14 @@ class AiReplyService
         return $toolsets === [] ? null : new AiToolsetGroup(...$toolsets);
     }
 
+    /**
+     * Respuesta de autoreply en una sola llamada al modelo (más las rondas de
+     * herramientas). Con herramientas, la derivación es una herramienta más
+     * del mismo loop: antes había una llamada previa solo para decidir si
+     * derivar, y su texto se descartaba. La
+     * derivación conoce la agenda: "quiero cambiar mi turno" lo resuelve el
+     * bot con sus herramientas, no un humano.
+     */
     public function decide(Conversation $conversation, AiConfig $config): AiReplyDecision
     {
         $model = $config->model ?: $config->provider->defaultModel();
@@ -152,26 +247,28 @@ class AiReplyService
         if (! $provider) {
             return AiReplyDecision::reply(null);
         }
-        if (method_exists($provider, 'decide')) {
-            // La decisión de derivar conoce la agenda: "quiero cambiar mi
-            // turno" lo resuelve el bot con sus herramientas, no un humano.
-            $toolset = $this->toolsetFor($conversation, $config);
-            // Con la derivación apagada para el tenant, la tool no se ofrece:
-            // el modelo sólo puede contestar.
-            $decision = $provider->decide(
-                $messages,
-                $this->systemPrompt($config, $conversation->tenant_id, $messages, $toolset, offersHandoff: $config->human_handoff_enabled !== false),
-                $model,
-                offerHandoff: $config->human_handoff_enabled !== false,
-            );
-            if ($decision->requestsHandoff() || $decision->reply === null || ! $toolset) {
-                return $decision;
-            }
 
-            return AiReplyDecision::reply($this->respond($conversation, $config));
+        // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
+        $offerHandoff = $config->human_handoff_enabled !== false;
+        $toolset = $this->toolsetFor($conversation, $config);
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation));
+        $this->tracer()->current()->input($this->lastCustomerText($messages));
+
+        if (! $toolset) {
+            return $provider->decide($messages, $systemPrompt, $model, $offerHandoff);
         }
 
-        return AiReplyDecision::reply($this->respond($conversation, $config));
+        $decision = $provider->decideWithTools($messages, $systemPrompt, $model, $toolset, $offerHandoff);
+        if ($decision->requestsHandoff() || $decision->reply !== null) {
+            return $decision;
+        }
+
+        // Una herramienta actuó (p. ej. reservó un turno) pero el modelo no
+        // redactó la respuesta: el cliente igual tiene que enterarse. Si la
+        // respuesta ya salió con una herramienta, sólo queda el aviso de otra.
+        $fallback = $toolset->fallbackMessage();
+
+        return $fallback === null && $decision->wasDelivered() ? $decision : AiReplyDecision::reply($fallback);
     }
 
     /**
@@ -179,6 +276,24 @@ class AiReplyService
      * esta lista degrada a placeholder de texto.
      */
     private const SUPPORTED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+    private const CATALOG_HEADER = "## Productos relacionados con la consulta\n"
+        .'Resultados del catálogo actual para el último mensaje. Usá solo datos del catálogo de este prompt; '
+        ."no inventes productos ni precios.\n";
+
+    /**
+     * La búsqueda sigue el último mensaje del cliente: lo hablado antes sale de
+     * esa lista. Sin esta sección, ante "¿me pasás el link?" la IA (que toma
+     * el prompt como única verdad) desmentía precios que había dado bien.
+     */
+    private const EARLIER_CATALOG_HEADER = "## Productos de mensajes anteriores\n"
+        .'También son del catálogo actual: lo que ya dijiste de estos productos sigue valiendo, no lo desmientas. '
+        ."La lista tiene un tope: un producto mencionado antes que no figure acá también sigue valiendo.\n";
+
+    private const MORE_MATCHES = "\n- Hay más productos coincidentes; ofrecé precisar nombre, código o categoría.";
+
+    /** Mensajes anteriores del cliente cuyos productos siguen en el contexto. */
+    private const EARLIER_CATALOG_TURNS = 3;
 
     /**
      * Últimos N mensajes en orden cronológico, mapeados a roles de la API.
@@ -202,13 +317,15 @@ class AiReplyService
 
         $recent = $conversation->messages()
             ->withoutTrashed()
-            ->whereIn('message_type', [MessageType::Text, MessageType::Image])
+            ->whereIn('message_type', MessageType::readByAi())
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit($maxHistory)
             ->get()
             ->reverse()
             ->values();
+
+        $this->audioTranscriber->transcribePending($recent, $conversation->tenant_id);
 
         // Solo las últimas imágenes ENTRANTES van como bloque visual (contadas
         // de la más reciente hacia atrás). Marcamos sus IDs para decidir al
@@ -225,13 +342,20 @@ class AiReplyService
             ->pluck('id')
             ->all();
 
+        $handoffs = $this->handoffsSince($conversation, $recent->first()?->created_at);
         $messages = [];
         foreach ($recent as $message) {
             $entry = $this->historyEntry($message, in_array($message->id, $visualImageIds, true));
-
-            if ($entry !== null) {
-                $messages[] = $entry;
+            if ($entry === null) {
+                continue;
             }
+
+            // La nota va en el primer mensaje nuestro después de la derivación
+            // (el aviso del bot o la respuesta de la persona del equipo).
+            while ($entry['role'] === 'assistant' && $handoffs !== [] && $handoffs[0]->created_at <= $message->created_at) {
+                $entry['content'] = $this->appendNote($entry['content'], $this->handoffNote(array_shift($handoffs)));
+            }
+            $messages[] = $entry;
         }
 
         // El primer mensaje debe ser del usuario: recortar turnos assistant iniciales.
@@ -249,10 +373,49 @@ class AiReplyService
 
         if ($hasAssistantTurns) {
             $lastIndex = count($messages) - 1;
-            $messages[$lastIndex]['content'] = $this->appendOverrideNote($messages[$lastIndex]['content']);
+            $messages[$lastIndex]['content'] = $this->appendNote($messages[$lastIndex]['content'], self::HISTORY_OVERRIDE_NOTE);
         }
 
         return $messages;
+    }
+
+    /**
+     * Derivaciones creadas dentro de la ventana del historial, de la más vieja
+     * a la más nueva.
+     *
+     * @return list<HumanHandoff>
+     */
+    private function handoffsSince(Conversation $conversation, ?CarbonInterface $since): array
+    {
+        if ($since === null) {
+            return [];
+        }
+
+        return $conversation->humanHandoffs()
+            ->where('created_at', '>=', $since)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->all();
+    }
+
+    /**
+     * En el historial la derivación es solo un texto del bot ("te paso con el
+     * equipo"): sin esta nota el modelo deducía que no había pasado, se
+     * desdecía ("no te derivé") y volvía a ofrecerla como pendiente.
+     */
+    private function handoffNote(HumanHandoff $handoff): string
+    {
+        $outcome = match ($handoff->status) {
+            'resolved' => 'una persona del equipo tomó la conversación y respondió',
+            'cancelled' => 'después la derivación se cerró y volviste a atender vos',
+            default => 'el equipo todavía no respondió',
+        };
+        $summary = trim((string) $handoff->summary);
+
+        return '[Nota interna, el cliente no la ve: acá la conversación se derivó a una persona del equipo'
+            .($summary !== '' ? " ({$summary})" : '').'; '.$outcome.'. La derivación sí se hizo: '
+            .'no digas que no ocurrió ni la ofrezcas como algo pendiente.]';
     }
 
     /**
@@ -267,8 +430,28 @@ class AiReplyService
         $role = $message->direction === MessageDirection::INBOUND ? 'user' : 'assistant';
         $caption = trim((string) $message->content);
 
+        if ($message->message_type === MessageType::Audio) {
+            return ['role' => $role, 'content' => $this->audioText($message)];
+        }
+
+        if ($message->message_type === MessageType::Document) {
+            return ['role' => $role, 'content' => $this->withCaption($this->fileNotice($message), $caption)];
+        }
+
+        if ($message->message_type === MessageType::Video) {
+            $notice = $message->direction === MessageDirection::INBOUND ? self::VIDEO_NOTICE : '[Se envió un video al cliente]';
+
+            return ['role' => $role, 'content' => $this->withCaption($notice, $caption)];
+        }
+
+        if ($message->message_type === MessageType::Contacts) {
+            return ['role' => $role, 'content' => $this->contactNotice($message)];
+        }
+
         if ($message->message_type !== MessageType::Image) {
-            return $caption === '' ? null : ['role' => $role, 'content' => $caption];
+            $text = $this->withSentCards($message, $caption);
+
+            return $text === '' ? null : ['role' => $role, 'content' => $text];
         }
 
         $imageBlock = $asVisual ? $this->imageBlock($message) : null;
@@ -280,7 +463,7 @@ class AiReplyService
             $placeholder = $message->direction === MessageDirection::INBOUND
                 ? '[El cliente envió una imagen]'
                 : '[Se envió una imagen al cliente]';
-            $content = $caption === '' ? $placeholder : $placeholder."\n".$caption;
+            $content = $this->withCaption($placeholder, $caption);
 
             return ['role' => $role, 'content' => $content];
         }
@@ -291,6 +474,83 @@ class AiReplyService
         }
 
         return ['role' => $role, 'content' => $blocks];
+    }
+
+    /** Los audios del equipo no se transcriben: el modelo solo sabe que hubo uno. */
+    private function audioText(Message $message): string
+    {
+        if ($message->direction !== MessageDirection::INBOUND) {
+            return '[Se envió un audio al cliente]';
+        }
+
+        $transcript = trim((string) $message->transcript);
+
+        return $transcript === '' ? self::AUDIO_UNHEARD : self::AUDIO_TRANSCRIPT_PREFIX.$transcript;
+    }
+
+    private function fileNotice(Message $message): string
+    {
+        $name = trim((string) $message->media_filename) ?: 'sin nombre';
+
+        return $message->direction === MessageDirection::INBOUND
+            ? sprintf(self::FILE_NOTICE, $name)
+            : "[Se envió un archivo al cliente: {$name}]";
+    }
+
+    /**
+     * Cada tarjeta como "Nombre (teléfono)". Los corchetes se sacan para no
+     * cortar el aviso, que la búsqueda del catálogo reconoce por ellos.
+     */
+    private function contactNotice(Message $message): string
+    {
+        $cards = array_map(function (mixed $card): string {
+            $name = trim((string) ($card['name']['formatted_name'] ?? '')) ?: 'sin nombre';
+            $phone = trim((string) ($card['phones'][0]['phone'] ?? ''));
+
+            return str_replace(['[', ']'], '', $phone === '' ? $name : "{$name} ({$phone})");
+        }, array_values((array) $message->contacts));
+        $description = $cards === [] ? 'sin datos' : implode('; ', $cards);
+
+        return $message->direction === MessageDirection::INBOUND
+            ? sprintf(self::CONTACT_NOTICE, $description)
+            : "[Se compartió un contacto con el cliente: {$description}]";
+    }
+
+    private function withCaption(string $notice, string $caption): string
+    {
+        return $caption === '' ? $notice : $notice."\n".$caption;
+    }
+
+    /**
+     * Las fichas o el catálogo que salieron con el mensaje. Sin esto el modelo
+     * solo veía el texto ("Te mando opciones…"), dudaba de haberlas enviado y
+     * las volvía a mandar.
+     */
+    private function withSentCards(Message $message, string $text): string
+    {
+        $interactive = (array) $message->interactive;
+        if ($message->direction !== MessageDirection::OUTBOUND) {
+            return $text;
+        }
+
+        $note = match ($interactive['kind'] ?? null) {
+            'catalog' => '[Se envió el catálogo completo]',
+            'products' => $this->sentCardsNote((array) ($interactive['items'] ?? [])),
+            default => null,
+        };
+
+        return $note === null ? $text : trim($text."\n".$note);
+    }
+
+    /** @param  array<int, mixed>  $items */
+    private function sentCardsNote(array $items): ?string
+    {
+        $names = array_values(array_unique(array_filter(array_map(
+            fn (mixed $item): string => trim((string) ($item['name'] ?? '')),
+            $items,
+        ))));
+
+        return $names === [] ? null : '[Se enviaron las fichas: '.str_replace(['[', ']'], '', implode(', ', $names)).']';
     }
 
     /**
@@ -308,7 +568,7 @@ class AiReplyService
             return null;
         }
 
-        $path = $this->mediaStoragePath((string) $message->media_url);
+        $path = $message->publicDiskPath();
 
         if ($path === null || ! Storage::disk('public')->exists($path)) {
             return null;
@@ -343,62 +603,114 @@ class AiReplyService
     }
 
     /**
-     * Deriva el path relativo dentro del disco 'public' desde media_url
-     * (guardada como "/storage/messages/..."). Devuelve null si no es una URL
-     * local del CRM (p.ej. media alojada en un host externo).
-     */
-    private function mediaStoragePath(string $mediaUrl): ?string
-    {
-        if ($mediaUrl === '' || ! str_starts_with($mediaUrl, '/storage/')) {
-            return null;
-        }
-
-        return substr($mediaUrl, strlen('/storage/'));
-    }
-
-    /**
-     * Anexa la nota anti-contaminación al último turno del cliente. Si el
-     * contenido es multimodal, la nota va en un bloque de texto (nuevo o el
-     * existente); si es string plano, se concatena.
+     * Anexa una nota interna a un turno. Si el contenido es multimodal, la
+     * nota va en un bloque de texto (nuevo o el existente); si es string
+     * plano, se concatena.
      *
      * @param  string|array<int, array<string, mixed>>  $content
      * @return string|array<int, array<string, mixed>>
      */
-    private function appendOverrideNote(string|array $content): string|array
+    private function appendNote(string|array $content, string $note): string|array
     {
         if (is_string($content)) {
-            return $content."\n\n".self::HISTORY_OVERRIDE_NOTE;
+            return $content."\n\n".$note;
         }
 
         // Buscar el último bloque de texto para anexar ahí.
         for ($i = count($content) - 1; $i >= 0; $i--) {
             if (($content[$i]['type'] ?? null) === 'text') {
-                $content[$i]['text'] .= "\n\n".self::HISTORY_OVERRIDE_NOTE;
+                $content[$i]['text'] .= "\n\n".$note;
 
                 return $content;
             }
         }
 
         // No había bloque de texto (imagen sin caption): agregar uno.
-        $content[] = ['type' => 'text', 'text' => self::HISTORY_OVERRIDE_NOTE];
+        $content[] = ['type' => 'text', 'text' => $note];
 
         return $content;
     }
 
-    private function systemPrompt(AiConfig $config, int $tenantId, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false): string
+    /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null): string
     {
-        $base = trim($config->system_prompt ?: self::DEFAULT_SYSTEM_PROMPT);
+        $base = $this->basePrompt($config, $tenantId);
+        $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
+        $handoffRule = $offersHandoff ? $this->prompts->resolve(BotPrompt::HandoffRule) : null;
+        $locationRule = $location !== null ? $this->prompts->resolve(BotPrompt::LocationRule) : null;
+        $historyRule = $this->prompts->resolve(BotPrompt::HistoryOverrideRule);
+        $this->tracePromptVersions($base, array_filter([$voiceNoteRule, $handoffRule, $locationRule, $historyRule]));
 
         $sections = array_filter([
-            $base,
+            self::withTenantName(trim($base->text), $tenantName),
             $this->websiteSection($config),
-            $this->catalogSection($tenantId, $messages),
+            $this->adSection($ad),
+            $locationRule === null ? '' : str_replace(self::LOCATION_PLACEHOLDER, $location, $locationRule->text),
+            $this->catalogSection($tenantId, $messages, $ad),
             $toolset?->promptSection() ?? '',
-            $offersHandoff ? self::HANDOFF_RULE : '',
+            $voiceNoteRule?->text ?? '',
+            $handoffRule?->text ?? '',
         ], fn (string $section) => $section !== '');
 
         // HISTORY_OVERRIDE_RULE siempre al final (ver su comentario).
-        return implode("\n\n", $sections)."\n\n".self::HISTORY_OVERRIDE_RULE;
+        return implode("\n\n", $sections)."\n\n".$historyRule->text;
+    }
+
+    /** @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages */
+    private function hasCustomerAudio(array $messages): bool
+    {
+        foreach ($messages as $message) {
+            if ($message['role'] === 'user' && is_string($message['content'])
+                && (str_starts_with($message['content'], self::AUDIO_TRANSCRIPT_PREFIX) || str_starts_with($message['content'], self::AUDIO_UNHEARD))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** El prompt del tenant (se edita en el CRM) o, si no cargó uno, el prompt por defecto. */
+    private function basePrompt(AiConfig $config, int $tenantId): PromptVersion
+    {
+        if (filled($config->system_prompt)) {
+            return new PromptVersion(LangfusePrompts::tenantPromptName($tenantId), $config->system_prompt, $config->langfuse_prompt_version);
+        }
+
+        return $this->prompts->resolve(BotPrompt::DefaultSystemPrompt);
+    }
+
+    /**
+     * Las generaciones se vinculan al prompt base, el que cambia por tenant.
+     * Una generación admite un solo prompt: las versiones de las reglas
+     * comunes quedan en la metadata del trace.
+     *
+     * @param  array<int, PromptVersion>  $rules
+     */
+    private function tracePromptVersions(PromptVersion $base, array $rules): void
+    {
+        $root = $this->tracer()->current();
+        if ($base->version !== null) {
+            $root->linkPrompt($base->name, $base->version);
+        }
+
+        $versions = [];
+        foreach ($rules as $rule) {
+            if ($rule->version !== null) {
+                $versions[$rule->name] = $rule->version;
+            }
+        }
+        if ($versions !== []) {
+            $root->metadata(['rule_prompt_versions' => $versions]);
+        }
+    }
+
+    /**
+     * Reemplaza {{tenant_name}}. Público para que "Probar conexión" mida el
+     * mismo prompt que se usa en producción.
+     */
+    public static function withTenantName(string $prompt, string $tenantName): string
+    {
+        return str_replace(self::TENANT_NAME_PLACEHOLDER, $tenantName, $prompt);
     }
 
     private function websiteSection(AiConfig $config): string
@@ -409,54 +721,220 @@ class AiReplyService
     }
 
     /**
-     * Selección de productos relevantes para el turno actual. El job de cola
-     * corre sin Auth: la búsqueda filtra explícitamente por tenant.
+     * El último anuncio por el que entró el cliente a esta conversación. Sin
+     * scope de tenant: el job corre sin usuario autenticado.
      */
-    private function catalogSection(int $tenantId, array $messages): string
+    private function latestAd(Conversation $conversation): ?AdReferral
+    {
+        $ad = AdReferral::withoutGlobalScopes()
+            ->where('conversation_id', $conversation->id)
+            ->orderByDesc('referred_at')
+            ->orderByDesc('id')
+            ->first(['ad_id', 'headline', 'body', 'source_url']);
+
+        // En el trace: permite filtrar y comparar respuestas por anuncio.
+        if ($ad?->ad_id !== null) {
+            $this->tracer()->current()->metadata(['ad_id' => $ad->ad_id]);
+        }
+
+        return $ad;
+    }
+
+    /**
+     * Zona probable del cliente según su teléfono, o null si no tiene uno
+     * válido (Instagram y Messenger no lo traen).
+     */
+    private function leadLocation(Conversation $conversation): ?string
+    {
+        $location = $this->phoneLocations->locate($conversation->contact?->phone);
+
+        // En el trace: permite comparar respuestas por zona.
+        if ($location !== null) {
+            $this->tracer()->current()->metadata(['lead_location' => $location]);
+        }
+
+        return $location;
+    }
+
+    private function adSection(?AdReferral $ad): string
+    {
+        $lines = array_filter([
+            'Título' => trim((string) $ad?->headline),
+            'Texto' => mb_substr(trim((string) $ad?->body), 0, self::AD_BODY_MAX_CHARS),
+            'Link' => trim((string) $ad?->source_url),
+        ], fn (string $value) => $value !== '');
+        // Un link solo no dice qué muestra el anuncio.
+        if (! isset($lines['Título']) && ! isset($lines['Texto'])) {
+            return '';
+        }
+
+        $details = array_map(fn (string $label, string $value) => "{$label}: {$value}", array_keys($lines), $lines);
+
+        return self::AD_CONTEXT_HEADER."\n".implode("\n", $details);
+    }
+
+    /**
+     * Selección de productos relevantes para el turno actual. El job de cola
+     * corre sin Auth: la búsqueda filtra explícitamente por tenant. Si el
+     * cliente no nombró nada buscable, se busca por el anuncio por el que entró.
+     */
+    private function catalogSection(int $tenantId, array $messages, ?AdReferral $ad = null): string
     {
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
         $maxChars = (int) config('services.ai.catalog_max_chars', 12000);
-        $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts);
+        $span = $this->tracer()->current()->child(LangfuseNames::SEARCH_CATALOG, ObservationType::Retriever);
+        $adText = trim($ad?->headline.' '.$ad?->body);
+        $result = $this->catalogSearch->search($tenantId, $messages, $maxProducts, $adText);
+        // Lo que se buscó de verdad: sin la nota interna ni los avisos de imagen, audio o archivo.
+        $span->input(['query' => $result['query'], 'terms' => $result['terms'], 'from_ad' => $result['from_ad']])->output([
+            'active' => $result['active'],
+            'matches' => $result['matches'],
+            'broad' => $result['broad'],
+            'catalog_question' => $result['catalog_question'],
+            'products' => array_map(fn (Product $product) => ['id' => $product->id, 'name' => $product->name, 'price' => $product->price], $result['products']),
+        ])->end();
 
         if ($result['active'] === 0) {
             return '';
         }
 
+        $earlier = $this->earlierTurnProducts($tenantId, $messages, $maxProducts, array_map(fn (Product $product) => $product->id, $result['products']), $adText);
+        $fields = $result['fields'] ?: $earlier['fields'];
+        // Los talles van en el contexto para que el modelo elija variantes reales.
+        (new EloquentCollection([...$result['products'], ...$earlier['products']]))->load(['variants' => fn ($query) => $query->withoutGlobalScopes()]);
+
+        $sections = [];
+        $remaining = $maxChars;
         if ($result['matches'] === 0) {
-            if (! $result['catalog_question']) {
-                return '';
+            $note = $this->noMatchNote($result);
+            if ($note !== '') {
+                $sections[] = $note;
+                $remaining -= mb_strlen($note) + 2;
             }
-
-            if ($result['broad']) {
-                return "## Catálogo de productos\n"
-                    ."Hay {$result['active']} productos activos. Pedí una categoría, nombre o código para mostrar opciones concretas; "
-                    .'no inventes productos ni precios.';
+        } else {
+            $reserveMore = $result['matches'] > 1 ? mb_strlen(self::MORE_MATCHES) : 0;
+            $lines = $this->catalogLines($result['products'], $maxDescription, $fields, max(0, $remaining - mb_strlen(self::CATALOG_HEADER) - $reserveMore));
+            if ($lines !== []) {
+                $section = self::CATALOG_HEADER.implode("\n", $lines).($result['matches'] > count($lines) ? self::MORE_MATCHES : '');
+                $sections[] = $section;
+                $remaining -= mb_strlen($section) + 2;
             }
-
-            return "## Catálogo de productos\n"
-                ."Hay {$result['active']} productos activos, pero no se encontró una coincidencia para esta consulta. "
-                .'No inventes productos ni precios. Pedí un nombre, código o categoría más específico.';
         }
 
-        $header = "## Productos relacionados con la consulta\n"
-            .'Estos son resultados del catálogo actual; usá solo estos datos para hablar de productos y precios. '
-            ."No inventes productos ni precios.\n";
-        $more = "\n- Hay más productos coincidentes; ofrecé precisar nombre, código o categoría.";
-        $reserveMore = $result['matches'] > 1 ? mb_strlen($more) : 0;
-        $budget = max(0, $maxChars - mb_strlen($header) - $reserveMore);
+        $earlierLines = $this->catalogLines($earlier['products'], $maxDescription, $fields, max(0, $remaining - mb_strlen(self::EARLIER_CATALOG_HEADER)));
+        if ($earlierLines !== []) {
+            $sections[] = self::EARLIER_CATALOG_HEADER.implode("\n", $earlierLines);
+        }
+
+        return implode("\n\n", $sections);
+    }
+
+    /**
+     * Texto del último mensaje del cliente para el trace, sin la nota interna
+     * (la búsqueda también la descarta); '[imagen]' si es multimodal.
+     */
+    private function lastCustomerText(array $messages): string
+    {
+        $customer = array_values(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
+        $content = end($customer)['content'] ?? '';
+
+        return is_string($content) ? trim(str_replace(self::HISTORY_OVERRIDE_NOTE, '', $content)) : '[imagen]';
+    }
+
+    private function tracer(): LangfuseTracer
+    {
+        return app(LangfuseTracer::class);
+    }
+
+    /** Aviso cuando la consulta es sobre el catálogo pero no nombra ni encuentra productos. */
+    private function noMatchNote(array $result): string
+    {
+        if (! $result['catalog_question']) {
+            return '';
+        }
+
+        if ($result['broad']) {
+            return "## Catálogo de productos\n"
+                ."Hay {$result['active']} productos activos. Pedí una categoría, nombre o código para mostrar opciones concretas; "
+                .'no inventes productos ni precios.';
+        }
+
+        return "## Catálogo de productos\n"
+            ."Hay {$result['active']} productos activos, pero no se encontró una coincidencia para esta consulta. "
+            .'No inventes productos ni precios. Pedí un nombre, código o categoría más específico.';
+    }
+
+    /**
+     * Productos que la IA tuvo en el contexto en los turnos anteriores: la
+     * búsqueda se repite con la conversación hasta cada mensaje previo del
+     * cliente, los más recientes primero. Con el mismo anuncio: si no, los
+     * productos que trajo el "Quiero más información" del anuncio (las fichas
+     * que ya se mandaron) desaparecían en el mensaje siguiente.
+     *
+     * @param  list<int>  $excludeIds  los que ya trae la búsqueda del último mensaje
+     * @return array{products: list<Product>, fields: array<string, string>}
+     */
+    private function earlierTurnProducts(int $tenantId, array $messages, int $limit, array $excludeIds, string $adText = ''): array
+    {
+        $messages = array_values($messages);
+        $customerIndexes = array_keys(array_filter($messages, fn (array $message) => $message['role'] === 'user'));
+        $turns = [];
+        $fields = [];
+
+        foreach (array_slice(array_reverse($customerIndexes), 1, self::EARLIER_CATALOG_TURNS) as $index) {
+            $result = $this->catalogSearch->search($tenantId, array_slice($messages, 0, $index + 1), $limit, $adText);
+            $fields = $fields ?: $result['fields'];
+            $turns[] = $result['products'];
+        }
+
+        return ['products' => $this->interleaveTurns($turns, $limit, $excludeIds), 'fields' => $fields];
+    }
+
+    /**
+     * Reparte el tope entre los mensajes: primero el mejor resultado de cada
+     * uno (del más reciente al más viejo), después el segundo, y así. Llenarlo
+     * con el mensaje más reciente dejaba afuera lo hablado antes: "Bebé" traía
+     * 12 bodies y sacaba el conjunto que el bot acababa de ofrecer, y el bot
+     * terminaba desmintiéndose.
+     *
+     * @param  list<list<Product>>  $turns
+     * @param  list<int>  $excludeIds
+     * @return list<Product>
+     */
+    private function interleaveTurns(array $turns, int $limit, array $excludeIds): array
+    {
+        $products = [];
+        $depth = max([0, ...array_map('count', $turns)]);
+        for ($rank = 0; $rank < $depth && count($products) < $limit; $rank++) {
+            foreach ($turns as $turn) {
+                $product = $turn[$rank] ?? null;
+                if ($product !== null && ! in_array($product->id, $excludeIds, true)) {
+                    $products[$product->id] ??= $product;
+                }
+            }
+        }
+
+        return array_slice(array_values($products), 0, $limit);
+    }
+
+    /**
+     * Líneas que entran en el presupuesto de caracteres; si ni la primera
+     * entra, se intenta con sólo nombre y precio.
+     *
+     * @param  list<Product>  $products
+     * @return list<string>
+     */
+    private function catalogLines(array $products, int $maxDescription, array $fields, int $budget): array
+    {
         $lines = [];
         $used = 0;
-        // Los talles van en el contexto para que el modelo elija variantes reales.
-        (new EloquentCollection($result['products']))->load(['variants' => fn ($query) => $query->withoutGlobalScopes()]);
 
-        foreach ($result['products'] as $product) {
-            $line = $this->formatCatalogLine($product, $maxDescription, $result['fields']);
+        foreach ($products as $product) {
+            $line = $this->formatCatalogLine($product, $maxDescription, $fields);
             $length = mb_strlen($line) + ($lines === [] ? 0 : 1);
             if ($used + $length > $budget) {
                 if ($lines === []) {
-                    // Mantener al menos nombre y precio cuando una descripción
-                    // o campo personalizado ocupa todo el presupuesto.
                     $line = $this->formatCatalogLine($product, 0, []);
                     if (mb_strlen($line) <= $budget) {
                         $lines[] = $line;
@@ -468,16 +946,7 @@ class AiReplyService
             $used += $length;
         }
 
-        if (empty($lines)) {
-            return '';
-        }
-
-        $body = implode("\n", $lines);
-        if ($result['matches'] > count($lines)) {
-            $body .= $more;
-        }
-
-        return $header.$body;
+        return $lines;
     }
 
     /**
@@ -521,15 +990,34 @@ class AiReplyService
                 fn (ProductVariant $variant) => in_array($variant->stock_status, ['instock', 'onbackorder'], true),
             );
             if ($inStock->isNotEmpty()) {
-                $parts[] = 'Talles con stock: '.$inStock
-                    ->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant)." (variante {$variant->id})")
+                $parts[] = 'Variantes con stock: '.$inStock
+                    ->map(fn (ProductVariant $variant) => self::variantDescription($variant)." (ID de variante {$variant->id})")
                     ->implode(', ');
             }
             if ($outOfStock->isNotEmpty()) {
-                $parts[] = 'Sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => WhatsAppCheckout::variantLabel($variant))->implode(', ');
+                $parts[] = 'Variantes sin stock: '.$outOfStock->map(fn (ProductVariant $variant) => self::variantDescription($variant))->implode(', ');
             }
         }
 
         return '- '.implode(' — ', $parts);
+    }
+
+    /**
+     * Variante con el nombre de cada atributo de la tienda ("Talle 3",
+     * "Talle 4 / Color Azul", "Peso 3kg"). Solo con el valor, un talle
+     * numérico junto a su ID quedaba ambiguo: con "3 (variante 5)" el modelo
+     * ofrecía el talle 5 con 3 unidades.
+     */
+    private static function variantDescription(ProductVariant $variant): string
+    {
+        $attributes = [];
+        foreach ((array) $variant->attribute_values as $name => $value) {
+            // Un talle "0" es un valor válido: solo se descartan los vacíos.
+            if (trim((string) $value) !== '') {
+                $attributes[] = is_string($name) ? "{$name} {$value}" : (string) $value;
+            }
+        }
+
+        return $attributes !== [] ? implode(' / ', $attributes) : 'Única';
     }
 }

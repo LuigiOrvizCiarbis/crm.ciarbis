@@ -11,8 +11,14 @@ use App\Services\AiTypingIndicatorService;
 use App\Services\HumanHandoffService;
 use App\Services\InstagramMessageService;
 use App\Services\MailMessageService;
-use App\Services\MessengerMessageService;
 use App\Services\MessagingWindowService;
+use App\Services\MessengerMessageService;
+use App\Services\Observability\Langfuse\AiQualitySignals;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfuseObservation;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\TraceContext;
 use App\Services\WhatsAppMessageService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -99,8 +105,9 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             ->latest('id')
             ->value('id');
 
-        // Re-chequear: un humano pudo intervenir (handoff) durante el delay.
-        if (! $conversation->ai_autoreply_enabled) {
+        // Re-chequear: un humano pudo intervenir (handoff), bloquear al contacto
+        // o apagar la IA del canal durante el delay.
+        if (! $conversation->aiAutoreplyActive() || $conversation->contact?->isBlocked()) {
             return;
         }
 
@@ -128,10 +135,72 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $decision = $aiReplyService->decide($conversation, $aiConfig);
+        $tracer = app(LangfuseTracer::class);
+        $root = $tracer->startTrace(LangfuseNames::AUTO_REPLY, ObservationType::Agent, $this->traceContext($conversation, $aiConfig));
+
+        try {
+            $this->replyWithinTrace(
+                $tracer,
+                $root,
+                $conversation,
+                $aiConfig,
+                $aiReplyService,
+                $whatsAppMessageService,
+                $instagramMessageService,
+                $messengerMessageService,
+                $mailMessageService,
+                $humanHandoffService,
+            );
+        } catch (\Throwable $e) {
+            $root->fail($e);
+
+            throw $e;
+        } finally {
+            $root->end();
+        }
+    }
+
+    /**
+     * Contexto del trace de Langfuse. El userId es el id del contacto, nunca
+     * su teléfono.
+     */
+    private function traceContext(Conversation $conversation, AiConfig $aiConfig): TraceContext
+    {
+        // Nombre del canal ("whatsapp"), no el valor del enum: el entero no se entiende en los filtros de Langfuse.
+        $channel = $conversation->channel?->type ? strtolower($conversation->channel->type->name) : null;
+
+        return new TraceContext(
+            sessionId: 'conversation-'.$conversation->id,
+            userId: 'contact-'.$conversation->contact_id,
+            metadata: [
+                'conversation_id' => $conversation->id,
+                'channel' => $channel,
+                'provider' => $aiConfig->provider->value,
+                'model' => $aiConfig->model ?: $aiConfig->provider->defaultModel(),
+            ],
+            tags: ['auto-reply', (string) $channel],
+            tenantId: $conversation->tenant_id,
+            tenantName: $conversation->tenant?->name,
+        );
+    }
+
+    private function replyWithinTrace(
+        LangfuseTracer $tracer,
+        LangfuseObservation $root,
+        Conversation $conversation,
+        AiConfig $aiConfig,
+        AiReplyService $aiReplyService,
+        WhatsAppMessageService $whatsAppMessageService,
+        InstagramMessageService $instagramMessageService,
+        MessengerMessageService $messengerMessageService,
+        MailMessageService $mailMessageService,
+        HumanHandoffService $humanHandoffService,
+    ): void {
+        $decision = $tracer->within($root, fn () => $aiReplyService->decide($conversation, $aiConfig));
 
         if ($decision->requestsHandoff()) {
             $this->handleHandoff(
+                $root,
                 $conversation,
                 $decision,
                 $humanHandoffService,
@@ -144,19 +213,30 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        // Las fichas o el catálogo ya salieron con este texto: el trace muestra
+        // lo que recibió el cliente, igual que con una respuesta de texto.
+        if ($decision->wasDelivered()) {
+            $this->finishTrace($root, 'reply_sent_by_tool', $decision->deliveredReply);
+
+            return;
+        }
+
         $reply = $decision->reply;
 
         if ($reply === null) {
             Log::warning('GenerateAiReplyJob: sin respuesta de IA', [
                 'conversation_id' => $conversation->id,
             ]);
+            $this->finishTrace($root, 'no_reply');
 
             return;
         }
 
         // Última verificación antes de enviar, por si el operador respondió
-        // mientras la IA generaba.
-        if (! $conversation->refresh()->ai_autoreply_enabled) {
+        // o apagó la IA del canal mientras la IA generaba.
+        if (! $conversation->refresh()->aiAutoreplyActive()) {
+            $this->finishTrace($root, 'autoreply_disabled');
+
             return;
         }
 
@@ -179,14 +259,41 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
                 'conversation_id' => $conversation->id,
                 'channel_type' => $conversation->channel?->type?->value,
             ]);
+            $this->finishTrace($root, 'no_transport');
 
             return;
         }
 
-        $service->sendSystemTextMessageFromCRM($conversation, $reply);
+        $service->sendSystemTextMessageFromCRM($conversation, $reply, $root->reference());
+        $this->finishTrace($root, 'reply_sent', $reply);
+    }
+
+    /**
+     * Output del trace = lo que le llegó al cliente (lo que muestran la tabla
+     * de traces y leen los evaluadores). El resultado y el motivo de la
+     * derivación van a metadata, para filtrar. Las respuestas que salieron
+     * llevan además el score de derivación.
+     *
+     * @param  array<string, mixed>|null  $handoff
+     */
+    private function finishTrace(LangfuseObservation $root, string $outcome, ?string $sent = null, ?array $handoff = null): void
+    {
+        if ($sent !== null) {
+            $root->output($sent);
+        }
+        $root->metadata([
+            'outcome' => $outcome,
+            'handoff_reason' => $handoff['reason'] ?? null,
+            'handoff_summary' => $handoff['summary'] ?? null,
+        ]);
+
+        if (in_array($outcome, ['reply_sent', 'reply_sent_by_tool', 'handoff'], true)) {
+            app(AiQualitySignals::class)->replyHandedOff($root->reference(), $outcome === 'handoff');
+        }
     }
 
     private function handleHandoff(
+        LangfuseObservation $root,
         Conversation $conversation,
         AiReplyDecision $decision,
         HumanHandoffService $humanHandoffService,
@@ -203,7 +310,11 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             (string) ($decision->handoff['summary'] ?? 'El cliente pidió hablar con una persona.'),
             (string) ($decision->handoff['customer_locale'] ?? 'es'),
         );
-        if (! $handoff || $conversation->refresh()->ai_autoreply_enabled !== false) {
+        // Sin IA en el canal (apagada mientras generaba) la derivación queda,
+        // pero el aviso redactado por la IA no sale.
+        if (! $handoff || $conversation->refresh()->ai_autoreply_enabled !== false || ! $conversation->channelAiEnabled()) {
+            $this->finishTrace($root, 'handoff', handoff: $decision->handoff);
+
             return;
         }
 
@@ -220,7 +331,8 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
         $ack = $decision->reply ?? (($decision->handoff['customer_locale'] ?? 'es') === 'en'
             ? 'I’m passing your message to a team member, who will reply here shortly.'
             : 'Le paso tu consulta a una persona del equipo. En breve te responden por acá.');
-        $service?->sendSystemTextMessageFromCRM($conversation, $ack);
+        $service?->sendSystemTextMessageFromCRM($conversation, $ack, $root->reference());
+        $this->finishTrace($root, 'handoff', $service ? $ack : null, $decision->handoff);
     }
 
     /**

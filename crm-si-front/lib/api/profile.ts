@@ -1,4 +1,4 @@
-import type { User } from "@/store/useAuthStore"
+import type { User, UserPreferences } from "@/store/useAuthStore"
 
 export interface ProfileUpdateInput {
   name: string
@@ -83,6 +83,45 @@ export async function updatePreferences(
 
   if (!response.ok) {
     return { error: extractError(payload, "No se pudieron guardar las preferencias.") }
+  }
+
+  return { data: payload?.data?.preferences }
+}
+
+/** null vuelve al orden de fábrica. */
+export async function updateDashboardOrder(order: string[] | null): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/dashboard-order", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ order }),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudo guardar el orden del Panel.") }
+  }
+
+  return { data: payload?.data?.preferences }
+}
+
+export type ChatsChannelsSelection = {
+  types: ("whatsapp" | "instagram" | "facebook" | "mail")[]
+  channel_ids: number[]
+}
+
+/** null vuelve a mostrar todos los canales. */
+export async function updateChatsChannels(
+  selection: ChatsChannelsSelection | null,
+): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/chats-channels", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ selection }),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudieron guardar los canales.") }
   }
 
   return { data: payload?.data?.preferences }

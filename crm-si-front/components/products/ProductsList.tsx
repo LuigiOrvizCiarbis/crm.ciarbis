@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import {
   CircleCheck,
   CircleOff,
@@ -9,13 +10,16 @@ import {
   Package,
   Pencil,
   Plus,
+  ListFilter,
   Search,
   SearchX,
+  Store,
   Trash2,
   Upload,
   X,
 } from "lucide-react"
 import { useTranslation } from "@/hooks/useTranslation"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useToast } from "@/components/Toast"
 import {
   createProduct,
@@ -36,6 +40,24 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table"
 import { DataTablePagination } from "@/components/ui/data-table-pagination"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ActiveFilterChips, type StaticFilterChip } from "@/components/filters/ActiveFilterChips"
+import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
+import { MobileFilterSheet, type MobileFilterGroup } from "@/components/filters/MobileFilterSheet"
+import { pruneCustomFilters, syncFilterParamsToUrl } from "@/components/filters/customFieldFilters"
+import {
+  CATALOG_CURRENCY_FIELD_KEY,
+  CATALOG_CUSTOM_FILTER_TRIGGER_ID,
+  EMPTY_CATALOG_FILTERS,
+  catalogFiltersFromParams,
+  catalogCurrencyField,
+  catalogFiltersToParams,
+  catalogPriceField,
+  hasActiveCatalogFilters,
+  isCatalogFilterParam,
+  type CatalogFilters,
+  type CatalogStatus,
+} from "@/components/products/catalogFilters"
 import { CustomChoiceBadge, CustomFieldInput } from "@/components/CustomFieldInput"
 import { formatCustomFieldValue, isNumericFieldType } from "@/lib/custom-field-value"
 import { cn } from "@/lib/utils"
@@ -66,8 +88,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { UniversalImportDialog } from "@/components/import/universal-import-dialog"
-import { DEFAULT_CURRENCY, formatCurrency } from "@/lib/currency"
+import { CURRENCIES, DEFAULT_CURRENCY, formatCurrency, resolveCurrency } from "@/lib/currency"
 import { ProductVariantsTable } from "@/components/products/ProductVariantsTable"
+import { MercadoLibreProductDialog } from "@/components/products/MercadoLibreProductDialog"
 
 interface FormState {
   name: string
@@ -143,30 +166,37 @@ function compareCustomValues(
   return String(a).localeCompare(String(b), undefined, { numeric: true }) * dir
 }
 
-// Lo manual y lo importado son datos propios: neutro. Lo sincronizado va en el tono informativo
-// porque cambia cómo se edita (sus campos viven en la tienda). Violeta no: es de la IA.
+// Lo manual y lo importado son datos propios: neutro. Lo sincronizado va en tono propio por
+// integración porque cambia cómo se edita (sus campos viven afuera). Violeta no: es de la IA.
 const SOURCE_CHIP_CLASS: Record<string, string> = {
   woocommerce: "border-info/30 bg-info/10 text-info",
+  zonaprop: "border-primary/30 bg-primary/10 text-primary",
 }
 const NEUTRAL_CHIP_CLASS = "border-border bg-muted text-muted-foreground"
 const SOURCE_LABEL_KEY: Record<string, string> = {
   manual: "catalog.source_manual",
   import: "catalog.source_import",
   woocommerce: "catalog.source_woocommerce",
+  zonaprop: "catalog.source_zonaprop",
 }
 
 export function ProductsList() {
   const { t, language } = useTranslation()
   const { addToast } = useToast()
+  const searchParams = useSearchParams()
+  const isMobile = useIsMobile()
 
   const [products, setProducts] = useState<Product[]>([])
+  const [sources, setSources] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const requestRef = useRef(0)
   // `search` es lo que se tipea; `query`, lo que ya se pidió al backend (sin espacios, con debounce).
-  const [search, setSearch] = useState("")
-  const [query, setQuery] = useState("")
+  // Los dos arrancan de la URL, igual que los filtros: un link compartido abre la misma vista.
+  const [search, setSearch] = useState(() => searchParams.get("search") ?? "")
+  const [query, setQuery] = useState(() => (searchParams.get("search") ?? "").trim())
+  const [storedFilters, setFilters] = useState<CatalogFilters>(() => catalogFiltersFromParams(searchParams))
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
@@ -174,11 +204,12 @@ export function ProductsList() {
   const [editing, setEditing] = useState<Product | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
-  // Datos que trae una integración (WooCommerce): se muestran bloqueados.
+  // Datos que trae una integración (WooCommerce, ZonaProp): se muestran bloqueados.
   const managedFields = useMemo(() => new Set(editing?.managed_fields ?? []), [editing])
 
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [mercadoLibreTarget, setMercadoLibreTarget] = useState<Product | null>(null)
 
   const [sort, setSort] = useState<DataTableSort | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set())
@@ -210,6 +241,33 @@ export function ProductsList() {
     [productFields],
   )
 
+  const priceLabel = t("catalog.columnPrice")
+  // El menú "Campos" sigue el orden de las columnas: precio primero, después los custom.
+  const filterFields = useMemo(
+    () => [catalogPriceField(priceLabel, productFields), ...customFields],
+    [priceLabel, productFields, customFields],
+  )
+
+  // Una URL vieja o compartida puede nombrar campos u orígenes que ya no
+  // existen: se ignoran al leer, así ni el fetch ni los chips ni la URL los arrastran.
+  const filters = useMemo(() => {
+    const custom = fieldsLoaded ? pruneCustomFilters(storedFilters.custom, filterFields) : storedFilters.custom
+    const source = hasLoaded && storedFilters.source !== "all" && !sources.includes(storedFilters.source) ? "all" : storedFilters.source
+    return custom === storedFilters.custom && source === storedFilters.source ? storedFilters : { ...storedFilters, custom, source }
+  }, [storedFilters, fieldsLoaded, filterFields, hasLoaded, sources])
+
+  const requestKey = useMemo(() => catalogFiltersToParams(filters, query).toString(), [filters, query])
+  const filtersActive = hasActiveCatalogFilters(filters)
+
+  useEffect(() => {
+    syncFilterParamsToUrl(new URLSearchParams(requestKey), isCatalogFilterParam)
+  }, [requestKey])
+
+  const patchFilters = (patch: Partial<CatalogFilters>) => {
+    setPage(1)
+    setFilters((current) => ({ ...current, ...patch }))
+  }
+
   // Un campo custom eliminado deja el sort apuntando a una columna que ya no
   // se renderiza; se descarta para no mostrar un orden que no está aplicado.
   useEffect(() => {
@@ -218,14 +276,15 @@ export function ProductsList() {
     setSort(null)
   }, [fieldsLoaded, customFields, sort])
 
-  const load = useCallback(async (searchTerm: string) => {
+  const load = useCallback(async (params: string) => {
     const request = ++requestRef.current
     setLoading(true)
     try {
-      const data = await getProducts(searchTerm ? { search: searchTerm } : {})
+      const { products: data, sources: catalogSources } = await getProducts(new URLSearchParams(params))
       // Una búsqueda vieja que responde tarde no pisa el resultado de la más nueva.
       if (request !== requestRef.current) return
       setProducts(data)
+      setSources(catalogSources)
       setLoadError(null)
       // La selección sólo conserva lo que sigue en la lista: un id que ya no se ve entraría en
       // "Eliminar" sin que nadie lo note.
@@ -246,8 +305,8 @@ export function ProductsList() {
   }, [])
 
   useEffect(() => {
-    void load(query)
-  }, [load, query])
+    void load(requestKey)
+  }, [load, requestKey])
 
   // La primera carga sale sin esperar; lo que se tipea espera a que se deje de tipear.
   useEffect(() => {
@@ -260,12 +319,68 @@ export function ProductsList() {
     return () => clearTimeout(handle)
   }, [search, query])
 
-  const reload = () => load(query)
+  const reload = () => load(requestKey)
 
   const clearSearch = () => {
     setSearch("")
     setQuery("")
     setPage(1)
+  }
+
+  const clearFiltersAndSearch = () => {
+    clearSearch()
+    setFilters(EMPTY_CATALOG_FILTERS)
+    requestAnimationFrame(() => document.getElementById(CATALOG_CUSTOM_FILTER_TRIGGER_ID)?.focus())
+  }
+
+  const sourceLabel = (source: string) => (SOURCE_LABEL_KEY[source] ? t(SOURCE_LABEL_KEY[source]) : source)
+  const statusOptions: { value: CatalogStatus; label: string }[] = [
+    { value: "active", label: t("catalog.filters.active") },
+    { value: "inactive", label: t("catalog.filters.inactive") },
+  ]
+  // Con un solo origen el filtro no separa nada; se ofrece recién cuando hay dos.
+  const showSourceFilter = sources.length > 1
+
+  const mobileFilterGroups: MobileFilterGroup[] = [
+    {
+      name: "catalog-status",
+      legend: t("catalog.filters.status"),
+      value: filters.status,
+      defaultValue: "all",
+      options: [{ value: "all", label: t("catalog.filters.all") }, ...statusOptions],
+      onChange: (status) => patchFilters({ status: status as CatalogStatus }),
+    },
+  ]
+  if (showSourceFilter) {
+    mobileFilterGroups.push({
+      name: "catalog-source",
+      legend: t("catalog.filters.source"),
+      value: filters.source,
+      defaultValue: "all",
+      options: [
+        { value: "all", label: t("catalog.filters.all") },
+        ...sources.map((source) => ({ value: source, label: sourceLabel(source) })),
+      ],
+      onChange: (source) => patchFilters({ source }),
+    })
+  }
+
+  const staticChips: StaticFilterChip[] = []
+  if (filters.status !== "all") {
+    staticChips.push({
+      id: "status",
+      label: t("catalog.filters.status"),
+      summary: t(`catalog.filters.${filters.status}`),
+      onRemove: () => patchFilters({ status: "all" }),
+    })
+  }
+  if (filters.source !== "all") {
+    staticChips.push({
+      id: "source",
+      label: t("catalog.filters.source"),
+      summary: sourceLabel(filters.source),
+      onRemove: () => patchFilters({ source: "all" }),
+    })
   }
 
   const openCreate = () => {
@@ -353,6 +468,15 @@ export function ProductsList() {
     }
   }
 
+  // Con el campo Moneda (ZonaProp) cada producto trae la suya; sin él, todo el catálogo está en la del tenant.
+  // resolveCurrency cae a la moneda por defecto si el valor no es ARS ni USD.
+  const hasCurrencyField = catalogCurrencyField(productFields) !== undefined
+  const priceCurrency = useCallback(
+    (product: Product) =>
+      hasCurrencyField ? resolveCurrency(product.custom_data?.[CATALOG_CURRENCY_FIELD_KEY]) : DEFAULT_CURRENCY,
+    [hasCurrencyField],
+  )
+
   const sortedProducts = useMemo(() => {
     if (!sort) return products
     const dir = sort.direction === "asc" ? 1 : -1
@@ -376,9 +500,16 @@ export function ProductsList() {
       switch (sort.columnId) {
         case "name":
           return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) * dir
-        case "price":
-          // Mismo criterio que las columnas de moneda: sin precio va al final en ambas direcciones.
+        case "price": {
+          // Con precio en los dos, primero se agrupa por moneda (siempre en el orden de CURRENCIES) y la
+          // dirección ordena el monto dentro de cada una: US$ 3.200 y $ 700.000 no se comparan. Sin precio
+          // va al final en ambas direcciones, como en las columnas de moneda.
+          if (a.price !== null && b.price !== null) {
+            const byCurrency = CURRENCIES.indexOf(priceCurrency(a)) - CURRENCIES.indexOf(priceCurrency(b))
+            if (byCurrency !== 0) return byCurrency
+          }
           return compareCustomValues(a.price, b.price, "currency", dir)
+        }
         case "source":
           return a.source.localeCompare(b.source) * dir
         case "status":
@@ -387,7 +518,7 @@ export function ProductsList() {
           return 0
       }
     })
-  }, [products, sort, customFields])
+  }, [products, sort, customFields, priceCurrency])
 
   const totalPages = Math.max(1, Math.ceil(sortedProducts.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -396,7 +527,7 @@ export function ProductsList() {
   // Sólo la primera carga muestra esqueletos; al buscar o recargar, las filas quedan hasta que llega la respuesta.
   const initialLoading = loading && !hasLoaded
 
-  const formatPrice = (price: string | null) => formatCurrency(price, DEFAULT_CURRENCY)
+  const formatPrice = (product: Product) => formatCurrency(product.price, priceCurrency(product))
   const plural = (key: string, count: number) => t(`${key}_${count === 1 ? "one" : "other"}`, { count })
 
   const selectedProducts = products.filter((p) => selectedIds.has(p.id))
@@ -460,7 +591,7 @@ export function ProductsList() {
 
   const sourceBadge = (product: Product) => (
     <Badge variant="outline" className={SOURCE_CHIP_CLASS[product.source] ?? NEUTRAL_CHIP_CLASS}>
-      {SOURCE_LABEL_KEY[product.source] ? t(SOURCE_LABEL_KEY[product.source]) : product.source}
+      {sourceLabel(product.source)}
     </Badge>
   )
 
@@ -494,6 +625,10 @@ export function ProductsList() {
           <DropdownMenuItem onClick={() => openEdit(product)}>
             <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
             {t("catalog.edit")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setMercadoLibreTarget(product)}>
+            <Store className="mr-2 h-4 w-4" aria-hidden="true" />
+            {t("products.mercadolibre.menuItem")}
           </DropdownMenuItem>
           <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleteTarget(product)}>
             <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -532,7 +667,7 @@ export function ProductsList() {
       align: "right",
       width: "144px",
       className: (product) => cn("whitespace-nowrap tabular-nums", product.price === null && "text-muted-foreground"),
-      cell: (product) => formatPrice(product.price),
+      cell: formatPrice,
     },
     {
       id: "source",
@@ -574,7 +709,16 @@ export function ProductsList() {
   const tableColumns =
     paginatedProducts.length > 0 || initialLoading ? columns : columns.filter((column) => !column.id.startsWith("custom:"))
 
-  const emptyState = query ? (
+  const emptyState = filtersActive ? (
+    <div className="mx-auto max-w-sm">
+      <ListFilter className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
+      <p className="font-medium text-foreground">{t("catalog.filters.noResultsTitle")}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{t("catalog.filters.noResultsBody")}</p>
+      <Button variant="outline" size="sm" className="mt-4" onClick={clearFiltersAndSearch}>
+        {t("fieldFilters.active.clearAll")}
+      </Button>
+    </div>
+  ) : query ? (
     <div className="mx-auto max-w-sm">
       <SearchX className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden="true" />
       <p className="font-medium text-foreground [overflow-wrap:anywhere]">{t("catalog.noResultsTitle", { query })}</p>
@@ -621,22 +765,88 @@ export function ProductsList() {
       </div>
 
       <div className="space-y-3">
-        <div className="relative max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("catalog.searchPlaceholder")}
-            aria-label={t("catalog.searchLabel")}
-            className="pl-9 pr-9"
-          />
-          {loading && hasLoaded && (
-            <Loader2
-              className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin"
-              aria-label={t("catalog.loading")}
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1 md:max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("catalog.searchPlaceholder")}
+              aria-label={t("catalog.searchLabel")}
+              className="pl-9 pr-9 max-md:h-11 max-md:text-base"
             />
+            {loading && hasLoaded && (
+              <Loader2
+                className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin"
+                aria-label={t("catalog.loading")}
+              />
+            )}
+          </div>
+
+          {/* Bajo md, estado y origen van en una hoja y "Campos" es un ícono: el buscador conserva el ancho. */}
+          <MobileFilterSheet
+            hideFromClassName="md:hidden"
+            groups={mobileFilterGroups}
+            title={t("catalog.filters.title")}
+            description={t("catalog.filters.description")}
+            buttonLabel={t("catalog.filters.button")}
+            buttonActiveLabel={(count) => t("catalog.filters.buttonActive", { count })}
+            clearLabel={t("catalog.filters.clear")}
+            doneLabel={t("catalog.filters.done")}
+          />
+
+          <Select value={filters.status} onValueChange={(status) => patchFilters({ status: status as CatalogStatus })}>
+            <SelectTrigger className="hidden h-9 w-auto min-w-[150px] gap-2 md:flex" aria-label={t("catalog.filters.status")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("catalog.filters.allStatuses")}</SelectItem>
+              {statusOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {showSourceFilter && (
+            <Select value={filters.source} onValueChange={(source) => patchFilters({ source })}>
+              <SelectTrigger className="hidden h-9 w-auto min-w-[150px] gap-2 md:flex" aria-label={t("catalog.filters.source")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("catalog.filters.allSources")}</SelectItem>
+                {sources.map((source) => (
+                  <SelectItem key={source} value={source}>
+                    {sourceLabel(source)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
+
+          <CustomFieldFilterMenu
+            triggerId={CATALOG_CUSTOM_FILTER_TRIGGER_ID}
+            fields={filterFields}
+            value={filters.custom}
+            onChange={(custom) => patchFilters({ custom })}
+            compact={isMobile}
+            triggerClassName="h-9"
+          />
         </div>
+
+        <ActiveFilterChips
+          staticChips={staticChips}
+          fields={filterFields}
+          custom={filters.custom}
+          onCustomChange={(custom) => patchFilters({ custom })}
+          onClearAll={() => {
+            setPage(1)
+            setFilters(EMPTY_CATALOG_FILTERS)
+          }}
+          fallbackFocusId={CATALOG_CUSTOM_FILTER_TRIGGER_ID}
+          resultsAnnouncement={loading ? "" : plural("catalog.filters.results", products.length)}
+        />
 
         {loadError ? (
           <div role="alert" className="rounded-lg border px-6 py-12 text-center">
@@ -743,7 +953,7 @@ export function ProductsList() {
                               product.price === null ? "text-muted-foreground" : "text-foreground",
                             )}
                           >
-                            {formatPrice(product.price)}
+                            {formatPrice(product)}
                           </span>
                           {statusBadge(product)}
                           {sourceBadge(product)}
@@ -803,7 +1013,7 @@ export function ProductsList() {
           <div className="space-y-4 py-2">
             {editing && editing.managed_fields.length > 0 && (
               <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
-                {t("catalog.managedByWoo")}
+                {t(editing.source === "zonaprop" ? "catalog.managedByZonaProp" : "catalog.managedByWoo")}
               </p>
             )}
 
@@ -936,6 +1146,14 @@ export function ProductsList() {
         productFields={productFields}
         onImportComplete={() => void reload()}
       />
+
+      {mercadoLibreTarget && (
+        <MercadoLibreProductDialog
+          productId={mercadoLibreTarget.id}
+          open
+          onOpenChange={(open) => !open && setMercadoLibreTarget(null)}
+        />
+      )}
     </div>
   )
 }

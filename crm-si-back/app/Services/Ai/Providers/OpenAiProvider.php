@@ -2,13 +2,21 @@
 
 namespace App\Services\Ai\Providers;
 
+use App\Services\Ai\AiErrorMapper;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\AiProvider;
 use App\Services\Ai\AiReplyDecision;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiVerificationResult;
+use App\Services\Ai\StructuredOutputSpec;
 use App\Services\Ai\ToolLoopDeadline;
+use App\Services\Observability\Langfuse\ChatTranscript;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfuseObservation;
+use App\Services\Observability\Langfuse\LangfuseTracer;
+use App\Services\Observability\Langfuse\ObservationType;
+use App\Services\Observability\Langfuse\UsageDetails;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\ClientInterface;
 use Illuminate\Http\Client\Response;
@@ -39,14 +47,16 @@ class OpenAiProvider implements AiProvider
             ];
 
             if ($toolset) {
-                return $this->generateWithTools($model, $messages, $toolset);
+                return $this->generateWithTools($model, $messages, $toolset, offerHandoff: false)->reply;
             }
 
-            $response = $this->client((float) config('services.ai.generate_timeout', 60))->chat()->create([
+            $generation = $this->startGeneration($model, $messages, []);
+            $response = $this->traced($generation, fn () => $this->client((float) config('services.ai.generate_timeout', 60))->chat()->create([
                 'model' => $model,
                 'max_tokens' => 1024,
                 'messages' => $messages,
-            ]);
+            ]));
+            $this->endGeneration($generation, $response);
 
             $content = $response->choices[0]->message->content ?? null;
 
@@ -68,14 +78,32 @@ class OpenAiProvider implements AiProvider
         }
     }
 
+    public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision
+    {
+        try {
+            $messages = [
+                ['role' => 'system', 'content' => $systemPrompt],
+                ...array_map([$this, 'formatMessage'], $messages),
+            ];
+
+            return $this->generateWithTools($model, $messages, $toolset, $offerHandoff);
+        } catch (\Throwable $e) {
+            Log::error('OpenAiProvider: error generando respuesta con herramientas', ['error' => $e->getMessage()]);
+
+            return AiReplyDecision::reply(null);
+        }
+    }
+
     /**
      * Loop modelo → tool_calls → role:tool → modelo, acotado por
-     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Lanza ante errores de la API: el
-     * try/catch de generate() los convierte en null.
+     * MAX_TOOL_ROUNDS y ToolLoopDeadline. Con $offerHandoff la derivación es
+     * una herramienta más: si el modelo la pide, se corta sin ejecutar el
+     * resto de esa ronda. Lanza ante errores de la API: los llamadores los
+     * convierten en una respuesta vacía.
      *
      * @param  array<int, array<string, mixed>>  $messages  Ya en formato OpenAI, con el system primero.
      */
-    private function generateWithTools(string $model, array $messages, AiToolset $toolset): ?string
+    private function generateWithTools(string $model, array $messages, AiToolset $toolset, bool $offerHandoff): AiReplyDecision
     {
         $deadline = app(ToolLoopDeadline::class);
         $driverTimeout = (float) config('services.ai.generate_timeout', 60);
@@ -87,34 +115,51 @@ class OpenAiProvider implements AiProvider
                 'parameters' => $tool->parameters,
             ],
         ], $toolset->definitions());
+        if ($offerHandoff) {
+            $tools[] = ['type' => 'function', 'function' => [
+                'name' => self::HANDOFF_TOOL_NAME,
+                'description' => self::HANDOFF_TOOL_DESCRIPTION,
+                'parameters' => self::HANDOFF_TOOL_PARAMETERS,
+            ]];
+        }
 
         for ($round = 0; ; $round++) {
             if (! $deadline->canRequest()) {
                 Log::warning('OpenAiProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
-            $response = $this->client($deadline->requestTimeout($driverTimeout))->chat()->create([
+            $generation = $this->startGeneration($model, $messages, array_map(fn (array $tool) => $tool['function']['name'], $tools));
+            $response = $this->traced($generation, fn () => $this->client($deadline->requestTimeout($driverTimeout))->chat()->create([
                 'model' => $model,
                 'max_tokens' => 1024,
                 'messages' => $messages,
                 'tools' => $tools,
-            ]);
+            ]));
+            $this->endGeneration($generation, $response, $round);
 
             $message = $response->choices[0]->message;
             $toolCalls = $message->toolCalls;
 
+            foreach ($toolCalls as $call) {
+                if ($call->function->name === self::HANDOFF_TOOL_NAME) {
+                    $data = json_decode((string) $call->function->arguments, true);
+
+                    return AiReplyDecision::handoff(is_array($data) ? $data : [], $message->content);
+                }
+            }
+
             if ($toolCalls === []) {
                 if ($message->content !== null && trim($message->content) !== '') {
-                    return trim($message->content);
+                    return AiReplyDecision::reply(trim($message->content));
                 }
 
                 Log::warning('OpenAiProvider: respuesta sin contenido de texto', [
                     'finish_reason' => $response->choices[0]->finishReason ?? null,
                 ]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             // Hay llamadas pendientes: si no se pueden ejecutar, no se devuelve
@@ -122,7 +167,7 @@ class OpenAiProvider implements AiProvider
             if ($round >= self::MAX_TOOL_ROUNDS || ! $deadline->canRunTools()) {
                 Log::warning('OpenAiProvider: loop de herramientas cortado', ['round' => $round]);
 
-                return null;
+                return AiReplyDecision::reply(null);
             }
 
             $messages[] = [
@@ -142,7 +187,7 @@ class OpenAiProvider implements AiProvider
                 if (! $deadline->canRunTools()) {
                     Log::warning('OpenAiProvider: loop de herramientas cortado por tiempo', ['round' => $round]);
 
-                    return null;
+                    return AiReplyDecision::reply(null);
                 }
 
                 $input = json_decode($call->function->arguments, true);
@@ -150,8 +195,15 @@ class OpenAiProvider implements AiProvider
                 $messages[] = [
                     'role' => 'tool',
                     'tool_call_id' => $call->id,
-                    'content' => $toolset->call($call->function->name, is_array($input) ? $input : []),
+                    'content' => $this->callTool($toolset, $call->function->name, is_array($input) ? $input : []),
                 ];
+            }
+
+            // La herramienta ya le mandó la respuesta al cliente (p. ej. el
+            // catálogo con su texto): otra vuelta sólo sumaría un mensaje aparte.
+            $delivered = $toolset->deliveredReply();
+            if ($delivered !== null) {
+                return AiReplyDecision::delivered($delivered);
             }
         }
     }
@@ -164,25 +216,77 @@ class OpenAiProvider implements AiProvider
             ->make();
     }
 
+    /**
+     * Abre la generación de una respuesta al cliente (noop sin trace activo),
+     * con el input como conversación. $messages trae el system primero.
+     *
+     * @param  list<string>  $toolNames
+     */
+    private function startGeneration(string $model, array $messages, array $toolNames): LangfuseObservation
+    {
+        return $this->tracer()->current()->generation(LangfuseNames::GENERATE_REPLY, $model, ['max_tokens' => 1024])
+            ->input(array_filter(['messages' => ChatTranscript::fromOpenAi($messages), 'tools' => $toolNames]));
+    }
+
+    /** Ejecuta la llamada al modelo y, si lanza, cierra la generación como fallida y relanza. */
+    private function traced(LangfuseObservation $generation, \Closure $call): mixed
+    {
+        try {
+            return $call();
+        } catch (\Throwable $e) {
+            $generation->fail($e)->end();
+
+            throw $e;
+        }
+    }
+
+    /** Cierra la generación con la respuesta como mensaje assistant y el uso. */
+    private function endGeneration(LangfuseObservation $generation, object $response, ?int $round = null): void
+    {
+        $choice = $response->choices[0] ?? null;
+        $generation->output(ChatTranscript::fromOpenAiResponse($choice?->message))
+            ->usage(UsageDetails::fromOpenAi($response->usage ?? null))
+            ->metadata(array_filter(['stop_reason' => $choice?->finishReason, 'round' => $round], fn ($value) => $value !== null))
+            ->end();
+    }
+
+    /** Ejecuta una herramienta dentro de su span de Langfuse. AiToolset::call nunca lanza. */
+    private function callTool(AiToolset $toolset, string $name, array $input): string
+    {
+        $span = $this->tracer()->current()->child($name, ObservationType::Tool)->input($input);
+        $result = $toolset->call($name, $input);
+        $span->output($result)->end();
+
+        return $result;
+    }
+
+    private function tracer(): LangfuseTracer
+    {
+        return app(LangfuseTracer::class);
+    }
+
     public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision
     {
         try {
             $client = OpenAI::factory()->withApiKey($this->apiKey)->withHttpClient(new GuzzleClient(['timeout' => (int) config('services.ai.generate_timeout', 60)]))->make();
-            $response = $client->chat()->create([
+            $messages = [['role' => 'system', 'content' => $systemPrompt], ...array_map([$this, 'formatMessage'], $messages)];
+            $generation = $this->startGeneration($model, $messages, $offerHandoff ? [self::HANDOFF_TOOL_NAME] : []);
+            $response = $this->traced($generation, fn () => $client->chat()->create([
                 'model' => $model, 'max_tokens' => 1024,
-                'messages' => [['role' => 'system', 'content' => $systemPrompt], ...array_map([$this, 'formatMessage'], $messages)],
+                'messages' => $messages,
                 ...($offerHandoff ? ['tools' => [[
                     'type' => 'function', 'function' => [
-                        'name' => 'request_human_handoff',
+                        'name' => self::HANDOFF_TOOL_NAME,
                         'description' => self::HANDOFF_TOOL_DESCRIPTION,
                         'parameters' => self::HANDOFF_TOOL_PARAMETERS,
                     ],
                 ]], 'tool_choice' => 'auto'] : []),
-            ]);
+            ]));
+            $this->endGeneration($generation, $response);
             $choice = $response->choices[0] ?? null;
             $toolCalls = $choice?->message?->toolCalls ?? [];
             foreach ($toolCalls as $call) {
-                if (($call->function->name ?? null) === 'request_human_handoff') {
+                if (($call->function->name ?? null) === self::HANDOFF_TOOL_NAME) {
                     $data = json_decode((string) $call->function->arguments, true);
                     if (is_array($data)) {
                         return AiReplyDecision::handoff($data, $choice?->message?->content);
@@ -336,22 +440,13 @@ class OpenAiProvider implements AiProvider
     }
 
     /**
-     * La extracción de documentos no está habilitada para OpenAI.
+     * Salida estructurada con response_format json_schema en modo strict.
      *
-     * Se implementó y se revirtió: el camino quedaba escrito pero no podía
-     * funcionar contra ningún modelo real, y fallar de forma opaca es peor que
-     * decir que no está soportado. Faltan tres cosas, ninguna difícil, pero que
-     * necesitan una key de OpenAI para verificarse:
-     *
-     * 1. Modelo por proveedor. Hoy services.ai.extraction.model es uno solo y
-     *    su default es de Claude, así que un tenant con OpenAI recibiría un
-     *    model ID de Anthropic.
-     * 2. max_completion_tokens en vez de max_tokens: las familias o-series y
-     *    gpt-5 rechazan el segundo. translate() en este mismo archivo ya usa
-     *    la forma nueva.
-     * 3. Schema propio. ExtractionSchemaBuilder emite maxLength, format y enum
-     *    con null, y el modo strict de OpenAI rechaza los tres; el de Anthropic
-     *    los acepta. Hay que generar un schema por proveedor o bajar strict.
+     * El schema tiene que ser compatible con strict (todas las propiedades en
+     * required, opcionales como ["tipo","null"], sin maxLength ni format): el
+     * del calificador de leads lo es. El de documentos no, por eso
+     * DocumentExtractionService no llega acá con OpenAI. Las páginas
+     * escaneadas no se mandan: este camino es solo de texto.
      */
     public function extract(
         string $text,
@@ -359,11 +454,67 @@ class OpenAiProvider implements AiProvider
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult {
-        return AiExtractionResult::failure(
-            'unsupported',
-            'La extracción de datos desde documentos requiere Claude como proveedor de IA.',
-        );
+        $spec ??= StructuredOutputSpec::documentExtraction();
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+            ['role' => 'user', 'content' => $text],
+        ];
+
+        try {
+            $generation = $this->tracer()->current()->generation($spec->generationName, $model, ['max_completion_tokens' => $spec->maxTokens])
+                ->input(['messages' => ChatTranscript::fromOpenAi($messages), 'tools' => [$spec->toolName]]);
+
+            $response = $this->traced($generation, fn () => $this->client((float) $spec->timeout)->chat()->create([
+                'model' => $model,
+                'max_completion_tokens' => $spec->maxTokens,
+                ...($spec->reasoningEffort !== null ? ['reasoning_effort' => $spec->reasoningEffort] : []),
+                'messages' => $messages,
+                'response_format' => [
+                    'type' => 'json_schema',
+                    'json_schema' => [
+                        'name' => $spec->toolName,
+                        'description' => $spec->toolDescription,
+                        'schema' => $schema,
+                        'strict' => true,
+                    ],
+                ],
+            ]));
+        } catch (\Throwable $e) {
+            $status = method_exists($e, 'getStatusCode') ? (int) $e->getStatusCode() : 0;
+            $mapped = AiErrorMapper::fromStatus($status, $e->getMessage());
+
+            Log::error('OpenAiProvider: error en salida estructurada', [
+                'model' => $model,
+                'code' => $mapped['code'],
+                'error' => $e->getMessage(),
+            ]);
+
+            return AiExtractionResult::failure($mapped['code'], $mapped['message']);
+        }
+
+        $this->endGeneration($generation, $response);
+
+        $inputTokens = $response->usage->promptTokens ?? null;
+        $outputTokens = $response->usage->completionTokens ?? null;
+        $data = json_decode((string) ($response->choices[0]->message->content ?? ''), true);
+
+        if (! is_array($data)) {
+            Log::warning('OpenAiProvider: respuesta estructurada ilegible', [
+                'model' => $model,
+                'finish_reason' => $response->choices[0]->finishReason ?? null,
+            ]);
+
+            return AiExtractionResult::failure(
+                'invalid_output',
+                'El modelo no devolvió los datos en el formato esperado.',
+                $inputTokens,
+                $outputTokens,
+            );
+        }
+
+        return AiExtractionResult::ok($data, $inputTokens, $outputTokens);
     }
 
     public function verify(string $systemPrompt, string $model): AiVerificationResult

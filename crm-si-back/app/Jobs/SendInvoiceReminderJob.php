@@ -36,6 +36,11 @@ class SendInvoiceReminderJob implements ShouldQueue
         if (! $channel || ! $channel->isActive() || ! $template || $template->status !== TemplateStatus::Approved || $template->category !== TemplateCategory::Utility || $template->headerMediaFormat() !== null || ! $contact?->phone) {
             $this->failEvent($invoice, 'La configuración del canal, cliente o plantilla de recordatorio no está disponible.'); return;
         }
+        if ($contact->isBlocked()) {
+            $this->failEvent($invoice, 'El contacto está bloqueado.');
+
+            return;
+        }
         $values = ['cliente' => $contact->name, 'invoice' => $invoice->number, 'numero' => $invoice->number, 'vencimiento' => $invoice->due_on?->format('d/m/Y'), 'fecha' => $invoice->due_on?->format('d/m/Y'), 'saldo' => '$ '.number_format($invoice->balanceCents() / 100, 2, ',', '.').' ARS'];
         $positionalValues = [$contact->name, $invoice->number, $invoice->due_on?->format('d/m/Y'), '$ '.number_format($invoice->balanceCents() / 100, 2, ',', '.').' ARS'];
         $parameters = [];

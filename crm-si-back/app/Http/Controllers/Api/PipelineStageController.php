@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
+use App\Services\Ai\LeadQualification\LeadQualificationReview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -37,6 +38,8 @@ class PipelineStageController extends Controller
             'color' => ['sometimes', 'string', 'regex:/^#([0-9A-Fa-f]{6})$/'],
             'win_probability' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100'],
             'outcome' => ['sometimes', 'nullable', Rule::in([PipelineStage::OUTCOME_WON, PipelineStage::OUTCOME_LOST])],
+            'ai_criteria' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'ai_locked' => ['sometimes', 'boolean'],
         ]);
 
         // Sin pipeline_id explícito la etapa va al pipeline predeterminado.
@@ -50,6 +53,9 @@ class PipelineStageController extends Controller
             'sort_order' => $maxOrder + 1,
             'win_probability' => $validated['win_probability'] ?? null,
             'outcome' => $validated['outcome'] ?? null,
+            'ai_criteria' => $validated['ai_criteria'] ?? null,
+            // Sin valor explícito decide el modelo (una etapa ganada nace bloqueada).
+            ...array_key_exists('ai_locked', $validated) ? ['ai_locked' => $validated['ai_locked']] : [],
         ]);
 
         return response()->json($stage, 201);
@@ -67,6 +73,8 @@ class PipelineStageController extends Controller
             'sort_order' => 'sometimes|integer',
             'win_probability' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100'],
             'outcome' => ['sometimes', 'nullable', Rule::in([PipelineStage::OUTCOME_WON, PipelineStage::OUTCOME_LOST])],
+            'ai_criteria' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'ai_locked' => ['sometimes', 'boolean'],
         ]);
 
         // Un nombre elegido por el usuario gana sobre la plantilla mensual. El
@@ -74,6 +82,13 @@ class PipelineStageController extends Controller
         // color no arrastra un nombre viejo que corte la plantilla.
         if (array_key_exists('name', $validated) && $validated['name'] !== $stage->name) {
             $validated['name_template'] = null;
+        }
+
+        // Pasar a ganada bloquea la etapa para la IA, salvo que el mismo
+        // pedido diga explícitamente lo contrario.
+        $becomesWon = ($validated['outcome'] ?? null) === PipelineStage::OUTCOME_WON && $stage->outcome !== PipelineStage::OUTCOME_WON;
+        if ($becomesWon && ! array_key_exists('ai_locked', $validated)) {
+            $validated['ai_locked'] = true;
         }
 
         $stage->update($validated);
@@ -92,6 +107,7 @@ class PipelineStageController extends Controller
             return response()->json(['message' => 'El pipeline predeterminado necesita al menos una etapa.'], 422);
         }
 
+        app(LeadQualificationReview::class)->expireForStage($stage->id);
         $stage->delete();
 
         return response()->noContent();

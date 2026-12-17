@@ -57,6 +57,13 @@ return [
         // para acotar costo y tokens). Cota de tamaño por imagen en bytes.
         'max_images' => env('AI_MAX_IMAGES', 3),
         'max_image_bytes' => env('AI_MAX_IMAGE_BYTES', 5242880),
+        // Audios del cliente: se transcriben antes de responder, con el mismo
+        // proveedor que el dictado del asistente. Tope de audios por respuesta
+        // y de tiempo total, para dejar margen a la respuesta dentro del job.
+        'audio_transcription' => [
+            'max_per_reply' => env('AI_AUDIO_TRANSCRIPTION_MAX_PER_REPLY', 3),
+            'budget_seconds' => env('AI_AUDIO_TRANSCRIPTION_BUDGET_SECONDS', 20),
+        ],
         // Timeout (segundos) del request de generación al proveedor. Los mensajes
         // con imágenes (visión) tardan bastante más que texto puro: con 10s el
         // request cortaba antes de que el modelo respondiera y el autoreply
@@ -77,6 +84,34 @@ return [
         'website_context_models' => [
             'openai' => env('AI_OPENAI_WEBSITE_CONTEXT_MODEL', 'gpt-5-mini'),
             'claude' => env('AI_CLAUDE_WEBSITE_CONTEXT_MODEL', 'claude-haiku-4-5-20251001'),
+        ],
+        // Calificador de leads: misma key BYOK, modelo económico fijo por proveedor.
+        'qualifier_models' => [
+            'openai' => env('AI_OPENAI_QUALIFIER_MODEL', 'gpt-5-mini'),
+            'claude' => env('AI_CLAUDE_QUALIFIER_MODEL', 'claude-haiku-4-5-20251001'),
+        ],
+        'qualifier' => [
+            // Tenants del piloto separados por coma; '*' = todos.
+            'pilot_tenant_ids' => env('AI_QUALIFIER_PILOT_TENANTS', ''),
+            // Minutos sin mensajes antes de analizar (la charla terminó).
+            'quiet_minutes' => (int) env('AI_QUALIFIER_QUIET_MINUTES', 15),
+            'daily_cap' => (int) env('AI_QUALIFIER_DAILY_CAP', 6),
+            'max_messages' => (int) env('AI_QUALIFIER_MAX_MESSAGES', 60),
+            'max_days' => (int) env('AI_QUALIFIER_MAX_DAYS', 30),
+            'timeout' => (int) env('AI_QUALIFIER_TIMEOUT', 60),
+            // Incluye el razonamiento oculto de los modelos gpt-5: no bajarlo de 2048.
+            'max_tokens' => (int) env('AI_QUALIFIER_MAX_TOKENS', 2048),
+            // Meta para habilitar el modo automático sin advertencia.
+            'auto_min_reviewed' => 40,
+            'auto_min_accept_rate' => 0.9,
+            // USD por millón de tokens [input, output], para estimar el costo del análisis inicial.
+            'prices' => [
+                'claude-haiku-4-5-20251001' => [1.0, 5.0],
+                'gpt-5-mini' => [0.25, 2.0],
+            ],
+            // Key de plataforma para correr el examen de referencia (lead-qualifier:eval).
+            'eval_api_key' => env('AI_QUALIFIER_EVAL_API_KEY'),
+            'eval_provider' => env('AI_QUALIFIER_EVAL_PROVIDER', 'claude'),
         ],
         // Asistente interno del CRM (consultas del equipo sobre su workspace).
         // source=tenant: usa la key BYOK del workspace (AiConfig) con un modelo
@@ -241,6 +276,29 @@ return [
         // corta nunca y la consulta de disponibilidad del bot podría colgar el
         // job de IA más allá de su timeout.
         'http_timeout' => env('GOOGLE_CALENDAR_HTTP_TIMEOUT', 20),
+    ],
+
+    // App de Mercado Libre (developers.mercadolibre.com.ar → Mis aplicaciones).
+    // Cada tenant conecta su cuenta de vendedor por OAuth; redirect_uri tiene que
+    // coincidir exacto con el registrado en la app (GET /api/mercadolibre/callback).
+    'mercadolibre' => [
+        'client_id' => env('MERCADOLIBRE_CLIENT_ID'),
+        'client_secret' => env('MERCADOLIBRE_CLIENT_SECRET'),
+        'redirect_uri' => env('MERCADOLIBRE_REDIRECT_URI'),
+        // Dominio de autorización del país de las cuentas (.com.ar, .com.mx, .com.uy…).
+        'auth_url' => env('MERCADOLIBRE_AUTH_URL', 'https://auth.mercadolibre.com.ar'),
+    ],
+
+    // Apify (cuenta de la plataforma, no del tenant): corre el actor que lee los
+    // avisos de ZonaProp. ZonaProp está detrás de Cloudflare, por eso no se
+    // scrapea directo. El mapeo de campos (ZonaPropCatalogWriter) sigue la
+    // salida de este actor: cambiarlo implica revisar ese mapeo.
+    'apify' => [
+        'token' => env('APIFY_TOKEN'),
+        'zonaprop_actor' => env('APIFY_ZONAPROP_ACTOR', 'solidcode~zonaprop-scraper'),
+        // Tope de avisos por corrida (se paga por aviso). Si una inmobiliaria lo
+        // alcanza, el sync no desactiva los faltantes porque la lista quedó cortada.
+        'zonaprop_max_results' => (int) env('APIFY_ZONAPROP_MAX_RESULTS', 1000),
     ],
 
 ];

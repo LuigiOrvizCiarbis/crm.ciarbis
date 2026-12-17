@@ -197,6 +197,54 @@ class ProfileTest extends TestCase
             ->assertJsonPath('data.preferences.date_format', 'MM/dd/yyyy');
     }
 
+    // -- Orden del Panel -------------------------------------------------------
+
+    public function test_dashboard_order_is_saved_without_touching_other_preferences(): void
+    {
+        [$tenant, $owner] = $this->makeOwnerTenant();
+        Sanctum::actingAs($owner);
+
+        $this->putJson('/api/profile/preferences', [
+            'locale' => 'en',
+            'timezone' => 'America/Argentina/Buenos_Aires',
+            'date_format' => 'MM/dd/yyyy',
+        ])->assertOk();
+
+        $this->putJson('/api/profile/dashboard-order', ['order' => ['revenue', 'kpis', 'stalled']])
+            ->assertOk()
+            ->assertJsonPath('data.preferences.dashboard_order', ['revenue', 'kpis', 'stalled'])
+            ->assertJsonPath('data.preferences.locale', 'en');
+    }
+
+    public function test_dashboard_order_null_resets_it(): void
+    {
+        [$tenant, $owner] = $this->makeOwnerTenant();
+        Sanctum::actingAs($owner);
+
+        $this->putJson('/api/profile/dashboard-order', ['order' => ['revenue', 'kpis']])->assertOk();
+
+        $this->putJson('/api/profile/dashboard-order', ['order' => null])
+            ->assertOk()
+            ->assertJsonMissingPath('data.preferences.dashboard_order');
+    }
+
+    public function test_dashboard_order_rejects_invalid_ids(): void
+    {
+        [$tenant, $owner] = $this->makeOwnerTenant();
+        Sanctum::actingAs($owner);
+
+        $this->putJson('/api/profile/dashboard-order', ['order' => ['kpis', 'kpis']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('order.1');
+
+        $this->putJson('/api/profile/dashboard-order', ['order' => ['Bad Id']])
+            ->assertStatus(422);
+
+        $this->putJson('/api/profile/dashboard-order', [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('order');
+    }
+
     // -- Trial vencido -------------------------------------------------------
 
     public function test_password_change_and_sessions_work_with_expired_trial_but_profile_update_does_not(): void

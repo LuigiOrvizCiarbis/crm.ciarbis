@@ -141,6 +141,19 @@ class ContactCustomFieldFiltersTest extends TestCase
         $this->assertNotContains($free->id, $ids);
     }
 
+    public function test_empty_matches_contacts_without_a_value(): void
+    {
+        $this->createField('plan', ContactFieldType::Select, ['choices' => ['pro']]);
+        $unset = $this->createContact([]);
+        $blank = $this->createContact(['plan' => '']);
+        $pro = $this->createContact(['plan' => 'pro']);
+
+        $ids = $this->filteredIds(['custom_empty' => ['plan' => '1']]);
+
+        $this->assertEqualsCanonicalizing([$unset->id, $blank->id], $ids);
+        $this->assertNotContains($pro->id, $ids);
+    }
+
     public function test_unknown_key_is_ignored(): void
     {
         $contact = $this->createContact([]);

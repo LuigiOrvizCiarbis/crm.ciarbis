@@ -188,7 +188,7 @@ function ImageLightbox({ src, onClose }: { src: string; onClose: () => void }) {
   )
 }
 
-export function MessageBubbleImage({ mediaUrl, isUser }: { mediaUrl: string; isUser: boolean }) {
+export function MessageBubbleImage({ mediaUrl, onAccent }: { mediaUrl: string; onAccent: boolean }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
   return (
@@ -198,7 +198,7 @@ export function MessageBubbleImage({ mediaUrl, isUser }: { mediaUrl: string; isU
         src={mediaUrl}
         alt="Imagen"
         className={`rounded-lg max-w-[240px] max-h-[240px] object-cover cursor-pointer hover:opacity-90 transition-opacity ${
-          isUser ? "bg-primary/20" : "bg-muted"
+          onAccent ? "bg-primary/20" : "bg-muted"
         }`}
         onClick={() => setLightboxOpen(true)}
         loading="lazy"
@@ -296,14 +296,30 @@ export function MessageBubbleDocument({
   messageId,
   filename,
   mimeType,
-  isUser,
+  onAccent,
 }: {
-  messageId: number
+  /** null mientras el envío no llegó al back: todavía no hay archivo que abrir. */
+  messageId: number | null
   filename?: string | null
   mimeType?: string | null
-  isUser: boolean
+  onAccent: boolean
 }) {
   const [viewerOpen, setViewerOpen] = useState(false)
+  const className = `flex min-w-[200px] max-w-[260px] items-center gap-2 rounded-lg border border-current/15 p-2.5 text-left ${
+    onAccent ? "bg-primary/10" : "bg-background/40"
+  }`
+  const label = (
+    <>
+      <FileText className="h-8 w-8 shrink-0 opacity-70" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium" title={filename ?? undefined}>{filename || "Documento"}</span>
+        {mimeType && <span className="block truncate text-xs opacity-60">{mimeType}</span>}
+      </span>
+    </>
+  )
+
+  if (messageId === null) return <div className={className}>{label}</div>
+
   const source: DocumentViewerSource = { kind: "message", id: messageId, filename, mimeType }
 
   return (
@@ -311,15 +327,9 @@ export function MessageBubbleDocument({
       <button
         type="button"
         onClick={() => setViewerOpen(true)}
-        className={`flex min-w-[200px] max-w-[260px] items-center gap-2 rounded-lg border border-current/15 p-2.5 text-left transition-colors hover:bg-background/40 ${
-          isUser ? "bg-primary/10" : "bg-background/40"
-        }`}
+        className={`${className} transition-colors hover:bg-background/40`}
       >
-        <FileText className="h-8 w-8 shrink-0 opacity-70" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{filename || "Documento"}</span>
-          {mimeType && <span className="block truncate text-xs opacity-60">{mimeType}</span>}
-        </span>
+        {label}
       </button>
 
       <DocumentViewerSheet open={viewerOpen} onOpenChange={setViewerOpen} source={viewerOpen ? source : null} />

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { getPipelines, type Pipeline } from "@/lib/api/pipeline"
 import { NewOpportunityDialog } from "@/components/new-opportunity-dialog"
 import { NewPipelineDialog } from "@/components/new-pipeline-dialog"
+import { SuggestionReviewQueue } from "@/components/lead-qualifier/SuggestionReviewQueue"
 import { useTranslation } from "@/hooks/useTranslation"
 import { usePermission } from "@/hooks/usePermission"
 
@@ -36,6 +37,7 @@ export default function OportunidadesPage() {
   const embudoParam = searchParams.get("embudo")
   const focusStageId = etapaParam && /^\d+$/.test(etapaParam) ? Number(etapaParam) : null
   const defaultPipelineId = pipelines.find((item) => item.is_default)?.id ?? 0
+  const selectedPipeline = pipelines.find((item) => item.id === selectedPipelineId)
   const linkedPipelineId = embudoParam && /^\d+$/.test(embudoParam) && pipelines.some((item) => item.id === Number(embudoParam))
     ? Number(embudoParam)
     : defaultPipelineId
@@ -97,6 +99,14 @@ export default function OportunidadesPage() {
         onNewPipeline={() => setNewPipelineOpen(true)}
         stagesDialogOpen={stagesDialogOpen}
         onStagesDialogOpenChange={setStagesDialogOpen}
+        aiSuggestions={selectedPipeline && (
+          <SuggestionReviewQueue
+            key={selectedPipeline.id}
+            pipelineId={selectedPipeline.id}
+            pipelineName={selectedPipeline.name}
+            qualifierEnabled={Boolean(selectedPipeline.ai_qualifier_mode)}
+          />
+        )}
       />
 
       {/* En teléfono el tablero ocupa el alto disponible y cada columna scrollea por dentro. */}

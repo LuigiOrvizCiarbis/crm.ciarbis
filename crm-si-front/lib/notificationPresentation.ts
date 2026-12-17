@@ -42,8 +42,17 @@ export function describeNotification(notification: AppNotification, t: Translate
         title: data.days_left === 1 ? t(`${key}.titleOne`) : t(`${key}.title`, { days: data.days_left ?? "" }),
         body: t(`${key}.body`),
       }
+    case "lead.stage_suggested":
+    case "lead.stage_changed":
+      // El motivo de la IA dice más que un texto genérico; sin él, qué hacer.
+      return { title: t(`${key}.title`, { name, stage: data.to_stage ?? "" }), body: data.reason || t(`${key}.body`) }
     case "scheduled_message.failed":
       return { title: t(`${key}.title`, { name }), body: data.error_message || t(`${key}.body`) }
+    case "zonaprop.found":
+      return { title: t(`${key}.title`), body: t(`${key}.body`) }
+    case "zonaprop.failed":
+      // El back manda el motivo en español listo para mostrar.
+      return { title: t(`${key}.title`), body: data.error ?? "" }
     default:
       return { title: t("notifications.title"), body: "" }
   }

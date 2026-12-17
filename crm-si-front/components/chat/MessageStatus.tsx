@@ -19,7 +19,7 @@ export function resolveMessageStatus(message: Message): StatusKind {
   if (message.delivered_at) return "delivered"
   // Un mensaje ya persistido salió del CRM: el piso es "enviado". El reloj queda
   // para envíos optimistas que todavía no tienen id del servidor.
-  if (message.id) return "sent"
+  if (typeof message.id === "number") return "sent"
   return "pending"
 }
 

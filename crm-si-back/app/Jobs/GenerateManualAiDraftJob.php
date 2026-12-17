@@ -29,7 +29,7 @@ class GenerateManualAiDraftJob implements ShouldQueue
         $source = $conversation?->messages()->withoutTrashed()->find($draft->source_message_id);
         $config = $conversation ? AiConfig::withoutGlobalScopes()->where('tenant_id', $conversation->tenant_id)->first() : null;
 
-        if (! $conversation || ! $source || $conversation->ai_autoreply_enabled || ! $config?->enabled || ! $config->getDecryptedApiKey()) {
+        if (! $conversation || ! $source || $conversation->aiAutoreplyActive() || ! $config?->enabled || ! $config->getDecryptedApiKey()) {
             $this->failDraft($draft, 'not_available');
             return;
         }

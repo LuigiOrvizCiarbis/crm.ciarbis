@@ -45,6 +45,12 @@ class User extends Authenticatable implements MustVerifyEmail
         'date_format' => 'dd/MM/yyyy',
     ];
 
+    /**
+     * Canales elegidos en Chats, uno por workspace: `{ "<tenant_id>": { types, channel_ids } }`.
+     * Hacia el front sale sólo el del workspace activo, como `chats_channels`.
+     */
+    public const CHATS_CHANNELS_BY_WORKSPACE = 'chats_channels_by_workspace';
+
     protected $fillable = [
         'name',
         'email',
@@ -96,9 +102,17 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function preferencesWithDefaults(): array
     {
-        return array_merge(self::DEFAULT_PREFERENCES, $this->preferences ?? [], [
-            'notifications' => $this->notificationPreferences(),
-        ]);
+        $stored = $this->preferences ?? [];
+        // tenant_id es el workspace de este pedido (ResolveWorkspaceContext lo fija en memoria).
+        $chatsChannels = $stored[self::CHATS_CHANNELS_BY_WORKSPACE][$this->tenant_id] ?? null;
+        unset($stored[self::CHATS_CHANNELS_BY_WORKSPACE]);
+
+        return array_merge(
+            self::DEFAULT_PREFERENCES,
+            $stored,
+            $chatsChannels !== null ? ['chats_channels' => $chatsChannels] : [],
+            ['notifications' => $this->notificationPreferences()],
+        );
     }
 
     /**

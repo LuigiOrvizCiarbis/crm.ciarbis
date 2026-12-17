@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiConfig;
 use App\Models\Channel;
 use App\Services\Channels\ChannelDisconnector;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,36 +20,28 @@ class ChannelController extends Controller
 
         $channels = Channel::query()
             ->with('whatsappConfig', 'instagramConfig', 'facebookConfig', 'mailConfig', 'user', 'users')
-            ->withCount(['conversations as conversations_count' => function (Builder $query) use ($user): void {
-                $query->visibleTo($user)
-                    ->where(function (Builder $inner): void {
-                        $inner->whereColumn('conversations.channel_id', 'channels.id')
-                            ->orWhereIn('conversations.assigned_to', function ($sub): void {
-                                $sub->from('channel_user')
-                                    ->select('user_id')
-                                    ->whereColumn('channel_user.channel_id', 'channels.id');
-                            })
-                            ->orWhereIn('conversations.assigned_to', function ($sub): void {
-                                $sub->from('channels as owner_channels')
-                                    ->select('user_id')
-                                    ->whereColumn('owner_channels.id', 'channels.id');
-                            })
-                            ->orWhereExists(function ($sub): void {
-                                $sub->from('conversation_user')
-                                    ->whereColumn('conversation_user.conversation_id', 'conversations.id')
-                                    ->whereIn('conversation_user.user_id', function ($inner): void {
-                                        $inner->from('channel_user')
-                                            ->select('user_id')
-                                            ->whereColumn('channel_user.channel_id', 'channels.id');
-                                    });
-                            });
-                    });
-            }])
+            ->withCount(['conversations as conversations_count' => fn (Builder $query) => $query->visibleTo($user)])
             ->visibleTo($user)
             ->orderBy('name')
             ->get();
 
-        return response()->json(['data' => $channels]);
+        return response()->json(['data' => $channels, 'meta' => ['ai_status' => $this->aiStatus($user->tenant_id)]]);
+    }
+
+    /**
+     * Estado de la IA del tenant para los switches de IA de los canales:
+     * `unconfigured` (sin config o sin API key propia, se ocultan), `paused`
+     * (apagada en Configuración, se deshabilitan) o `active`. Viaja con los
+     * canales porque /api/ai-config exige permisos de IA que un empleado no tiene.
+     */
+    private function aiStatus(int $tenantId): string
+    {
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $tenantId)->first();
+        if (! $config?->getDecryptedApiKey()) {
+            return 'unconfigured';
+        }
+
+        return $config->enabled ? 'active' : 'paused';
     }
 
     public function users(Request $request, $id)
@@ -109,6 +102,7 @@ class ChannelController extends Controller
             'name' => 'sometimes|required|string|max:255',
             'handoff_responsible_user_id' => ['sometimes', 'nullable', 'integer'],
             'handoff_whatsapp_alert_enabled' => ['sometimes', 'boolean'],
+            'ai_enabled' => ['sometimes', 'boolean'],
         ]);
 
         // El responsable de derivaciones tiene que poder atender el canal: su

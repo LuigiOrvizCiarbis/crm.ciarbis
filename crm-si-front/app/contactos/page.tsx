@@ -13,33 +13,19 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import { ContactsMobileFilters } from "@/components/contacts/ContactsMobileFilters"
-import { CustomFieldFilterMenu } from "@/components/contacts/CustomFieldFilterMenu"
+import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
+import { pruneCustomFilters, syncFilterParamsToUrl } from "@/components/filters/customFieldFilters"
+import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
+import { useContactStageCounts } from "@/components/contacts/useContactStageCounts"
 import {
+  CONTACTS_CUSTOM_FILTER_TRIGGER_ID,
   contactFiltersFromParams,
   contactFiltersToParams,
   isContactFilterParam,
-  pruneCustomFilters,
   type ContactFilters,
 } from "@/components/contacts/contactFilters"
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import ContactosLoading from "./loading"
-
-/**
- * Refleja los filtros en la URL (sobreviven a recargar y se pueden compartir)
- * sin sumar entradas al historial ni pisar parámetros ajenos a los filtros.
- */
-function syncFiltersToUrl(filters: ContactFilters): void {
-  const params = new URLSearchParams(window.location.search)
-  for (const name of Array.from(params.keys())) {
-    if (isContactFilterParam(name)) params.delete(name)
-  }
-  contactFiltersToParams(filters).forEach((value, name) => params.append(name, value))
-
-  const query = params.toString()
-  const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`
-  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (nextUrl !== currentUrl) window.history.replaceState(null, "", nextUrl)
-}
 
 function ContactosView() {
   const { t } = useTranslation()
@@ -50,6 +36,8 @@ function ContactosView() {
   const contactFields = useContactFieldsStore((s) => s.fields)
   const contactFieldsLoaded = useContactFieldsStore((s) => s.loaded)
   const isMobile = useIsMobile()
+  const [stageMenuOpen, setStageMenuOpen] = useState(false)
+  const [listTotal, setListTotal] = useState<number | undefined>(undefined)
 
   // Una URL vieja o compartida puede nombrar campos que ya no existen: se
   // ignoran al leer, así ni el fetch ni los chips ni la URL los arrastran.
@@ -59,8 +47,10 @@ function ContactosView() {
     return custom === storedFilters.custom ? storedFilters : { ...storedFilters, custom }
   }, [storedFilters, contactFieldsLoaded, contactFields])
 
+  const stageCounts = useContactStageCounts(filters, stageMenuOpen, refreshKey)
+
   useEffect(() => {
-    syncFiltersToUrl(filters)
+    syncFilterParamsToUrl(contactFiltersToParams(filters), isContactFilterParam)
   }, [filters])
 
   const patchFilters = useCallback((patch: Partial<ContactFilters>) => {
@@ -102,6 +92,11 @@ function ContactosView() {
         onSourceFilter={(source) => patchFilters({ source })}
         tagFilterSlugs={filters.tags}
         onTagFilter={(tags) => patchFilters({ tags })}
+        stageFilterKeys={filters.stages}
+        onStageFilter={(stages) => patchFilters({ stages })}
+        stageCounts={stageCounts.counts}
+        stageCountsLoading={stageCounts.loading}
+        onStageMenuOpenChange={setStageMenuOpen}
         customFilters={filters.custom}
         onCustomFilters={(custom) => patchFilters({ custom })}
         audience={filters.audience}
@@ -147,12 +142,27 @@ function ContactosView() {
             billingAvailable={billingAvailable}
           />
           {isMobile && (
-            <CustomFieldFilterMenu
-              compact
-              fields={contactFields}
-              value={filters.custom}
-              onChange={(custom) => patchFilters({ custom })}
-            />
+            <>
+              <StageFilterMenu
+                compact
+                selected={filters.stages}
+                onChange={(stages) => patchFilters({ stages })}
+                counts={stageCounts.counts}
+                countsLoading={stageCounts.loading}
+                onOpenChange={setStageMenuOpen}
+                noneLabel={t("contactsPage.stage.filterNone")}
+                showSelection={false}
+                resultCount={listTotal}
+                resultsLabel={listTotal === undefined ? undefined : t(`contactsPage.stage.showResults_${listTotal === 1 ? "one" : "other"}`, { count: listTotal })}
+              />
+              <CustomFieldFilterMenu
+                compact
+                triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
+                fields={contactFields}
+                value={filters.custom}
+                onChange={(custom) => patchFilters({ custom })}
+              />
+            </>
           )}
         </div>
         <div className="space-y-4 px-4 py-5 md:px-6 lg:px-8">
@@ -161,6 +171,7 @@ function ContactosView() {
             filters={filters}
             onFiltersChange={setFilters}
             onContactsChanged={handleContactsChanged}
+            onTotalChange={setListTotal}
           />
         </div>
       </div>

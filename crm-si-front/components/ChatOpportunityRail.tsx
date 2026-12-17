@@ -1,7 +1,10 @@
 "use client"
 
-import { Briefcase, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react"
+import { Briefcase, ChevronLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react"
 import type { PipelineStage } from "@/lib/api/pipeline"
+import type { AiSuggestion } from "@/lib/api/lead-qualifier"
+import { AiSuggestionChip } from "@/components/lead-qualifier/AiSuggestionChip"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
 import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 
@@ -12,7 +15,10 @@ export type ChatOpportunity = {
   pipeline_id: number
   pipeline_stage_id: number | null
   created_at?: string | null
+  updated_at?: string | null
+  status?: "open" | "won" | "lost" | "archived"
   pipeline?: { id: number; name: string; is_default?: boolean } | null
+  pending_ai_suggestion?: AiSuggestion | null
 }
 
 const formatOpportunityValue = (value: ChatOpportunity["value"]) => {
@@ -43,6 +49,12 @@ interface ChatOpportunityRailProps {
   contactName?: string
   onMove: (opportunity: ChatOpportunity, stageId: number) => void
   onNew: () => void
+  /** Ausente sin permiso para borrar. */
+  onDelete?: (opportunity: ChatOpportunity) => void
+  /** Ausente donde las sugerencias de la IA no se muestran (p. ej. el perfil del contacto). */
+  onSuggestionSettled?: (opportunity: ChatOpportunity, result: SettledReview) => void
+  /** El perfil del contacto apila las fichas en vez de desplazarlas en horizontal. */
+  className?: string
 }
 
 /**
@@ -57,6 +69,9 @@ export function ChatOpportunityRail({
   contactName,
   onMove,
   onNew,
+  onDelete,
+  onSuggestionSettled,
+  className,
 }: ChatOpportunityRailProps) {
   const { t } = useTranslation()
   // Dos oportunidades del mismo embudo sin título propio ni monto se veían idénticas.
@@ -67,7 +82,7 @@ export function ChatOpportunityRail({
 
   return (
     <div
-      className="flex min-w-0 flex-1 snap-x items-stretch gap-1.5 overflow-x-auto [scrollbar-width:none]"
+      className={cn("flex min-w-0 flex-1 snap-x items-stretch gap-1.5 overflow-x-auto [scrollbar-width:none]", className)}
       aria-label={t("chats.opportunitiesOfChat")}
       role="list"
     >
@@ -80,6 +95,8 @@ export function ChatOpportunityRail({
           contactName={contactName}
           showSince={pipelineCounts[opportunity.pipeline_id] > 1}
           onMove={(stageId) => onMove(opportunity, stageId)}
+          onDelete={onDelete ? () => onDelete(opportunity) : undefined}
+          onSuggestionSettled={onSuggestionSettled ? (result) => onSuggestionSettled(opportunity, result) : undefined}
         />
       ))}
       {/* Sólo ícono: el riel ya dice que son oportunidades. */}
@@ -103,6 +120,8 @@ function OpportunityTicket({
   contactName,
   showSince,
   onMove,
+  onDelete,
+  onSuggestionSettled,
 }: {
   opportunity: ChatOpportunity
   stages: PipelineStage[]
@@ -110,6 +129,8 @@ function OpportunityTicket({
   contactName?: string
   showSince: boolean
   onMove: (stageId: number) => void
+  onDelete?: () => void
+  onSuggestionSettled?: (result: SettledReview) => void
 }) {
   const { t, language } = useTranslation()
   const currentIndex = stages.findIndex((stage) => stage.id === opportunity.pipeline_stage_id)
@@ -124,6 +145,7 @@ function OpportunityTicket({
     ? t("chats.opportunitySince", { date: new Date(opportunity.created_at).toLocaleDateString(language, { day: "numeric", month: "short" }) })
     : null
   const details = [title, value].filter(Boolean).join(" · ") || since
+  const suggestion = onSuggestionSettled ? opportunity.pending_ai_suggestion : null
 
   return (
     <div
@@ -155,6 +177,7 @@ function OpportunityTicket({
           {stages.map((stage, index) => {
             const reached = currentIndex >= 0 && index <= currentIndex
             const isCurrent = index === currentIndex
+            const isSuggested = suggestion?.to_stage_id === stage.id
             return (
               <button
                 key={stage.id}
@@ -171,6 +194,8 @@ function OpportunityTicket({
                     "block h-1.5 w-3 rounded-full transition-[background-color,transform] duration-300 group-hover/seg:scale-y-150 group-disabled/seg:scale-y-100",
                     !reached && "bg-border group-hover/seg:bg-muted-foreground/50",
                     isCurrent && "w-5",
+                    // La etapa que propone la IA se marca sin pintarla: todavía no se alcanzó.
+                    isSuggested && "ring-1 ring-ai ring-offset-1 ring-offset-background",
                   )}
                   style={reached ? { backgroundColor: stage.color ?? FALLBACK_STAGE_COLOR } : undefined}
                 />
@@ -185,6 +210,15 @@ function OpportunityTicket({
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full transition-colors duration-300" style={{ backgroundColor: accent }} />
           )}
           <span className="truncate text-foreground/90">{current?.name ?? t("chats.select")}</span>
+          {suggestion && onSuggestionSettled && (
+            <AiSuggestionChip
+              suggestion={suggestion}
+              currentStageName={current?.name}
+              opportunity={{ contactName: contactName ?? pipelineName, value: opportunity.value }}
+              onSettled={onSuggestionSettled}
+              className="max-w-[8rem] shrink-0"
+            />
+          )}
         </span>
       </div>
 
@@ -195,6 +229,18 @@ function OpportunityTicket({
         emptyLabel={t("chats.lastStage")}
         onMove={onMove}
       />
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={pending}
+          title={t("pipeline.delete.action")}
+          aria-label={t("pipeline.delete.actionFor", { name: contactName ?? pipelineName })}
+          className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-30"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
     </div>
   )
 }

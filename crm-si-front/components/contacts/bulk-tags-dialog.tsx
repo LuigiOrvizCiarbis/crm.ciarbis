@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Check, Loader2, Search, AlertTriangle } from "lucide-react"
+import { Check, Loader2, Plus, Search, AlertTriangle } from "lucide-react"
 import { useTranslation } from "@/hooks/useTranslation"
 
 import { Badge } from "@/components/ui/badge"
@@ -18,18 +18,25 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useToast } from "@/components/Toast"
-import { bulkUpdateContactTags, type BulkTagAction } from "@/lib/api/contacts"
-import { getTags, type Tag } from "@/lib/api/tags"
+import { nextTagColor } from "@/components/tags/tag-colors"
+import { useBulkProgress } from "@/hooks/useBulkProgress"
+import { usePermission } from "@/hooks/usePermission"
+import type { BulkTagAction } from "@/lib/api/contacts"
+import { createTag, getTags, type Tag } from "@/lib/api/tags"
+import type { BulkProgress } from "@/lib/bulk-batches"
 import { cn } from "@/lib/utils"
 
 interface BulkTagsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  selectedIds: number[]
+  /** Cuántos contactos reciben el cambio. */
+  count: number
+  /** Aplica el cambio; cada pantalla decide a qué contactos y en cuántos tramos. */
+  onApply: (change: { action: BulkTagAction; tag_ids: number[] }, onProgress: BulkProgress) => Promise<{ updated: number; failed: number }>
   onSuccess: () => void
 }
 
-export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: BulkTagsDialogProps) {
+export function BulkTagsDialog({ open, onOpenChange, count, onApply, onSuccess }: BulkTagsDialogProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
 
@@ -39,10 +46,12 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
   const [selectedTagIds, setSelectedTagIds] = useState<Set<number>>(new Set())
   const [query, setQuery] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const progress = useBulkProgress()
   const [loadTagsFailed, setLoadTagsFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-
-  const count = selectedIds.length
+  const [creating, setCreating] = useState(false)
+  // Mismo permiso que pide el back para crear: quien puede etiquetar crea al vuelo.
+  const canCreateTags = usePermission("tags.attach")
 
   useEffect(() => {
     if (!open) return
@@ -77,11 +86,39 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
     }
   }, [open, reloadKey, addToast, t])
 
-  const filteredTags = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return tags
-    return tags.filter((tag) => tag.name.toLowerCase().includes(q))
-  }, [tags, query])
+  const normalizedQuery = query.trim().toLowerCase()
+  const filteredTags = useMemo(
+    () => (normalizedQuery ? tags.filter((tag) => tag.name.toLowerCase().includes(normalizedQuery)) : tags),
+    [tags, normalizedQuery],
+  )
+  // Quitar una etiqueta que todavía no existe no tiene sentido; agregar o reemplazar, sí.
+  const creationAvailable = canCreateTags && action !== "remove"
+  const canCreate = creationAvailable
+    && normalizedQuery.length > 0
+    && !tags.some((tag) => tag.name.toLowerCase() === normalizedQuery)
+  const searchLabel = creationAvailable ? t("contactsPage.bulk.dialog.searchOrCreateTags") : t("contactsPage.bulk.dialog.searchTags")
+  const emptyLabel = tags.length > 0 || normalizedQuery
+    ? t("contactsPage.bulk.dialog.noTags")
+    : creationAvailable ? t("contactsPage.bulk.dialog.createFirstTag") : t("contactsPage.bulk.dialog.noTagsYet")
+
+  const handleCreate = async () => {
+    if (!canCreate || creating) return
+    setCreating(true)
+    try {
+      const tag = await createTag({ name: query.trim(), color: nextTagColor(tags.length) })
+      setTags((current) => [...current, tag].sort((a, b) => a.name.localeCompare(b.name)))
+      setSelectedTagIds((current) => new Set(current).add(tag.id))
+      setQuery("")
+    } catch (err) {
+      addToast({
+        type: "error",
+        title: t("contactsPage.bulk.errors.createTag"),
+        description: err instanceof Error ? err.message : "",
+      })
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const toggleTag = (tagId: number) => {
     setSelectedTagIds((prev) => {
@@ -101,11 +138,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
     if (!canApply) return
     setSubmitting(true)
     try {
-      const result = await bulkUpdateContactTags({
-        ids: selectedIds,
-        action,
-        tag_ids: Array.from(selectedTagIds),
-      })
+      const result = await onApply({ action, tag_ids: Array.from(selectedTagIds) }, progress.onProgress)
 
       if (result.failed > 0) {
         addToast({
@@ -134,6 +167,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
       })
     } finally {
       setSubmitting(false)
+      progress.reset()
     }
   }
 
@@ -150,7 +184,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
         <DialogHeader>
           <DialogTitle>{t("contactsPage.bulk.dialog.title")}</DialogTitle>
           <DialogDescription>
-            {t("contactsPage.bulk.dialog.subtitle", { count })}
+            {count === 1 ? t("contactsPage.bulk.dialog.subtitleOne") : t("contactsPage.bulk.dialog.subtitle", { count: count.toLocaleString() })}
           </DialogDescription>
         </DialogHeader>
 
@@ -205,7 +239,15 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("contactsPage.bulk.dialog.searchTags")}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return
+                  e.preventDefault()
+                  // Enter crea sólo si no hay una etiqueta con ese nombre; si hay una sola coincidencia, la marca.
+                  if (canCreate) void handleCreate()
+                  else if (filteredTags.length === 1) toggleTag(filteredTags[0].id)
+                }}
+                placeholder={searchLabel}
+                aria-label={searchLabel}
                 className="pl-8"
               />
             </div>
@@ -222,31 +264,47 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
                     Reintentar
                   </Button>
                 </div>
-              ) : filteredTags.length === 0 ? (
-                <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                  {t("contactsPage.bulk.dialog.noTags")}
-                </div>
               ) : (
-                filteredTags.map((tag) => {
-                  const selected = selectedTagIds.has(tag.id)
-                  return (
+                <>
+                  {filteredTags.map((tag) => {
+                    const selected = selectedTagIds.has(tag.id)
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => toggleTag(tag.id)}
+                        aria-pressed={selected}
+                        className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+                      >
+                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{tag.name}</span>
+                        {selected && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
+                      </button>
+                    )
+                  })}
+                  {canCreate && (
                     <button
-                      key={tag.id}
                       type="button"
-                      onClick={() => toggleTag(tag.id)}
-                      aria-pressed={selected}
-                      className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+                      onClick={() => void handleCreate()}
+                      disabled={creating}
+                      className="flex w-full items-center gap-3 border-t px-3 py-2 text-left text-sm text-muted-foreground outline-none first:border-t-0 hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 disabled:cursor-wait"
                     >
-                      <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: tag.color }} aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate">{tag.name}</span>
-                      {selected && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
+                      {creating ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                      <span className="min-w-0 flex-1 truncate">{t("contactsPage.bulk.dialog.createTag", { name: query.trim() })}</span>
                     </button>
-                  )
-                })
+                  )}
+                  {filteredTags.length === 0 && !canCreate && (
+                    <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+                      {emptyLabel}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
         </div>
+
+        {progress.label && <p className="text-xs text-muted-foreground">{t("contactsPage.bulk.keepOpen")}</p>}
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
@@ -254,7 +312,7 @@ export function BulkTagsDialog({ open, onOpenChange, selectedIds, onSuccess }: B
           </Button>
           <Button onClick={handleApply} disabled={!canApply}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {t("contactsPage.bulk.dialog.apply")}
+            <span aria-live="polite" className="tabular-nums">{progress.label ?? t("contactsPage.bulk.dialog.apply")}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

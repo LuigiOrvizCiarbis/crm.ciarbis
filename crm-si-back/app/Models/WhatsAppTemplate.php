@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\TemplateCategory;
 use App\Enums\TemplateStatus;
 use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -16,6 +17,9 @@ class WhatsAppTemplate extends Model
 
     protected $table = 'whatsapp_templates';
 
+    /** Tipo de archivo que admite cada formato de encabezado de media. */
+    private const HEADER_MIME_PREFIXES = ['IMAGE' => 'image/', 'VIDEO' => 'video/', 'DOCUMENT' => 'application/pdf'];
+
     protected $fillable = [
         'tenant_id',
         'whatsapp_config_id',
@@ -26,7 +30,14 @@ class WhatsAppTemplate extends Model
         'status',
         'rejected_reason',
         'components',
+        'header_media_asset_id',
         'synced_at',
+    ];
+
+    /** El front usa `default_header_asset_id`, que ya descarta un archivo que no sirve. */
+    protected $hidden = [
+        'header_media_asset_id',
+        'headerMediaAsset',
     ];
 
     protected $casts = [
@@ -44,6 +55,54 @@ class WhatsAppTemplate extends Model
     public function whatsappConfig(): BelongsTo
     {
         return $this->belongsTo(WhatsAppConfig::class);
+    }
+
+    public function headerMediaAsset(): BelongsTo
+    {
+        return $this->belongsTo(MediaAsset::class, 'header_media_asset_id');
+    }
+
+    /**
+     * Archivo que va en el encabezado cuando el envío no trae otro: el que se
+     * subió al crear la plantilla, si sigue en el espacio y coincide con el
+     * formato actual (en WhatsApp Manager se puede cambiar el encabezado).
+     */
+    public function defaultHeaderAsset(): ?MediaAsset
+    {
+        $asset = $this->headerMediaFormat() !== null ? $this->headerMediaAsset : null;
+
+        return $asset && $this->acceptsHeaderMime((string) $asset->mime_type) ? $asset : null;
+    }
+
+    /** Si un archivo de ese tipo sirve para el formato actual del encabezado. */
+    public function acceptsHeaderMime(string $mimeType): bool
+    {
+        $format = $this->headerMediaFormat();
+
+        return $format !== null && str_starts_with($mimeType, self::HEADER_MIME_PREFIXES[$format]);
+    }
+
+    /**
+     * URL del archivo de ejemplo que Meta devuelve al sincronizar un
+     * encabezado de media. Las plantillas recién creadas desde el CRM guardan
+     * en su lugar el handle de carga, que no es una URL.
+     */
+    public function headerExampleUrl(): ?string
+    {
+        if ($this->headerMediaFormat() === null) {
+            return null;
+        }
+
+        $header = collect($this->components ?? [])
+            ->first(fn ($component) => strtoupper($component['type'] ?? '') === 'HEADER');
+        $url = $header['example']['header_handle'][0] ?? null;
+
+        return is_string($url) && str_starts_with($url, 'https://') ? $url : null;
+    }
+
+    protected function defaultHeaderAssetId(): Attribute
+    {
+        return Attribute::get(fn (): ?int => $this->defaultHeaderAsset()?->id);
     }
 
     /**
@@ -129,6 +188,24 @@ class WhatsAppTemplate extends Model
         return null;
     }
 
+    /** Posición (dentro de `buttons`) del botón que abre el catálogo, o null. */
+    public function catalogButtonIndex(): ?int
+    {
+        foreach ($this->components ?? [] as $component) {
+            if (strtoupper($component['type'] ?? '') !== 'BUTTONS') {
+                continue;
+            }
+
+            foreach (array_values($component['buttons'] ?? []) as $index => $button) {
+                if (strtoupper($button['type'] ?? '') === 'CATALOG') {
+                    return $index;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Posiciones (dentro de `buttons`) de los botones de respuesta rápida.
      *
@@ -136,7 +213,25 @@ class WhatsAppTemplate extends Model
      */
     public function quickReplyButtonIndexes(): array
     {
-        $indexes = [];
+        return array_keys($this->quickReplyButtons());
+    }
+
+    /**
+     * Textos de los botones de respuesta rápida, sin repetir.
+     *
+     * @return list<string>
+     */
+    public function quickReplyButtonTexts(): array
+    {
+        $texts = array_map(fn (array $button): string => trim((string) ($button['text'] ?? '')), $this->quickReplyButtons());
+
+        return array_values(array_unique(array_filter($texts, fn (string $text): bool => $text !== '')));
+    }
+
+    /** @return array<int, array<string, mixed>> Botones de respuesta rápida por su posición dentro de `buttons`. */
+    private function quickReplyButtons(): array
+    {
+        $buttons = [];
         foreach ($this->components ?? [] as $component) {
             if (strtoupper($component['type'] ?? '') !== 'BUTTONS') {
                 continue;
@@ -144,11 +239,11 @@ class WhatsAppTemplate extends Model
 
             foreach (array_values($component['buttons'] ?? []) as $index => $button) {
                 if (strtoupper($button['type'] ?? '') === 'QUICK_REPLY') {
-                    $indexes[] = $index;
+                    $buttons[$index] = $button;
                 }
             }
         }
 
-        return $indexes;
+        return $buttons;
     }
 }

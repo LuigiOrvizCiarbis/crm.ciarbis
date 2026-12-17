@@ -1,6 +1,7 @@
 import type { AdReferral } from "@/data/types";
 import { workspaceHeaders } from "./auth-token";
 import { throwApiError } from "./api-error";
+import type { BulkStageRequest, BulkStageResponse } from "./pipeline";
 import type { Tag } from "./tags";
 
 export interface ContactsSummary {
@@ -38,6 +39,27 @@ export interface ContactAssignedUser {
   email: string | null
 }
 
+export interface ContactOpportunityStage {
+  id: number
+  name: string
+  color: string
+  outcome: "won" | "lost" | null
+}
+
+/** Oportunidad no archivada del contacto, tal como la resume GET /api/contacts. */
+export interface ContactOpportunity {
+  id: number
+  title: string
+  pipeline_id: number
+  pipeline_name: string
+  conversation_id: number | null
+  status: "open" | "won" | "lost"
+  value: number | string | null
+  created_at: string
+  updated_at: string
+  pipeline_stage: ContactOpportunityStage | null
+}
+
 /** `manual` la subió un agente; el resto la trajo el canal y se refresca sola. */
 export type ContactAvatarSource = "manual" | "facebook" | "instagram"
 
@@ -60,8 +82,12 @@ export interface Contact {
   updated_at: string
   tags?: Tag[]
   pipeline_stage?: ContactPipelineStage | null
+  /** Ordenadas de la movida más recientemente a la más vieja. */
+  opportunities?: ContactOpportunity[]
   assigned_user?: ContactAssignedUser | null
   ad_referrals?: AdReferral[]
+  /** ISO; null/ausente si no está bloqueado. */
+  blocked_at?: string | null
 }
 
 export interface GetContactsParams {
@@ -98,6 +124,28 @@ export async function getContacts(params: GetContactsParams = {}): Promise<Conta
   }
 
   return (payload.data ?? payload) as Contact[];
+}
+
+/**
+ * Contactos por etapa con los demás filtros aplicados (sin el de etapas), para
+ * que cada número diga cuántos quedarían al tildarla. La clave `none` cuenta
+ * los que no tienen oportunidades.
+ */
+export async function getContactStageCounts(filterParams: URLSearchParams, signal?: AbortSignal): Promise<Map<string, number>> {
+  const query = new URLSearchParams(filterParams)
+  query.delete("stages")
+  const response = await fetch(`/api/contacts/stage-counts?${query.toString()}`, {
+    headers: { Accept: "application/json", ...workspaceHeaders() },
+    cache: "no-store",
+    signal,
+  })
+
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throwApiError(response.status, payload, "Error al contar contactos por etapa")
+  }
+
+  return new Map(Object.entries((payload.data ?? {}) as Record<string, number>))
 }
 
 export async function getContact(contactId: number): Promise<Contact> {
@@ -231,6 +279,25 @@ export async function bulkUpdateContactFields(req: BulkFieldsRequest): Promise<B
   return payload as BulkFieldsResponse;
 }
 
+export async function bulkUpdateContactStage(req: BulkStageRequest): Promise<BulkStageResponse> {
+  const response = await fetch("/api/contacts/bulk-stage", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...workspaceHeaders(),
+    },
+    body: JSON.stringify(req),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throwApiError(response.status, payload, "Error al cambiar la etapa en lote");
+  }
+
+  return payload as BulkStageResponse;
+}
+
 export async function bulkUpdateContactTags(req: BulkTagsRequest): Promise<BulkTagsResponse> {
   const response = await fetch("/api/contacts/bulk-tags", {
     method: "POST",
@@ -248,4 +315,35 @@ export async function bulkUpdateContactTags(req: BulkTagsRequest): Promise<BulkT
   }
 
   return payload as BulkTagsResponse;
+}
+
+export interface ContactBlockResult {
+  contact: Contact
+  /** Avisos listos para mostrar (p. ej. WhatsApp no pudo bloquear). */
+  warnings: string[]
+}
+
+async function setContactBlocked(contactId: number, blocked: boolean): Promise<ContactBlockResult> {
+  const response = await fetch(`/api/contacts/${contactId}/block`, {
+    method: blocked ? "POST" : "DELETE",
+    headers: { Accept: "application/json", ...workspaceHeaders() },
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throwApiError(response.status, payload, blocked ? "No se pudo bloquear el contacto" : "No se pudo desbloquear el contacto");
+  }
+
+  return {
+    contact: payload.data as Contact,
+    warnings: Array.isArray(payload.warnings) ? (payload.warnings as string[]) : [],
+  };
+}
+
+export function blockContact(contactId: number): Promise<ContactBlockResult> {
+  return setContactBlocked(contactId, true);
+}
+
+export function unblockContact(contactId: number): Promise<ContactBlockResult> {
+  return setContactBlocked(contactId, false);
 }

@@ -1,4 +1,4 @@
-import { Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Message, TranslationLanguage } from "@/data/types"
 import { MessageBubble } from "./MessageBubble"
 import { WhatsAppFormattingContext } from "./MessageText"
 import { getDayLabel, isSameDay, parseTemplateContent } from "./messageThreadUtils"
@@ -40,8 +40,8 @@ const nextFrame = () =>
  * Identifica al emisor real para no mezclar, por ejemplo, un agente humano
  * con una respuesta automática del sistema aunque ambos sean salientes.
  */
-const getMessageGroupKey = (message: Message) =>
-  `${message.direction}:${message.sender_type}:${message.sender_id ?? "none"}`
+const getMessageGroupKey = (message: Message, currentUserId?: number) =>
+  `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
 interface MessageListProps {
   messages: Message[]
@@ -53,10 +53,19 @@ interface MessageListProps {
   onEditMessage?: (message: Message) => void
   onDeleteMessage?: (message: Message) => void
   onReactMessage?: (message: Message, emoji: string) => void
+  /** Califica una respuesta de la IA (👍/👎). */
+  onRateAi?: (message: Message, rating: AiFeedbackRating) => void
+  /** Qué salió mal en una respuesta calificada con 👎. */
+  onExplainAiRating?: (message: Message, reason: AiInterventionReason, comment?: string) => void
+  /** Mensajes con una calificación en vuelo: sus botones quedan deshabilitados. */
+  pendingAiRatingIds?: ReadonlySet<number>
   onReplyMessage?: (message: Message) => void
   /** Nombre del contacto, para el autor de las citas entrantes. */
   contactName?: string | null
   onSaveContact?: (message: Message, index: number) => void
+  /** Envío propio que falló antes de llegar al back: reintentar o quitarlo del hilo. */
+  onRetrySend?: (message: Message) => void
+  onDiscardFailedSend?: (message: Message) => void
   currentUserId?: number
   isAdmin?: boolean
   /** conversations.send_message: sin esto, reaccionar comería un 403 del back. */
@@ -182,9 +191,14 @@ export const MessageList = memo(function MessageList({
   onEditMessage,
   onDeleteMessage,
   onReactMessage,
+  onRateAi,
+  onExplainAiRating,
+  pendingAiRatingIds,
   onReplyMessage,
   contactName,
   onSaveContact,
+  onRetrySend,
+  onDiscardFailedSend,
   currentUserId,
   isAdmin,
   canSendMessage,
@@ -201,6 +215,7 @@ export const MessageList = memo(function MessageList({
   // Posición previa a cargar mensajes viejos, para mantener el ancla visual al anteponerlos.
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null)
   const lastMessageIdRef = useRef<number | null>(null)
+  const failedScrolledRef = useRef<string | null>(null)
   const topSentinelRef = useRef<HTMLDivElement>(null)
   const [deleteTarget, setDeleteTarget] = useState<Message | null>(null)
   const [translations, setTranslations] = useState<Record<string, TranslationState>>({})
@@ -407,6 +422,13 @@ export const MessageList = memo(function MessageList({
       }
       lastMessageIdRef.current = lastMsg.id
     }
+
+    // Un envío propio que falla suma el error y "Reintentar" debajo de la
+    // burbuja: se lleva a la vista una sola vez por fallo.
+    if (typeof lastMsg.id !== "number" && lastMsg.failed_at && lastMsg.failed_at !== failedScrolledRef.current) {
+      failedScrolledRef.current = lastMsg.failed_at
+      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
+    }
   }, [messages])
 
   // Paginación hacia atrás: un centinela arriba del hilo dispara la carga al acercarse
@@ -429,7 +451,10 @@ export const MessageList = memo(function MessageList({
     return () => observer.disconnect()
   }, [hasMore, isLoadingMore, loadMoreFailed])
 
+  // Un optimista (id temporal) todavía no existe en el back: editarlo, borrarlo
+  // o traducirlo pegaría contra un id inválido.
   const canEdit = (msg: Message) =>
+    typeof msg.id === "number" &&
     msg.sender_type === "user" &&
     msg.sender_id === currentUserId &&
     msg.direction === "outbound" &&
@@ -437,6 +462,7 @@ export const MessageList = memo(function MessageList({
     !msg.deleted_at
 
   const canDelete = (msg: Message) =>
+    typeof msg.id === "number" &&
     !msg.deleted_at &&
     (
       (msg.sender_type === "user" && msg.sender_id === currentUserId) ||
@@ -444,6 +470,7 @@ export const MessageList = memo(function MessageList({
     )
 
   const canTranslate = (msg: Message) =>
+    typeof msg.id === "number" &&
     !msg.deleted_at &&
     !!msg.content?.trim() &&
     (!msg.message_type || msg.message_type === "text" || msg.message_type === "image")
@@ -661,10 +688,10 @@ export const MessageList = memo(function MessageList({
             }
 
             const isOwn = msg.sender_type === "user" || (msg.sender_type === "system" && msg.direction === "outbound")
-            const messageGroupKey = getMessageGroupKey(msg)
-            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg) : null
+            const messageGroupKey = getMessageGroupKey(msg, currentUserId)
+            const prevMessageGroupKey = prevMsg ? getMessageGroupKey(prevMsg, currentUserId) : null
             const nextMsg = index < messages.length - 1 ? messages[index + 1] : null
-            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg) : null
+            const nextMessageGroupKey = nextMsg ? getMessageGroupKey(nextMsg, currentUserId) : null
             const nextTimestamp = nextMsg ? nextMsg.delivered_at || nextMsg.created_at : null
             const nextDate = nextTimestamp ? new Date(nextTimestamp) : null
 
@@ -702,7 +729,13 @@ export const MessageList = memo(function MessageList({
                   onEdit={onEditMessage}
                   onDelete={setDeleteTarget}
                   onReact={onReactMessage}
+                  onRateAi={onRateAi}
+                  onExplainAiRating={onExplainAiRating}
+                  aiRating={msg.ai_feedback?.[0]?.rating ?? null}
+                  aiRatingPending={pendingAiRatingIds?.has(msg.id) ?? false}
                   onSaveContact={onSaveContact}
+                  onRetrySend={onRetrySend}
+                  onDiscardFailedSend={onDiscardFailedSend}
                   canEdit={!!canEdit(msg) && !!onEditMessage}
                   canDelete={!!canDelete(msg) && !!onDeleteMessage}
                   canTranslate={!!canTranslate(msg)}
@@ -714,6 +747,7 @@ export const MessageList = memo(function MessageList({
                   contactName={contactName}
                   currentUserId={currentUserId}
                   isGroupConversation={isGroupConversation}
+                  channelType={channelType}
                 />
               </Fragment>
             )

@@ -17,29 +17,70 @@ class CatalogProductSearch
 {
     public function __construct(private readonly PostgresCatalogCandidates $postgresCandidates) {}
 
+    // Incluye saludos y muletillas que nunca nombran un producto ("buenas",
+    // "gracias", "dale") y las del texto automático de los anuncios ("Quiero
+    // más información", "Can I get more info on this?"). "che" no: el match
+    // de términos cortos por palabra ya evita "estuche", y "Remera Che
+    // Guevara" tiene que poder encontrarse. "sobre" tampoco (puede ser un
+    // producto): terms() solo saca "sobre esto".
     private const STOP_WORDS = [
-        'a', 'al', 'algo', 'con', 'cuanto', 'cuesta', 'de', 'del', 'el', 'en', 'es',
-        'hay', 'hola', 'la', 'las', 'lo', 'los', 'me', 'para', 'por', 'precio',
-        'producto', 'productos', 'que', 'quiero', 'se', 'su', 'sus', 'tenes',
+        'a', 'al', 'algo', 'buenas', 'can', 'con', 'conseguir', 'cuanto', 'cuesta', 'dale', 'de', 'del', 'el',
+        'en', 'es', 'esta', 'este', 'esto', 'get', 'gracias', 'gustaria', 'hay', 'hello', 'hola', 'info',
+        'informacion', 'la', 'las', 'lo', 'los', 'mas', 'me', 'more', 'ok', 'on', 'para', 'por', 'precio',
+        'producto', 'productos', 'que', 'quiero', 'saludo', 'saludos', 'se', 'su', 'sus', 'tenes', 'this',
         'tienen', 'un', 'una', 'y',
     ];
 
+    /** Hasta este largo un término no puede ser parte de otra palabra: "gol" no matchea "golosina". */
+    private const SHORT_TERM_MAX_CHARS = 3;
+
     /**
-     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
-     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool}
+     * Palabras de un pedido sobre lo que ya se habló ("¿me pasás fotos?",
+     * "¿está en el catálogo?"), ya normalizadas como las deja terms(). Un
+     * mensaje hecho sólo de estas sigue buscando lo del mensaje anterior.
      */
-    public function search(int $tenantId, array $messages, int $limit): array
+    private const REQUEST_WORDS = [
+        'alguna', 'alguno', 'algun', 'catalogo', 'color', 'colore', 'disponible', 'enviar', 'enviame',
+        'enviarme', 'foto', 'imagen', 'imagene', 'link', 'mandame', 'mandar', 'mandarme', 'mostrame',
+        'mostrar', 'mostrarme', 'pasame', 'pasar', 'pasarme', 'pode', 'podria', 'stock', 'ver',
+    ];
+
+    /**
+     * query es el último texto del cliente tal como se buscó (sin notas
+     * internas ni avisos de imagen, audio o archivo); terms, los términos que
+     * se buscaron, incluidos los del mensaje anterior en un seguimiento.
+     *
+     * Si el cliente no nombró nada buscable (p. ej. el "Quiero más
+     * información" de un anuncio), se busca por $adText, el anuncio por el que
+     * entró: from_ad lo indica en el resultado.
+     *
+     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
+     * @return array{products: list<Product>, matches: int, active: int, fields: array<string, string>, catalog_question: bool, broad: bool, query: string, terms: list<string>, from_ad: bool}
+     */
+    public function search(int $tenantId, array $messages, int $limit, string $adText = ''): array
     {
         $customerTexts = $this->customerTexts($messages);
         $latest = $customerTexts[0] ?? '';
         $latestTerms = $this->terms($latest);
+        $productTerms = array_values(array_diff($latestTerms, self::REQUEST_WORDS));
         $normalizedLatest = $this->normalize($latest);
         $catalogQuestion = (bool) preg_match('/\b(catalogo|productos?|articulos?|precios?|venden|tenes|tienen|busco|comprar|marca|cuanto cuesta)\b/u', $normalizedLatest);
+        $requestOnly = $latestTerms !== [] && $productTerms === [];
         $isFollowUp = (bool) preg_match('/\b(ese|esa|esos|esas|el de|la de|y el|y la|mismo|misma|tambien)\b/u', $normalizedLatest)
             || (count($latestTerms) <= 2 && (bool) preg_match('/\b\d+\b|\b(kg|gr|ml|litro|talle)\b/u', $normalizedLatest))
-            || ($latestTerms === [] && $catalogQuestion);
+            || ($latestTerms === [] && $catalogQuestion)
+            || $requestOnly;
+        // Un pedido de fotos o del catálogo no nombra productos: sus palabras no se buscan.
+        if ($requestOnly) {
+            $latestTerms = [];
+        }
         $previousTerms = $isFollowUp ? $this->terms($customerTexts[1] ?? '') : [];
         $terms = array_values(array_unique([...$latestTerms, ...$previousTerms]));
+
+        $fromAd = $terms === [] && trim($adText) !== '';
+        if ($fromAd) {
+            $terms = $this->terms($adText);
+        }
 
         if ($terms === []) {
             return [
@@ -49,6 +90,9 @@ class CatalogProductSearch
                 'fields' => [],
                 'catalog_question' => $catalogQuestion,
                 'broad' => true,
+                'query' => $latest,
+                'terms' => [],
+                'from_ad' => false,
             ];
         }
 
@@ -70,16 +114,19 @@ class CatalogProductSearch
                 ->orderBy('id')
                 ->cursor();
 
+        // Un candidato de PostgreSQL sin coincidencia literal se conserva por
+        // flexiones o errores de tipeo, pero no si todos los términos son
+        // cortos: ahí son ruido de trigramas ("che" ≈ "estuche", "gol" ≈ "golosinas").
+        $keepUnscored = $postgres && array_filter($terms, fn (string $term) => mb_strlen($term) > self::SHORT_TERM_MAX_CHARS) !== [];
+
         $best = [];
         $matches = 0;
         foreach ($products as $product) {
             $score = $this->score($product, $terms, $latestTerms, array_keys($fields));
             if ($score === 0) {
-                if (! $postgres) {
+                if (! $keepUnscored) {
                     continue;
                 }
-                // PostgreSQL puede hallar flexiones o errores ortográficos
-                // aunque la coincidencia literal de PHP no lo haga.
                 $score = 1;
             }
 
@@ -100,6 +147,9 @@ class CatalogProductSearch
             'fields' => $fields,
             'catalog_question' => $catalogQuestion,
             'broad' => false,
+            'query' => $latest,
+            'terms' => $terms,
+            'from_ad' => $fromAd,
         ];
     }
 
@@ -125,21 +175,21 @@ class CatalogProductSearch
         foreach ($terms as $term) {
             $weight = in_array($term, $latestTerms, true) ? 2 : 1;
             foreach ($custom as $key => $value) {
-                if ($value === '' || ! str_contains($value, $term)) {
+                if ($value === '' || ! $this->contains($value, $term)) {
                     continue;
                 }
                 $isCode = in_array($key, ['codigo', 'code', 'sku'], true);
                 $score += $weight * ($isCode ? ($value === $term ? 200 : 60) : 15);
             }
 
-            if (str_contains($name, $term)) {
+            if ($this->contains($name, $term)) {
                 $score += $weight * ($name === $term ? 100 : 30);
-            } elseif (str_contains($description, $term)) {
+            } elseif ($this->contains($description, $term)) {
                 $score += $weight * 5;
             }
         }
 
-        if ($latestTerms !== [] && str_contains($name, implode(' ', $latestTerms))) {
+        if ($latestTerms !== [] && $this->contains($name, implode(' ', $latestTerms))) {
             $score += 100;
         }
 
@@ -162,11 +212,12 @@ class CatalogProductSearch
                 static fn (array $block): string => $block['type'] === 'text' ? (string) ($block['text'] ?? '') : '',
                 $content,
             ));
-            $text = trim(str_replace(AiReplyService::HISTORY_OVERRIDE_NOTE, '', $text));
-            $text = trim(preg_replace('/^\[El cliente envió una imagen\]\s*/u', '', $text));
+            $text = trim(str_replace([AiReplyService::HISTORY_OVERRIDE_NOTE, AiReplyService::AUDIO_UNHEARD, AiReplyService::AUDIO_TRANSCRIPT_PREFIX], '', $text));
+            // Avisos de imagen, archivo, video o contacto: no son parte de la consulta.
+            $text = trim(preg_replace('/^\[El cliente (envió|compartió) [^\]]*\]\s*/u', '', $text));
             if ($text === '') {
-                // Una imagen sin texto no debe reutilizar como consulta el
-                // mensaje anterior del cliente.
+                // Un aviso sin texto o un audio sin transcribir no deben
+                // reutilizar como consulta el mensaje anterior del cliente.
                 break;
             }
             $texts[] = $text;
@@ -181,7 +232,7 @@ class CatalogProductSearch
     /** @return list<string> */
     private function terms(string $text): array
     {
-        $normalized = $this->normalize($text);
+        $normalized = preg_replace('/\bsobre (esto|esta|este|eso)\b/u', ' ', $this->normalize($text));
         preg_match_all('/\b[a-z0-9]+[-_][a-z0-9_-]+\b/', $normalized, $codes);
         preg_match_all('/[\p{L}\p{N}]+/u', $normalized, $matches);
         $terms = $codes[0];
@@ -199,5 +250,25 @@ class CatalogProductSearch
     private function normalize(string $value): string
     {
         return mb_strtolower(Str::ascii($value));
+    }
+
+    /**
+     * Coincidencia por subcadena. Un término corto no puede continuar una
+     * corrida de su mismo tipo: letras junto a letras o dígitos junto a
+     * dígitos. Así "kg" y "3" encuentran "3kg" y "xl" encuentra "2xl", pero
+     * "che" no matchea "estuche", "3" no matchea "13kg" ni "xl" matchea "xxl".
+     * Admite el plural (terms() solo lo quita en palabras de más de 4 letras):
+     * "set", "pan" y "gel" encuentran "sets", "panes" y "geles".
+     */
+    private function contains(string $haystack, string $term): bool
+    {
+        if (mb_strlen($term) > self::SHORT_TERM_MAX_CHARS) {
+            return str_contains($haystack, $term);
+        }
+
+        $before = preg_match('/^\p{N}/u', $term) ? '(?<!\p{N})' : '(?<!\p{L})';
+        $after = preg_match('/\p{N}$/u', $term) ? '(?!\p{N})' : '(?:e?s)?(?!\p{L})';
+
+        return (bool) preg_match('/'.$before.preg_quote($term, '/').$after.'/u', $haystack);
     }
 }

@@ -18,26 +18,34 @@ interface BranchComparisonSectionProps {
   selectedBranchId: number | null
 }
 
-export function BranchComparisonSection({ filters, selectedBranchId }: BranchComparisonSectionProps) {
-  const { t } = useTranslation()
+/**
+ * Si la comparativa se muestra: los mismos permisos que exige el backend y, sin sucursales, no
+ * tiene sentido. Carga las sucursales si hace falta. La página decide con esto si monta la sección.
+ */
+export function useBranchComparisonVisible(): boolean {
   const isOwner = useIsOwner()
   const canViewAllPermission = usePermission("branches.view_all")
   const canManage = usePermission("branches.manage")
-  // Los mismos permisos que exige el backend para la comparativa.
   const canViewAll = isOwner || canViewAllPermission || canManage
   const { branches, loaded, fetch } = useBranchesStore()
+
+  useEffect(() => {
+    if (!loaded) fetch()
+  }, [loaded, fetch])
+
+  return canViewAll && !(loaded && branches.length === 0)
+}
+
+export function BranchComparisonSection({ filters, selectedBranchId }: BranchComparisonSectionProps) {
+  const { t } = useTranslation()
+  const visible = useBranchComparisonVisible()
   const [stats, setStats] = useState<BranchComparisonRow[]>([])
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    if (!loaded) fetch()
-  }, [loaded, fetch])
-
-  useEffect(() => {
-    if (!canViewAll) return
-    if (loaded && branches.length === 0) return
+    if (!visible) return
 
     let cancelled = false
     setLoading(true)
@@ -49,11 +57,7 @@ export function BranchComparisonSection({ filters, selectedBranchId }: BranchCom
     return () => {
       cancelled = true
     }
-  }, [filters, canViewAll, branches.length, loaded, reloadKey])
-
-  // Sin sucursales la comparación no tiene sentido: la sección no aparece.
-  if (!canViewAll) return null
-  if (loaded && branches.length === 0) return null
+  }, [filters, visible, reloadKey])
 
   const numeric = "tabular-nums"
   const count = (value: number) => value.toLocaleString("es-AR")

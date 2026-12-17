@@ -6,10 +6,12 @@ use App\Enums\ChannelType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreateWhatsAppTemplateRequest;
 use App\Http\Requests\SendTemplateRequest;
+use App\Http\Requests\UpdateWhatsAppTemplateRequest;
 use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\MediaAsset;
 use App\Models\WhatsAppTemplate;
+use App\Services\Templates\TemplateHeaderAssets;
 use App\Services\WhatsAppTemplateService;
 use App\Support\PublicUrlGuard;
 use App\Support\PublicUrlRejectedException;
@@ -24,6 +26,7 @@ class WhatsAppTemplateController extends Controller
     public function __construct(
         public WhatsAppTemplateService $templateService,
         private PublicUrlGuard $urlGuard,
+        private TemplateHeaderAssets $headerAssets,
     ) {}
 
     /**
@@ -42,8 +45,10 @@ class WhatsAppTemplateController extends Controller
         $templates = WhatsAppTemplate::where('whatsapp_config_id', $waConfig->id)
             ->when(request()->query('status', 'approved') !== 'all', fn ($query) => $query->approved())
             ->when(request()->filled('category'), fn ($query) => $query->where('category', request()->string('category')->toString()))
+            ->with('headerMediaAsset')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->each->append('default_header_asset_id');
 
         return response()->json($templates);
     }
@@ -96,6 +101,23 @@ class WhatsAppTemplateController extends Controller
         }
     }
 
+    public function update(UpdateWhatsAppTemplateRequest $request, Channel $channel, WhatsAppTemplate $template): JsonResponse
+    {
+        $this->authorizeTemplateChannel($request, $channel);
+        $this->authorize('update', $template);
+
+        $waConfig = $channel->whatsappConfig;
+        if (! $waConfig || $template->whatsapp_config_id !== $waConfig->id) {
+            abort(404);
+        }
+
+        try {
+            return response()->json($this->templateService->editTemplate($waConfig, $template, $request->validated()));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     public function uploadTemplateMedia(Request $request, Channel $channel): JsonResponse
     {
         $this->authorizeTemplateChannel($request, $channel);
@@ -116,10 +138,12 @@ class WhatsAppTemplateController extends Controller
 
         try {
             [$contents, $mimeType, $fileName] = $this->headerExample($request, $channel);
+            $headerHandle = $this->templateService->uploadTemplateHeaderContents($waConfig, $contents, $mimeType, $fileName);
+            $assetId = $request->filled('media_asset_id')
+                ? $request->integer('media_asset_id')
+                : $this->headerAssets->store($channel->tenant_id, $request->user()->id, $contents, $mimeType, $fileName)->id;
 
-            return response()->json([
-                'header_handle' => $this->templateService->uploadTemplateHeaderContents($waConfig, $contents, $mimeType, $fileName),
-            ], 201);
+            return response()->json(['header_handle' => $headerHandle, 'media_asset_id' => $assetId], 201);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -159,8 +183,13 @@ class WhatsAppTemplateController extends Controller
         if (strlen($response->body()) > 16 * 1024 * 1024) {
             throw new \RuntimeException('El archivo de la URL supera los 16 MB.');
         }
+        // Los únicos tipos que Meta acepta en un encabezado.
+        $mimeType = strtolower(trim((string) strtok((string) $response->header('Content-Type'), ';')));
+        if (! isset(TemplateHeaderAssets::EXTENSIONS[$mimeType])) {
+            throw new \RuntimeException('La URL tiene que ser una imagen JPG o PNG, un video MP4 o un PDF.');
+        }
 
-        return [$response->body(), strtok((string) $response->header('Content-Type'), ';') ?: 'application/octet-stream', basename((string) parse_url($url, PHP_URL_PATH)) ?: 'ejemplo'];
+        return [$response->body(), $mimeType, basename((string) parse_url($url, PHP_URL_PATH)) ?: 'ejemplo'];
     }
 
     public function destroy(Request $request, Channel $channel, WhatsAppTemplate $template): Response|JsonResponse

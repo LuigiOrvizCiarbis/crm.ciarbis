@@ -83,6 +83,15 @@ export interface BroadcastResults {
   campaign_id?: number
   campaign?: BroadcastCampaign
   summary?: BroadcastResultsSummary
+  /** Textos de los botones de respuesta rápida de la plantilla, para filtrar por botón tocado. */
+  reply_buttons?: string[]
+}
+
+/** Filtros de la tabla de destinatarios. `interaction`: "any", "none" o "button:<texto del botón>". */
+export interface BroadcastRecipientFilters {
+  search?: string
+  status?: string
+  interaction?: string
 }
 
 export interface BroadcastPayload {
@@ -97,7 +106,7 @@ export interface BroadcastPayload {
   interval_seconds: 0 | 15 | 30 | 60 | 120
   /** Suma los contactos sin consentimiento registrado a la audiencia de marketing. */
   include_without_consent?: boolean
-  /** Confirma explícitamente el riesgo de bloqueo de Meta al incluirlos. */
+  /** Confirma explícitamente el riesgo de bloqueo de Meta al incluirlos (el wizard lo envía junto con include_without_consent). */
   acknowledge_consent_risk?: boolean
   /** Confirma envíos por encima del umbral de volumen (broadcasts.confirmation_threshold). */
   acknowledge_audience_size?: boolean
@@ -143,9 +152,9 @@ export interface BroadcastEstimate {
   audience_count: number
   /** Total de contactos del tenant con teléfono, sin aplicar filtros de audiencia. Sirve para explicar un audience_count chico ("196 de 3312"). */
   total_contacts_with_phone: number
-  /** De audience_count, cuántos ya tienen consentimiento de marketing registrado. */
+  /** Contactos que cumplen los filtros con consentimiento de marketing registrado. */
   consented_count: number
-  /** De audience_count, cuántos NO tienen consentimiento — solo se incluyen si el usuario los agrega explícitamente. */
+  /** Contactos que cumplen los filtros SIN consentimiento: solo cuentan en audience_count si include_without_consent. */
   without_consent_count: number
   /** Cuántos de la audiencia no tienen conversación en el canal emisor: se les va a crear una al enviar. */
   contacts_without_conversation_count: number
@@ -172,28 +181,19 @@ export async function estimateBroadcast(payload: BroadcastPayload): Promise<Broa
   return result.data
 }
 
-/** Detalle que devuelve el back en el 422 cuando hay contactos sin consentimiento y el usuario no reconoció el riesgo. */
-export interface BroadcastConsentWarning {
-  without_consent_count: number
-  consented_count: number
-  risks: string[]
-}
-
 /**
- * store() puede rechazar con 422 por tres motivos que requieren una
- * confirmación explícita del usuario (no un simple error): consentimiento,
- * messaging limit o volumen. Se distingue del Error genérico de throwApiError
- * para que el wizard pueda mostrar el detalle estructurado en vez de un toast.
+ * store() puede rechazar con 422 por motivos que requieren una confirmación
+ * explícita del usuario (no un simple error): messaging limit o volumen.
+ * Se distingue del Error genérico de throwApiError para que el wizard pueda
+ * mostrar el detalle estructurado en vez de un toast.
  */
 export class BroadcastConfirmationRequiredError extends Error {
-  consentWarning?: BroadcastConsentWarning
   messagingLimit?: BroadcastMessagingLimit
   audienceCount?: number
 
-  constructor(message: string, extra: { consent_warning?: BroadcastConsentWarning; messaging_limit?: BroadcastMessagingLimit; audience_count?: number }) {
+  constructor(message: string, extra: { messaging_limit?: BroadcastMessagingLimit; audience_count?: number }) {
     super(message)
     this.name = "BroadcastConfirmationRequiredError"
-    this.consentWarning = extra.consent_warning
     this.messagingLimit = extra.messaging_limit
     this.audienceCount = extra.audience_count
   }
@@ -211,7 +211,7 @@ export async function createBroadcast(payload: BroadcastPayload): Promise<Broadc
   })
   const body = await response.json().catch(() => ({}))
 
-  if (response.status === 422 && (body?.consent_warning || body?.messaging_limit || typeof body?.audience_count === "number")) {
+  if (response.status === 422 && (body?.messaging_limit || typeof body?.audience_count === "number")) {
     throw new BroadcastConfirmationRequiredError(body.message ?? "Confirmá esta difusión antes de continuar", body)
   }
 
@@ -225,10 +225,23 @@ export async function getBroadcastResults(id: number): Promise<BroadcastResults>
   return result.data
 }
 
-export async function getBroadcastRecipients(id: number, params: { page?: number; status?: string; search?: string; interaction?: boolean } = {}) {
+export async function getBroadcastRecipients(
+  id: number,
+  params: BroadcastRecipientFilters & { page?: number; sort_by?: string; sort_dir?: "asc" | "desc" } = {},
+) {
+  return request<{ data: BroadcastRecipientResult[]; meta: { current_page: number; last_page: number; total: number } }>(`/api/broadcasts/${id}/recipients?${toQuery(params)}`)
+}
+
+/** Contactos de todos los destinatarios que pasan los filtros, no sólo los de la página visible. */
+export async function getBroadcastRecipientContactIds(id: number, filters: BroadcastRecipientFilters): Promise<number[]> {
+  const result = await request<{ data: number[] }>(`/api/broadcasts/${id}/recipients/contact-ids?${toQuery(filters)}`)
+  return result.data
+}
+
+function toQuery(params: object) {
   const query = new URLSearchParams()
-  Object.entries(params).forEach(([key, value]) => value !== undefined && query.set(key, String(value)))
-  return request<{ data: BroadcastRecipientResult[]; meta: { current_page: number; last_page: number; total: number } }>(`/api/broadcasts/${id}/recipients?${query}`)
+  Object.entries(params).forEach(([key, value]) => value !== undefined && value !== "" && query.set(key, String(value)))
+  return query
 }
 
 export async function getBroadcastRecipient(id: number, recipientId: number) {

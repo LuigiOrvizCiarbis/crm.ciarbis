@@ -17,6 +17,9 @@ interface AiProvider
      */
     public const MAX_TOOL_ROUNDS = 3;
 
+    /** Nombre de la herramienta de derivación a una persona. */
+    public const HANDOFF_TOOL_NAME = 'request_human_handoff';
+
     /**
      * Cuándo derivar a una persona. Lo usan todos los drivers: el texto del
      * modelo no deriva nada, sólo la herramienta. Si el modelo le promete al
@@ -76,6 +79,27 @@ interface AiProvider
     public function generate(array $messages, string $systemPrompt, string $model, ?AiToolset $toolset = null): ?string;
 
     /**
+     * Respuesta de autoreply sin herramientas: el modelo contesta o, con
+     * $offerHandoff, puede derivar a una persona. Nunca lanza: ante error
+     * devuelve una decisión sin texto.
+     *
+     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
+     */
+    public function decide(array $messages, string $systemPrompt, string $model, bool $offerHandoff = true): AiReplyDecision;
+
+    /**
+     * Respuesta de autoreply con herramientas en una sola pasada: el mismo
+     * loop de generate() con la derivación como una herramienta más. Si el
+     * modelo pide derivar, el loop se corta sin ejecutar las otras
+     * herramientas de esa ronda (pueden tener efectos: agendar, cobrar).
+     * Nunca lanza: ante error, o si el loop se corta con llamadas
+     * pendientes, devuelve una decisión sin texto.
+     *
+     * @param  array<int, array{role: string, content: string|array<int, array<string, mixed>>}>  $messages
+     */
+    public function decideWithTools(array $messages, string $systemPrompt, string $model, AiToolset $toolset, bool $offerHandoff = true): AiReplyDecision;
+
+    /**
      * Traduce un texto con un request corto y determinista. Usa un modelo
      * económico separado del configurado para el auto-responder.
      */
@@ -113,7 +137,9 @@ interface AiProvider
     public function verify(string $systemPrompt, string $model): AiVerificationResult;
 
     /**
-     * Extrae datos estructurados de un documento según un JSON Schema.
+     * Extrae datos estructurados de un texto (o de páginas escaneadas) según
+     * un JSON Schema. Lo usan la extracción de documentos y el calificador de
+     * leads; $spec nombra la herramienta y la generación de cada caso.
      *
      * El PDF se procesa localmente antes de llegar acá. Cuando tiene capa de
      * texto se manda el texto: es ~10x más barato que visión y sirve con
@@ -125,7 +151,7 @@ interface AiProvider
      * distingue cada modo de falla para que el job lo persista y la UI pueda
      * explicarle al usuario qué pasó.
      *
-     * @param  string  $text  Texto del documento, o '' si viene por imágenes.
+     * @param  string  $text  Contenido a analizar, o '' si viene por imágenes.
      * @param  list<array{mime: string, data: string}>  $images  Páginas en base64
      *                                                           cuando el PDF era un escaneo. Vacío en el caso normal.
      * @param  array<string, mixed>  $schema  JSON Schema del objeto a extraer.
@@ -136,5 +162,6 @@ interface AiProvider
         array $schema,
         string $systemPrompt,
         string $model,
+        ?StructuredOutputSpec $spec = null,
     ): AiExtractionResult;
 }

@@ -4,14 +4,18 @@ namespace Tests\Feature;
 
 use App\Enums\AiProvider;
 use App\Enums\ChannelType;
+use App\Enums\MessageDirection;
+use App\Enums\MessageType;
 use App\Enums\TemplateCategory;
 use App\Enums\TemplateStatus;
 use App\Enums\UserRole;
 use App\Jobs\GenerateAiReplyJob;
+use App\Jobs\SendAiSignalScoreJob;
 use App\Models\AiConfig;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WhatsAppConfig;
@@ -24,6 +28,8 @@ use App\Services\InstagramMessageService;
 use App\Services\MailMessageService;
 use App\Services\MessengerMessageService;
 use App\Services\MessagingWindowService;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\LangfuseTracer;
 use App\Services\SystemMessageSender;
 use App\Services\WhatsAppMessageService;
 use App\Services\WhatsAppTemplateService;
@@ -37,6 +43,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\ReceivesInboundMessages;
@@ -130,6 +137,102 @@ class AiAutoreplyTest extends TestCase
         });
     }
 
+    /**
+     * Un audio solo también tiene que llegar al bot: antes no despachaba el
+     * job y el cliente quedaba sin respuesta. Las notas de voz llegan como
+     * "audio/ogg; codecs=opus": se guardan como .ogg, no como .bin.
+     */
+    public function test_inbound_audio_dispatches_ai_reply_job(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_AUDIO_1' => Http::response([
+                'url' => 'https://lookaside.fbsbx.com/audio.ogg',
+                'mime_type' => 'audio/ogg; codecs=opus',
+            ], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundAudioPayload());
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        $audio = Message::withoutGlobalScopes()->where('message_type', MessageType::Audio)->sole();
+
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('audio/ogg', $audio->media_mime_type);
+        $this->assertStringEndsWith('.ogg', $audio->media_url);
+        Storage::disk('public')->assertExists($audio->publicDiskPath());
+    }
+
+    /**
+     * Un archivo solo también llega al bot. Se guarda con su nombre original
+     * y el texto que lo acompaña: antes el nombre iba al contenido y el texto
+     * se perdía.
+     */
+    public function test_inbound_document_dispatches_ai_reply_job_with_its_name_and_caption(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_DOC_1' => Http::response([
+                'url' => 'https://lookaside.fbsbx.com/doc.pdf',
+                'mime_type' => 'application/pdf',
+            ], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundDocumentPayload());
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        $document = Message::withoutGlobalScopes()->where('message_type', MessageType::Document)->sole();
+
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('productos.pdf', $document->media_filename);
+        $this->assertSame('Te paso el listado', $document->content);
+        Storage::disk('public')->assertExists($document->publicDiskPath());
+    }
+
+    /** Un contacto compartido también llega al bot: antes no despachaba el job y el cliente quedaba sin respuesta. */
+    public function test_inbound_shared_contact_dispatches_ai_reply_job(): void
+    {
+        Queue::fake();
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundPayload('contacts', [
+            'contacts' => [['name' => ['formatted_name' => 'Juan Pérez'], 'phones' => [['phone' => '+54 9 11 5555-1234', 'wa_id' => '5491155551234']]]],
+        ]));
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+        $this->assertSame('Juan Pérez', Message::withoutGlobalScopes()->where('message_type', MessageType::Contacts)->sole()->contacts[0]['name']['formatted_name']);
+    }
+
+    public function test_inbound_video_dispatches_ai_reply_job(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'graph.facebook.com/*/MEDIA_VIDEO_1' => Http::response(['url' => 'https://lookaside.fbsbx.com/video.mp4', 'mime_type' => 'video/mp4'], 200),
+            'lookaside.fbsbx.com/*' => Http::response('fake-binary', 200),
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        Queue::fake();
+        $this->createChannelSetup(aiDefault: true);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundPayload('video', [
+            'video' => ['id' => 'MEDIA_VIDEO_1', 'mime_type' => 'video/mp4', 'caption' => 'así me queda'],
+        ]));
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        Queue::assertPushed(GenerateAiReplyJob::class, fn (GenerateAiReplyJob $job) => $job->conversationId === $conversation->id);
+    }
+
     public function test_inbound_text_does_not_dispatch_when_channel_default_off(): void
     {
         Queue::fake();
@@ -152,6 +255,20 @@ class AiAutoreplyTest extends TestCase
 
         app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundTextPayload('Hola'));
 
+        Queue::assertNotPushed(GenerateAiReplyJob::class);
+    }
+
+    public function test_inbound_text_does_not_dispatch_when_channel_ai_is_off(): void
+    {
+        Queue::fake();
+
+        [, $channel] = $this->createChannelSetup(aiDefault: true);
+        $channel->update(['ai_enabled' => false]);
+
+        app(WhatsAppMessageService::class)->processIncomingMessage($this->inboundTextPayload('Hola'));
+
+        // El flag de la conversación queda intacto: el corte es del canal.
+        $this->assertTrue(Conversation::withoutGlobalScopes()->firstOrFail()->ai_autoreply_enabled);
         Queue::assertNotPushed(GenerateAiReplyJob::class);
     }
 
@@ -238,6 +355,7 @@ class AiAutoreplyTest extends TestCase
         ]);
 
         $this->assertFalse($conversation->fresh()->ai_autoreply_enabled);
+        $this->assertTrue(Message::where('content', 'Respuesta desde la app')->firstOrFail()->sent_from_native_app);
     }
 
     public function test_job_sends_system_message_with_ai_reply(): void
@@ -315,6 +433,50 @@ class AiAutoreplyTest extends TestCase
         });
 
         $this->runJob($conversation);
+    }
+
+    /** Cada respuesta que sale lleva si derivó o no: el promedio es la tasa de derivación. */
+    public function test_sent_reply_records_it_did_not_hand_off(): void
+    {
+        Queue::fake();
+        $exporter = $this->traceInMemory();
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()->andReturn(AiReplyDecision::reply('Hola, sí tenemos stock.')));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldReceive('sendSystemTextMessageFromCRM')->once());
+
+        $this->runJob($conversation);
+        app(LangfuseTracer::class)->flush();
+
+        $traceId = $exporter->getSpans()[0]->getContext()->getTraceId();
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::HANDOFF
+            && $job->value === false
+            && $job->trace->traceId === $traceId);
+    }
+
+    public function test_handoff_records_it_handed_off(): void
+    {
+        Queue::fake();
+        $this->traceInMemory();
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()->andReturn(AiReplyDecision::handoff(
+            ['reason' => 'customer_requested_human', 'summary' => 'Quiere hablar con ventas.', 'customer_locale' => 'es'],
+            'Dale, ya le aviso a alguien del equipo.',
+        )));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldReceive('sendSystemTextMessageFromCRM')->once());
+
+        $this->runJob($conversation);
+
+        Queue::assertPushed(SendAiSignalScoreJob::class, fn (SendAiSignalScoreJob $job) => $job->name === LangfuseNames::HANDOFF && $job->value === true);
+    }
+
+    private function traceInMemory(): InMemoryExporter
+    {
+        $exporter = new InMemoryExporter;
+        $this->app->instance(LangfuseTracer::class, LangfuseTracer::withExporter($exporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+
+        return $exporter;
     }
 
     /**
@@ -440,6 +602,57 @@ class AiAutoreplyTest extends TestCase
         );
     }
 
+    public function test_job_skips_when_channel_ai_was_turned_off(): void
+    {
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $conversation->channel()->update(['ai_enabled' => false]);
+
+        $this->mock(AiReplyService::class, function ($mock) {
+            $mock->shouldNotReceive('decide');
+        });
+
+        $this->mock(WhatsAppMessageService::class, function ($mock) {
+            $mock->shouldNotReceive('sendSystemTextMessageFromCRM');
+        });
+
+        $this->runJob($conversation);
+
+        $this->assertTrue($conversation->fresh()->ai_autoreply_enabled);
+    }
+
+    public function test_channel_ai_switch_is_saved_and_listed(): void
+    {
+        [$user, $channel] = $this->createChannelSetup(aiDefault: true);
+
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/channels')
+            ->assertOk()
+            ->assertJsonPath('data.0.ai_enabled', true)
+            ->assertJsonPath('meta.ai_status', 'active');
+
+        $this->patchJson("/api/channels/{$channel->id}", ['ai_enabled' => false])
+            ->assertOk()
+            ->assertJsonPath('data.ai_enabled', false);
+
+        $this->assertFalse($channel->fresh()->ai_enabled);
+    }
+
+    public function test_channel_list_reports_paused_and_unconfigured_ai(): void
+    {
+        [$user] = $this->createChannelSetup(aiDefault: true);
+        $config = AiConfig::withoutGlobalScopes()->where('tenant_id', $user->tenant_id)->firstOrFail();
+
+        Sanctum::actingAs($user);
+
+        $config->update(['enabled' => false]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'paused');
+
+        // Prendida pero sin API key propia (BYOK): no hay IA que mostrar.
+        $config->update(['enabled' => true, 'api_key' => null]);
+        $this->getJson('/api/channels')->assertOk()->assertJsonPath('meta.ai_status', 'unconfigured');
+    }
+
     public function test_job_hands_off_to_a_human_when_the_messaging_window_is_closed(): void
     {
         [, $conversation] = $this->createConversationSetup(aiEnabled: true, lastInboundAt: now()->subHours(25));
@@ -490,6 +703,86 @@ class AiAutoreplyTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $conversation->id)
             ->assertJsonPath('data.0.ai_autoreply_enabled', true);
+    }
+
+    public function test_job_traces_reply_and_links_message(): void
+    {
+        $exporter = new InMemoryExporter;
+        $this->app->instance(LangfuseTracer::class, LangfuseTracer::withExporter($exporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        // Plantilla de Configuración → Asistente IA: la variable tiene que llegar reemplazada a la API.
+        AiConfig::withoutGlobalScopes()->where('tenant_id', $conversation->tenant_id)
+            ->update(['system_prompt' => 'Sos el asistente de atención de {{tenant_name}}.']);
+
+        Http::fake([
+            'api.anthropic.com/*' => Http::response([
+                'id' => 'msg_1', 'type' => 'message', 'role' => 'assistant',
+                'content' => [['type' => 'text', 'text' => 'Hola, sí tenemos stock.']], 'stop_reason' => 'end_turn',
+                'model' => 'claude-opus-4-8', 'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
+            ]),
+            'graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.OUT1']]]),
+        ]);
+
+        $this->runJob($conversation);
+        app(LangfuseTracer::class)->flush();
+
+        $spans = collect($exporter->getSpans())->keyBy(fn ($span) => $span->getName());
+        $root = $spans[LangfuseNames::AUTO_REPLY];
+        $rootAttributes = $root->getAttributes()->toArray();
+        $generationAttributes = $spans[LangfuseNames::GENERATE_REPLY]->getAttributes()->toArray();
+
+        // El trace se lee de un vistazo: entra el mensaje del cliente, sale lo que recibió; el resultado va a metadata.
+        $this->assertSame('agent', $rootAttributes['langfuse.observation.type']);
+        $this->assertSame('"Hola"', $rootAttributes['langfuse.observation.input']);
+        $this->assertSame('"Hola, sí tenemos stock."', $rootAttributes['langfuse.observation.output']);
+        $this->assertSame('reply_sent', $rootAttributes['langfuse.observation.metadata.outcome']);
+        $this->assertSame('generation', $generationAttributes['langfuse.observation.type']);
+        $this->assertSame('claude-opus-4-8', $generationAttributes['langfuse.observation.model.name']);
+        $this->assertSame('{"input":1,"output":1}', $generationAttributes['langfuse.observation.usage_details']);
+        // La generación se ve como conversación: system con el prompt, el turno del cliente y la respuesta del asistente.
+        $generationInput = json_decode($generationAttributes['langfuse.observation.input'], true);
+        $this->assertSame(['system', 'user'], array_column($generationInput['messages'], 'role'));
+        $this->assertStringStartsWith('Sos el asistente de atención de '.$conversation->tenant->name.'.', $generationInput['messages'][0]['content']);
+        $this->assertSame(['role' => 'assistant', 'content' => 'Hola, sí tenemos stock.'], json_decode($generationAttributes['langfuse.observation.output'], true));
+        // El trace muestra la consulta real del cliente, sin la nota interna que viaja a la API.
+        $this->assertSame('Hola', json_decode($spans[LangfuseNames::SEARCH_CATALOG]->getAttributes()->get('langfuse.observation.input'), true)['query']);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'api.anthropic.com')
+            && str_starts_with($request['system'][0]['text'], 'Sos el asistente de atención de '.$conversation->tenant->name.'.'));
+        foreach ($spans as $span) {
+            $attributes = $span->getAttributes()->toArray();
+            $this->assertSame('conversation-'.$conversation->id, $attributes['langfuse.session.id']);
+            $this->assertSame((string) $conversation->tenant_id, $attributes['langfuse.trace.metadata.tenant_id']);
+            $this->assertContains('tenant:'.$conversation->tenant->name, $attributes['langfuse.trace.tags']);
+            $this->assertContains('whatsapp', $attributes['langfuse.trace.tags']);
+        }
+
+        $message = $conversation->messages()->where('direction', MessageDirection::OUTBOUND)->latest('id')->firstOrFail();
+        $this->assertSame($root->getContext()->getTraceId(), $message->ai_trace_id);
+        $this->assertSame($root->getContext()->getSpanId(), $message->ai_observation_id);
+        $this->assertTrue($message->toArray()['ai_traced']);
+        $this->assertArrayNotHasKey('ai_trace_id', $message->toArray());
+    }
+
+    /** La respuesta que salió con las fichas queda como salida del trace, no solo el resultado. */
+    public function test_reply_delivered_by_a_tool_is_the_trace_output(): void
+    {
+        $exporter = new InMemoryExporter;
+        $this->app->instance(LangfuseTracer::class, LangfuseTracer::withExporter($exporter, [
+            'enabled' => true, 'environment' => 'testing', 'timeout' => 3, 'max_string_chars' => 50000,
+        ] + config('langfuse')));
+        [, $conversation] = $this->createConversationSetup(aiEnabled: true);
+        $this->mock(AiReplyService::class, fn ($mock) => $mock->shouldReceive('decide')->once()
+            ->andReturn(AiReplyDecision::delivered('Te mandé el conjunto de Boca. ¿Qué edad tiene el bebé?')));
+        $this->mock(WhatsAppMessageService::class, fn ($mock) => $mock->shouldNotReceive('sendSystemTextMessageFromCRM'));
+
+        $this->runJob($conversation);
+        app(LangfuseTracer::class)->flush();
+
+        $root = collect($exporter->getSpans())->first(fn ($span) => $span->getName() === LangfuseNames::AUTO_REPLY)->getAttributes();
+        $this->assertSame('"Te mandé el conjunto de Boca. ¿Qué edad tiene el bebé?"', $root->get('langfuse.observation.output'));
+        $this->assertSame('reply_sent_by_tool', $root->get('langfuse.observation.metadata.outcome'));
     }
 
     /**
@@ -645,6 +938,58 @@ class AiAutoreplyTest extends TestCase
                         ],
                     ],
                 ],
+            ],
+        ];
+    }
+
+    private function inboundAudioPayload(): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.AUDIO_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => 'audio',
+                    'audio' => ['id' => 'MEDIA_AUDIO_1', 'mime_type' => 'audio/ogg; codecs=opus', 'voice' => true],
+                ]],
+            ],
+        ];
+    }
+
+    private function inboundDocumentPayload(): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.DOC_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => 'document',
+                    'document' => ['id' => 'MEDIA_DOC_1', 'mime_type' => 'application/pdf', 'filename' => 'productos.pdf', 'caption' => 'Te paso el listado'],
+                ]],
+            ],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $body  Campos propios del tipo de mensaje (p. ej. ['video' => [...]]). */
+    private function inboundPayload(string $type, array $body): array
+    {
+        return [
+            'value' => [
+                'metadata' => ['phone_number_id' => self::PHONE_NUMBER_ID],
+                'contacts' => [['profile' => ['name' => 'Jane Doe'], 'wa_id' => '5491111111111']],
+                'messages' => [[
+                    'id' => 'wamid.'.strtoupper($type).'_'.uniqid(),
+                    'from' => '5491111111111',
+                    'timestamp' => (string) now()->timestamp,
+                    'type' => $type,
+                    ...$body,
+                ]],
             ],
         ];
     }

@@ -20,6 +20,18 @@ enum MessageType: string
         return array_column(self::cases(), 'value');
     }
 
+    /**
+     * Tipos que la IA ve en el historial y que, entrantes, disparan su
+     * respuesta. Los de media llegan como aviso o transcripción; un sticker
+     * no necesita respuesta.
+     *
+     * @return list<self>
+     */
+    public static function readByAi(): array
+    {
+        return [self::Text, self::Image, self::Audio, self::Document, self::Video, self::Contacts];
+    }
+
     public function label(): string
     {
         return match ($this) {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useId } from "react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { useToast } from "@/components/Toast"
 import { AlertCircle, Archive, Briefcase, ChevronDown, Flag, Loader2, Mail, MailOpen, Plus, Tag as TagLucideIcon, UserRound } from "lucide-react"
@@ -9,7 +10,11 @@ import { fetchPipelineStages, PipelineStage } from "@/lib/api/pipeline"
 import { fetchUsers } from "@/lib/api/users"
 import { updateConversationStage, assignConversationUser } from "@/lib/api/conversations"
 import { getOpportunities, updateOpportunityStage } from "@/lib/api/opportunities"
+import type { LeadQualificationEvent } from "@/lib/api/lead-qualifier"
 import { ChatOpportunityRail, type ChatOpportunity } from "@/components/ChatOpportunityRail"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
+import { useDeleteOpportunity } from "@/components/opportunities/useDeleteOpportunity"
 import { ContactPipelineDialog } from "@/components/contact-pipeline-dialog"
 import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard"
 import type { Tag } from "@/lib/api/tags"
@@ -67,7 +72,8 @@ interface ChatQuickBarProps {
   contact?: { id: number; name: string } | null
   value: ChatQuickBarValue
   team: TeamUser[]
-  onChangeStage: (stageId: number, stageName: string) => void
+  /** `undefined`: el chat quedó sin etapa (se borró la oportunidad que la definía). */
+  onChangeStage: (stageId: number | undefined, stageName: string) => void
   onChangePriority: (priority: Priority) => void
   onChangeAssignee: (id: number) => void
   onToggleArchive: () => void
@@ -181,7 +187,7 @@ export function ChatQuickBar({
     currentChatIdRef.current = chatId
   }, [chatId])
 
-  // Avisa a la bandeja las etapas actuales: su filtro por etapa lee de ahí.
+  // Avisa a la bandeja las etapas actuales: su filtro por etapa lee de ahí. Las archivadas no ubican al chat.
   const onOpportunityStagesChangeRef = useRef(onOpportunityStagesChange)
   useEffect(() => {
     onOpportunityStagesChangeRef.current = onOpportunityStagesChange
@@ -191,7 +197,7 @@ export function ChatQuickBar({
     : ""
   useEffect(() => {
     if (!loadedOpportunities) return
-    const stageIds = loadedOpportunities.items.flatMap((item) => item.pipeline_stage_id ? [item.pipeline_stage_id] : [])
+    const stageIds = loadedOpportunities.items.flatMap((item) => item.pipeline_stage_id && item.status !== "archived" ? [item.pipeline_stage_id] : [])
     onOpportunityStagesChangeRef.current?.(loadedOpportunities.chatId, [...new Set(stageIds)])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sólo cuando cambian las etapas
   }, [opportunityStagesKey])
@@ -278,7 +284,8 @@ export function ChatQuickBar({
           ? {
               ...current,
               items: current.items.map((item) => item.id === opportunity.id
-                ? { ...item, pipeline_stage_id: stageId, ...(value !== undefined ? { value } : {}) }
+                // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
+                ? { ...item, pipeline_stage_id: stageId, pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}) }
                 : item),
             }
           : current)
@@ -300,6 +307,72 @@ export function ChatQuickBar({
         })
       })
       .finally(() => setPendingOpportunityId(null))
+  }
+
+  const deletion = useDeleteOpportunity((opportunityId) => {
+    const originChatId = chatId
+    const deleted = opportunities.find((item) => item.id === opportunityId)
+    setLoadedOpportunities((current) => current?.chatId === originChatId
+      ? { ...current, items: current.items.filter((item) => item.id !== opportunityId) }
+      : current)
+    // El backend ya pasó la etapa del chat a la de otra oportunidad del pipeline
+    // predeterminado (la última movida) o la vació: se refleja igual acá.
+    if (!deleted?.pipeline?.is_default || deleted.pipeline_stage_id !== value.stageId) return
+    const next = opportunities
+      .filter((item) => item.id !== opportunityId && item.pipeline?.is_default && item.pipeline_stage_id)
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))[0]
+    const nextStage = pipelineStages.find((stage) => stage.id === next?.pipeline_stage_id)
+    onChangeStage(nextStage?.id, nextStage?.name ?? "")
+  })
+
+  const requestOpportunityDelete = (opportunity: ChatOpportunity) => {
+    const stageName = stagesByPipeline[opportunity.pipeline_id]?.find((stage) => stage.id === opportunity.pipeline_stage_id)?.name
+    deletion.requestDelete({
+      id: opportunity.id,
+      contactName: contact?.name ?? opportunity.title,
+      summary: [opportunity.pipeline?.name, stageName].filter(Boolean).join(" · "),
+      won: opportunity.status === "won",
+    })
+  }
+
+  /** Si se movió la oportunidad del embudo predeterminado, la etapa del chat la acompaña. */
+  const followDefaultPipelineStage = (opportunity: ChatOpportunity, stageId: number | null) => {
+    if (!opportunity.pipeline?.is_default || !stageId || stageId === value.stageId) return
+    const chatStage = pipelineStages.find((stage) => stage.id === stageId)
+    if (chatStage) onChangeStage(chatStage.id, chatStage.name)
+  }
+
+  /** Lo que la IA movió o sugirió (o resolvió otra persona) llega por tiempo real: se recargan las oportunidades. */
+  const refreshAfterQualification = async (opportunityId: number) => {
+    const items = await fetchOpportunities(chatId)
+    const updated = items?.find((item) => item.id === opportunityId)
+    if (updated) followDefaultPipelineStage(updated, updated.pipeline_stage_id)
+  }
+
+  useTenantEvent<LeadQualificationEvent>("lead-qualification.updated", (event) => {
+    if (event.conversation_id === chatId) void refreshAfterQualification(event.opportunity_id)
+  })
+
+  /**
+   * Decisión tomada en este chat: la respuesta ya trae cómo quedó la oportunidad,
+   * así que la marca se saca al instante y no hace falta recargar (el tiempo real recarga una vez).
+   */
+  const handleSuggestionSettled = (opportunity: ChatOpportunity, result: SettledReview) => {
+    const resolution = result.status === "resolved" ? result.resolution : null
+    const originChatId = chatId
+    setLoadedOpportunities((current) => current?.chatId === originChatId
+      ? {
+          ...current,
+          items: current.items.map((item) => item.id === opportunity.id
+            ? {
+                ...item,
+                pending_ai_suggestion: null,
+                ...(resolution ? { pipeline_stage_id: resolution.pipeline_stage_id, status: resolution.status, value: resolution.value } : {}),
+              }
+            : item),
+        }
+      : current)
+    if (resolution) followDefaultPipelineStage(opportunity, resolution.pipeline_stage_id)
   }
 
   const openNewOpportunity = () => setIsNewOpportunityOpen(true)
@@ -463,10 +536,15 @@ export function ChatQuickBar({
       const selectedAssigneeName = effectiveTeam.find((m) => String(m.id) === String(selectedAssigneeId))?.name || t("chats.select")
       const selectedStageName = pipelineStages.find((s) => s.id === value.stageId)?.name || t("chats.select")
       const chatStageColor = pipelineStages.find((s) => s.id === value.stageId)?.color
-      // Con una oportunidad en el pipeline predeterminado, la etapa del chat
-      // la sigue y el riel ya la muestra: el selector sobra.
-      const showChatStage = !opportunities.some((item) => item.pipeline?.is_default)
+      // Al cambiar de chat las oportunidades tardan en llegar: hasta entonces no se sabe si va el riel o la
+      // etapa del chat, y mostrar uno para reemplazarlo por el otro hace saltar la barra.
+      const opportunitiesLoaded = loadedOpportunities?.chatId === chatId || opportunitiesFailedChatId === chatId
+      const loadingOpportunities = Boolean(contact) && !opportunitiesLoaded
+      // La etapa es de la oportunidad: un grupo (sin contacto) no tiene. Con una oportunidad en el
+      // pipeline predeterminado, la etapa del chat la sigue y el riel ya la muestra: el selector sobra.
+      const showChatStage = Boolean(contact) && opportunitiesLoaded && !opportunities.some((item) => item.pipeline?.is_default)
       const hasOpportunities = Boolean(contact) && opportunities.length > 0
+      const canCreateFirstOpportunity = Boolean(contact) && opportunitiesLoaded && !hasOpportunities
       // Una ficha sola entra en la fila sólo si reemplaza a la etapa del chat; si no, el riel baja a una
       // fila propia en vez de empujar las propiedades a un segundo renglón suelto.
       const railOnOwnRow = hasOpportunities && (opportunities.length > 1 || showChatStage)
@@ -518,6 +596,12 @@ export function ChatQuickBar({
       )}
 
       {/* Oportunidades. En el teléfono van debajo del resumen. */}
+      {loadingOpportunities && (
+        <div className="order-2 flex w-full min-w-0 md:w-auto" aria-hidden="true">
+          {/* Mismo alto que una ficha con su pista de etapas, para que la barra no cambie de tamaño al llegar. */}
+          <Skeleton className="h-[52px] w-64 rounded-lg" />
+        </div>
+      )}
       {hasOpportunities && (
         <div className={`order-2 flex w-full min-w-0 ${railOnOwnRow ? "md:order-4" : "md:w-auto md:flex-auto"}`}>
           <ChatOpportunityRail
@@ -527,6 +611,8 @@ export function ChatQuickBar({
             contactName={contact?.name}
             onMove={handleOpportunityStageChange}
             onNew={openNewOpportunity}
+            onDelete={deletion.canDelete ? requestOpportunityDelete : undefined}
+            onSuggestionSettled={handleSuggestionSettled}
           />
         </div>
       )}
@@ -603,7 +689,7 @@ export function ChatQuickBar({
         {/* Acciones */}
         <div className="flex items-center gap-0.5">
           {/* Sin oportunidades: acceso discreto para crear la primera */}
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"
@@ -767,7 +853,7 @@ export function ChatQuickBar({
         </Sheet>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"
@@ -854,6 +940,7 @@ export function ChatQuickBar({
         onSaved={() => void handleOpportunityCreated()}
       />
       {saleValueDialog}
+      {deletion.dialog}
     </div>
       )
     })()

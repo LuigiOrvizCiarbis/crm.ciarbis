@@ -163,9 +163,12 @@ class WhatsAppHistorySyncTest extends TestCase
             $outbound->direction,
             'from=542234363047 debe matchear al negocio (+54 9 223 436-3047) pese al formato distinto'
         );
+        // El historial saliente se escribió en la app de WhatsApp Business.
+        $this->assertTrue($outbound->sent_from_native_app);
 
         $inbound = Message::where('external_id', 'wamid.AR_INBOUND')->firstOrFail();
         $this->assertSame(MessageDirection::INBOUND, $inbound->direction);
+        $this->assertFalse($inbound->sent_from_native_app);
 
         $contact = Contact::where('phone', '5491150113262')->first();
         $this->assertNotNull($contact);

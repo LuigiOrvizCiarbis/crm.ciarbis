@@ -47,6 +47,9 @@ Schedule::call(function (): void {
 Schedule::command('automations:dispatch-due')->everyMinute()->withoutOverlapping(5);
 Schedule::command('broadcasts:dispatch-due')->everyMinute()->withoutOverlapping(5);
 Schedule::command('messages:dispatch-scheduled')->everyMinute()->withoutOverlapping(5);
+// Reglas del bot desde Langfuse y versiones de los prompts de tenant hacia
+// Langfuse. En segundo plano: si Langfuse tarda, no demora a los comandos de abajo.
+Schedule::command('langfuse:sync-prompts')->everyMinute()->withoutOverlapping(5)->runInBackground();
 // Compra por WhatsApp: recordatorios de carrito y de pago, vencimiento de la reserva de stock.
 Schedule::command('whatsapp-checkouts:follow-up')->everyFiveMinutes()->withoutOverlapping(10);
 // Polling IMAP de los canales de email. Los canales de chat usan webhooks; el
@@ -74,6 +77,10 @@ Schedule::command('extractions:reclaim')->everyFiveMinutes()->withoutOverlapping
 // diálogo entre medio, el archivo queda en disco sin que nada lo referencie.
 Schedule::command('extractions:purge-orphans')->dailyAt('03:30')->withoutOverlapping();
 
+// Una sugerencia de etapa de la IA que nadie miró en una semana ya no refleja
+// la charla: se vence para que no la acepten tarde.
+Schedule::command('lead-qualifier:expire-suggestions')->dailyAt('03:45')->withoutOverlapping();
+
 // Avanza el ciclo de cobranza de los contactos vencidos. El scheduler corre
 // en UTC; el command evalúa internamente si para cada tenant ya corresponde
 // (BillingConfig.timezone + last_rolled_at), así que hourly es solo el
@@ -87,3 +94,8 @@ Schedule::command('invoices:dispatch-due')->everyMinute()->withoutOverlapping(5)
 Schedule::command('workspaces:purge')->dailyAt('04:00')->withoutOverlapping(30);
 // Notificación in-app a owners cuando faltan 3 y 1 día de trial (hora local del server).
 Schedule::command('notifications:trial-reminders')->dailyAt('10:00')->withoutOverlapping(10);
+// Mercado Libre, diario: renueva el token de cada cuenta conectada (aunque no
+// sincronice) y resincroniza las que sí, cubriendo los updates masivos sin eventos.
+Schedule::command('mercadolibre:sync')->dailyAt('05:00')->withoutOverlapping(30);
+// Avisos de ZonaProp de los tenants con sync diario (corre en Apify; se paga por aviso).
+Schedule::command('zonaprop:sync')->dailyAt('05:30')->withoutOverlapping(30);

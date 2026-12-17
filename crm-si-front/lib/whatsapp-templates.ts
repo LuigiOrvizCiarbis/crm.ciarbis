@@ -59,6 +59,12 @@ export function getHeaderMediaFormat(components: TemplateComponent[]): "IMAGE" |
   return null
 }
 
+/** Ejemplo del encabezado de media que devuelve Meta al sincronizar: una URL de su CDN que vence. */
+export function templateHeaderExampleUrl(components: TemplateComponent[]): string | null {
+  const example = findComponent(components, "HEADER")?.example?.header_handle?.[0]
+  return example?.startsWith("https://") ? example : null
+}
+
 /**
  * Nombres de las variables {{...}} del body de la plantilla, en orden y sin
  * repetir. Debe contar lo mismo que WhatsAppTemplate::expectedBodyParameters()
@@ -139,6 +145,20 @@ export interface HeaderMedia {
   link?: string
   /** Nombre visible del archivo (solo documentos) */
   filename?: string
+}
+
+/**
+ * URL del archivo de encabezado tal como la acepta Meta: absoluta http(s), con
+ * espacios y acentos codificados. Null si no es una URL completa (p. ej.
+ * `www.sitio.com/foto.jpg`), que Meta rechaza con "is not a valid URI".
+ */
+export function normalizeMediaUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim())
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 /**

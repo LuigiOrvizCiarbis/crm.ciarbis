@@ -10,6 +10,9 @@ use App\Ai\Tools\Assistant\SearchContacts;
 use App\Ai\Tools\Assistant\WorkspaceSummary;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Observability\Langfuse\LangfuseNames;
+use App\Services\Observability\Langfuse\TraceContext;
+use App\Services\Observability\Langfuse\TracedAgent;
 use App\Services\Tasks\TaskCreator;
 use Laravel\Ai\Ai;
 use Laravel\Ai\Attributes\CacheInstructions;
@@ -42,7 +45,7 @@ use Laravel\Ai\Providers\Provider;
 #[RepairToolCalls]
 #[CacheToolDefinitions]
 #[CacheInstructions]
-class WorkspaceAssistant implements Agent, Conversational, HasMiddleware, HasTools
+class WorkspaceAssistant implements Agent, Conversational, HasMiddleware, HasTools, TracedAgent
 {
     use Promptable, RemembersConversations;
 
@@ -85,6 +88,7 @@ class WorkspaceAssistant implements Agent, Conversational, HasMiddleware, HasToo
         Sos el asistente interno de Social Impulse CRM. Ayudás a {$this->user->name} con el workspace "{$workspace}". Hoy es {$today} (zona horaria {$timezone}).
         Respondé en el idioma del usuario, breve y concreto. En español usá voseo rioplatense (vos, tenés, querés), nunca tú/tienes/quieres.
         Para cualquier dato del workspace usá tus herramientas; nunca inventes cifras ni nombres. Si ninguna herramienta cubre la pregunta, decilo.
+        Si te preguntan qué podés hacer, describilo en lenguaje simple; nunca menciones los nombres internos de tus herramientas.
         Si el usuario pide un período y la herramienta que usaste no filtra por fechas, decilo en la respuesta en lugar de atribuirle los números a ese período.
         {$actions}
         Formato: texto plano, **negrita** y listas con "-". Sin tablas ni títulos.
@@ -132,5 +136,28 @@ class WorkspaceAssistant implements Agent, Conversational, HasMiddleware, HasToo
     private function canCreateTasks(): bool
     {
         return $this->user->can('create', Task::class);
+    }
+
+    public function traceName(): string
+    {
+        return LangfuseNames::WORKSPACE_ASSISTANT;
+    }
+
+    public function generationName(): string
+    {
+        return LangfuseNames::GENERATE_ASSISTANT_REPLY;
+    }
+
+    public function traceContext(): TraceContext
+    {
+        $conversationId = $this->currentConversation();
+
+        return new TraceContext(
+            sessionId: $conversationId ? 'assistant-'.$conversationId : null,
+            userId: 'user-'.$this->user->id,
+            tags: ['workspace-assistant'],
+            tenantId: $this->user->tenant_id,
+            tenantName: $this->user->tenant?->name,
+        );
     }
 }

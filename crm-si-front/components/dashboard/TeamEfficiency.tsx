@@ -3,6 +3,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { TrendingDown, TrendingUp } from "lucide-react"
+import { DashboardModuleHandle } from "@/components/dashboard/DashboardModuleHandle"
 import { StatStrip, type Stat } from "@/components/ui/stat-strip"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { DashboardEfficiency } from "@/lib/api/dashboard"
@@ -130,7 +131,10 @@ export function TeamEfficiency({ efficiency, isLoading, canEditGoals }: TeamEffi
   return (
     <section aria-labelledby="panel-efficiency-title" aria-busy={isLoading || undefined}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="panel-efficiency-title" className="text-base font-semibold tracking-tight">{t("dashboard.efficiency.title")}</h2>
+        <div className="flex items-center gap-1.5">
+          <DashboardModuleHandle />
+          <h2 id="panel-efficiency-title" className="text-base font-semibold tracking-tight">{t("dashboard.efficiency.title")}</h2>
+        </div>
         {canEditGoals && missingGoals && (
           <Link
             href="/configuracion/metas"

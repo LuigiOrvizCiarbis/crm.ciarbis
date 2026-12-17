@@ -13,7 +13,6 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Credencial de Mercado Pago del tenant. El access token es write-only.
- * Reusa los permisos de WooCommerce (grupo ecommerce).
  */
 class MercadoPagoConfigController extends Controller
 {
@@ -25,7 +24,7 @@ class MercadoPagoConfigController extends Controller
     {
         $user = $request->user();
 
-        if (! $user?->can('woocommerce.view') && ! $user?->can('woocommerce.manage')) {
+        if (! $user?->can('mercadopago.view') && ! $user?->can('mercadopago.manage')) {
             abort(403);
         }
 
@@ -38,7 +37,7 @@ class MercadoPagoConfigController extends Controller
     {
         $user = $request->user();
 
-        if (! $user?->can('woocommerce.manage')) {
+        if (! $user?->can('mercadopago.manage')) {
             abort(403);
         }
 
@@ -72,7 +71,7 @@ class MercadoPagoConfigController extends Controller
     {
         $user = $request->user();
 
-        if (! $user?->can('woocommerce.manage')) {
+        if (! $user?->can('mercadopago.manage')) {
             abort(403);
         }
 

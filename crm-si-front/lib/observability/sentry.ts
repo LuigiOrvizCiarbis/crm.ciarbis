@@ -35,6 +35,7 @@ const EXPECTED_BUSINESS_PATTERNS = [
   /trial_expired/i,
   /ventana de 24 horas/i,
   /plantilla aprobada/i,
+  /contacto está bloqueado/i,
 ];
 
 export function isExpectedBusinessErrorMessage(message: unknown) {

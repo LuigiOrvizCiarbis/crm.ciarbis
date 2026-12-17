@@ -10,10 +10,12 @@ final class AiTool
 {
     /**
      * @param  array<string, mixed>  $parameters  JSON Schema de tipo `object` con los argumentos.
+     * @param  bool  $readOnly  sólo consulta: no le manda nada al cliente ni cambia datos (se ofrece en borradores).
      */
     public function __construct(
         public readonly string $name,
         public readonly string $description,
         public readonly array $parameters,
+        public readonly bool $readOnly = false,
     ) {}
 }

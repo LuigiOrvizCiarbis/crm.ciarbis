@@ -60,14 +60,18 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
-export async function getProducts(params: { search?: string; is_active?: boolean } = {}): Promise<Product[]> {
-  const query = new URLSearchParams();
-  if (params.search) query.set("search", params.search);
-  if (params.is_active !== undefined) query.set("is_active", params.is_active ? "1" : "0");
+export interface ProductListResult {
+  products: Product[];
+  // Orígenes de todo el catálogo, no solo del resultado filtrado.
+  sources: string[];
+}
 
-  const payload = await request<{ data: Product[] }>(`/api/products${query.toString() ? `?${query}` : ""}`);
+/** `params` usa el formato de catalogFiltersToParams (search, is_active, source, custom_*). */
+export async function getProducts(params: URLSearchParams): Promise<ProductListResult> {
+  const query = params.toString();
+  const payload = await request<{ data: Product[]; meta: { sources: string[] } }>(`/api/products${query ? `?${query}` : ""}`);
 
-  return payload.data;
+  return { products: payload.data, sources: payload.meta.sources };
 }
 
 export async function getProduct(productId: number): Promise<Product> {

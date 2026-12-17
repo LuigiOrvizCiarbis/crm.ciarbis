@@ -121,6 +121,18 @@ class PermissionCatalog
                 'woocommerce.view',
                 'woocommerce.manage',
             ],
+            'mercadopago' => [
+                'mercadopago.view',
+                'mercadopago.manage',
+            ],
+            'mercadolibre' => [
+                'mercadolibre.view',
+                'mercadolibre.manage',
+            ],
+            'zonaprop' => [
+                'zonaprop.view',
+                'zonaprop.manage',
+            ],
             'webhooks' => [
                 'webhooks.view',
                 'webhooks.manage',

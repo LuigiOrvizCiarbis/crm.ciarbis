@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string $status
  * @property Carbon|null $disconnected_at
  * @property int|null $disconnected_by
+ * @property bool $ai_enabled
  */
 class Channel extends Model
 {
@@ -38,6 +39,7 @@ class Channel extends Model
         'user_id',
         'handoff_responsible_user_id',
         'handoff_whatsapp_alert_enabled',
+        'ai_enabled',
         'whatsapp_config_id',
         'instagram_config_id',
         'messenger_config_id',
@@ -54,6 +56,7 @@ class Channel extends Model
         'type' => ChannelType::class,
         'disconnected_at' => 'datetime',
         'handoff_whatsapp_alert_enabled' => 'boolean',
+        'ai_enabled' => 'boolean',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
