@@ -183,13 +183,12 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
     </header>
   )
 
-  // Tablet y desktop: título y "Restablecer orden" en el header global; los filtros, en el header desde
-  // 2xl y antes en una fila propia arriba del Panel.
+  // Tablet y desktop: título, filtros (compactos, se achican con "…") y "Restablecer orden" dentro del
+  // header global.
   return (
     <PageHeader
       title={t("dashboard.title")}
-      controlsFrom="2xl"
-      controls={renderSelects("h-8 w-auto min-w-[9.5rem] text-sm", false)}
+      controls={renderSelects("h-8 w-auto min-w-0 max-w-[11rem] shrink text-sm [&>span]:truncate", false)}
       actions={customized ? (
         <Button variant="ghost" size="sm" className="h-8" onClick={onResetOrder}>
           {t("dashboard.layout.reset")}

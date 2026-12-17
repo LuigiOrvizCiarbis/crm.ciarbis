@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Download, Plus, Search, Upload, Wallet } from "lucide-react"
+import { Download, MoreHorizontal, Plus, Search, Upload, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -19,7 +19,18 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
-import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import { HeaderButton, HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** Orígenes filtrables; los usa el select del header y la hoja de filtros de teléfono. */
 export const CONTACT_SOURCES = [
@@ -221,8 +232,9 @@ export function ContactsCompactHeader({
     </div>
   )
 
-  // Tablet y desktop: título, búsqueda y acciones dentro del header global; los filtros, en el header
-  // desde 2xl y antes en una fila propia arriba de la lista.
+  // Tablet y desktop: todo dentro del header global, compacto para que entre desde 1366px:
+  // Contactos | buscador (se achica primero) | fuentes | Etiquetas | Etapas | Campos (ícono) | ⋯ | Nuevo contacto.
+  // En "⋯" quedan CSV y, con cobranzas, la audiencia.
   return (
     <PageHeader
       title={t("contactsPage.title")}
@@ -232,32 +244,13 @@ export function ContactsCompactHeader({
           onChange={handleSearchChange}
           placeholder={t("contactsPage.searchPlaceholder")}
           ariaLabel={t("contactsPage.searchLabel")}
+          className="max-w-xs"
         />
       }
-      controlsFrom="2xl"
       controls={
         <>
-          {billingAvailable && (
-            <ToggleGroup
-              type="single"
-              value={audience}
-              onValueChange={(value) => {
-                if (value) onAudienceChange?.(value as ContactsAudience)
-              }}
-              className="gap-1.5"
-              aria-label={t("contactsPage.filters.audience.label")}
-            >
-              <ToggleGroupItem value="all" size="sm" className="px-3">
-                {t("contactsPage.filters.audience.all")}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="clients" size="sm" className="gap-1.5 px-3">
-                <Wallet className="h-4 w-4" />
-                {t("contactsPage.filters.audience.clients")}
-              </ToggleGroupItem>
-            </ToggleGroup>
-          )}
           <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
-            <SelectTrigger className="h-8 w-auto min-w-[140px] gap-2" aria-label={t("contactsPage.filters.source")}>
+            <SelectTrigger className="h-8 w-[8.5rem] shrink-0 gap-1.5 px-2.5 text-sm max-lg:w-[7rem] [&>span]:truncate" aria-label={t("contactsPage.filters.source")}>
               <SelectValue placeholder={t("contactsPage.filters.source")} />
             </SelectTrigger>
             <SelectContent>
@@ -278,36 +271,52 @@ export function ContactsCompactHeader({
             showSelection={false}
             triggerClassName="h-8"
           />
-          <CustomFieldFilterMenu fields={contactFields} value={customFilters} onChange={(value) => onCustomFilters?.(value)} />
+          <CustomFieldFilterMenu
+            fields={contactFields}
+            value={customFilters}
+            onChange={(value) => onCustomFilters?.(value)}
+            compact
+            triggerClassName="size-8"
+          />
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t("contactsPage.actions.more")}>
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("contactsPage.actions.more")}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={onImportCSV}>
+                <Upload className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.importCsv")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onExportCSV}>
+                <Download className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.exportCsv")}
+              </DropdownMenuItem>
+              {billingAvailable && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>{t("contactsPage.filters.audience.label")}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={audience} onValueChange={(value) => onAudienceChange?.(value as ContactsAudience)}>
+                    <DropdownMenuRadioItem value="all">{t("contactsPage.filters.audience.all")}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="clients">
+                      <Wallet className="size-4" aria-hidden="true" />
+                      {t("contactsPage.filters.audience.clients")}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       }
       actions={
-        <>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onImportCSV}
-            className="size-8"
-            aria-label={t("contactsPage.actions.importCsv")}
-            title={t("contactsPage.actions.importCsv")}
-          >
-            <Upload className="w-4 h-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onExportCSV}
-            className="size-8"
-            aria-label={t("contactsPage.actions.exportCsv")}
-            title={t("contactsPage.actions.exportCsv")}
-          >
-            <Download className="w-4 h-4" />
-          </Button>
-          <Button size="sm" onClick={onNewContact} className="h-8">
-            <Plus className="w-4 h-4" />
-            {t("contactsPage.actions.newContact")}
-          </Button>
-        </>
+        <HeaderButton icon={Plus} label={t("contactsPage.actions.newContact")} labelFrom="xl" variant="default" onClick={onNewContact} />
       }
       mobile={mobileBar}
     />

@@ -80,14 +80,14 @@ export default function InstagramCommentsPage() {
   return (
     <SidebarLayout>
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
-        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
-        <PageHeader
-          title={t("instagramComments.title")}
-          description={t("instagramComments.subtitle")}
-          mobile={<div className="mb-6"><h1 className="text-2xl font-semibold">{t("instagramComments.title")}</h1><p className="text-sm text-muted-foreground">{t("instagramComments.subtitle")}</p></div>}
-        />
+        {/* Teléfono: el título va acá. Desde tablet, título, subtítulo y "Nueva regla" van en el header global. */}
+        <div className="mb-6 md:hidden"><h1 className="text-2xl font-semibold">{t("instagramComments.title")}</h1><p className="text-sm text-muted-foreground">{t("instagramComments.subtitle")}</p></div>
         {error && <div className="mb-4 rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
-        <InstagramCommentAutomations />
+        <InstagramCommentAutomations
+          header={(newRuleAction) => (
+            <PageHeader title={t("instagramComments.title")} description={t("instagramComments.subtitle")} actions={newRuleAction} mobile={null} />
+          )}
+        />
         <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_1fr]">
           <Card><CardHeader><CardTitle className="text-base">{t("instagramComments.pending")}</CardTitle></CardHeader><CardContent className="space-y-2">
             {loading ? <p className="text-sm text-muted-foreground">{t("instagramComments.loading")}</p> : comments.length === 0 ? <p className="text-sm text-muted-foreground">{t("instagramComments.empty")}</p> : comments.map((comment) => <button key={comment.id} onClick={() => setSelected(comment)} className={`w-full rounded-md border p-3 text-left ${selected?.id === comment.id ? "border-primary bg-primary/5" : ""}`}><div className="flex justify-between text-sm font-medium"><span>@{comment.author_username || t("instagramComments.unknownUser")}</span><span className="text-xs text-muted-foreground">{t(`instagramComments.status.${comment.status}`)}</span></div><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{comment.text || t("instagramComments.noText")}</p></button>)}

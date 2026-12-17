@@ -34,7 +34,7 @@ import { useTranslation } from "@/hooks/useTranslation"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { Pipeline } from "@/lib/api/pipeline"
 import { getUsers, type SystemUser } from "@/lib/api/users"
-import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import { HeaderButton, HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 
 export interface PipelineFilters {
   search: string
@@ -149,7 +149,9 @@ export function PipelineCompactHeader({
         </Select>
   )
 
-  const renderFiltersSheet = (triggerClassName: string) => (
+  // `inHeader`: botón del header global (texto desde lg, si no ícono con tooltip) y, arriba del
+  // panel, las sugerencias de IA, que en el header no tienen lugar propio.
+  const renderFiltersSheet = (triggerClassName: string, inHeader = false) => (
         <Sheet>
           <SheetTrigger asChild>
             <Button
@@ -158,10 +160,12 @@ export function PipelineCompactHeader({
               className={triggerClassName}
               title={t("pipeline.moreFilters")}
             >
-              <Filter className="h-4 w-4 md:mr-2" aria-hidden="true" />
-              <span className="sr-only md:not-sr-only">{t("pipeline.moreFilters")}</span>
+              <Filter className={inHeader ? "h-4 w-4 lg:mr-2" : "h-4 w-4 md:mr-2"} aria-hidden="true" />
+              <span className={inHeader ? "sr-only lg:not-sr-only" : "sr-only md:not-sr-only"}>{t("pipeline.moreFilters")}</span>
               {activeCount > 0 && (
-                <span className="absolute -right-1.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium tabular-nums text-primary-foreground md:static md:ml-2">
+                <span className={inHeader
+                  ? "absolute -right-1.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium tabular-nums text-primary-foreground lg:static lg:ml-2"
+                  : "absolute -right-1.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium tabular-nums text-primary-foreground md:static md:ml-2"}>
                   <span aria-hidden="true">{activeCount}</span>
                   <span className="sr-only">{t("pipeline.filters.activeCount", { count: activeCount })}</span>
                 </span>
@@ -177,7 +181,8 @@ export function PipelineCompactHeader({
               <SheetDescription>{t("pipeline.filters.advancedDesc")}</SheetDescription>
             </SheetHeader>
             <div className="mt-6 space-y-4 px-4 max-md:mt-2">
-              <div className="space-y-4 2xl:hidden">
+              {inHeader && aiSuggestions && <div className="flex flex-wrap items-center gap-2">{aiSuggestions}</div>}
+              <div className="space-y-4">
                 <div>
                   <label htmlFor="pipeline-filter-channel" className="text-sm font-medium mb-2 block">{t("pipeline.filters.channels")}</label>
                   <Select value={filters.channel} onValueChange={(value) => setFilter("channel", value)}>
@@ -259,7 +264,7 @@ export function PipelineCompactHeader({
         </Sheet>
   )
 
-  const renderStagesDialog = (triggerClassName: string) => canManageStages && (
+  const renderStagesDialog = (triggerClassName: string, inHeader = false) => canManageStages && (
 
           <Dialog open={stagesDialogOpen} onOpenChange={onStagesDialogOpenChange}>
             <DialogTrigger asChild>
@@ -269,8 +274,8 @@ export function PipelineCompactHeader({
                 className={triggerClassName}
                 title={t("pipeline.stages.manage")}
               >
-                <Settings2 className="h-4 w-4 2xl:mr-2" aria-hidden="true" />
-                <span className="sr-only 2xl:not-sr-only">{t("pipeline.stages.manage")}</span>
+                <Settings2 className={inHeader ? "h-4 w-4 lg:mr-2" : "h-4 w-4 2xl:mr-2"} aria-hidden="true" />
+                <span className={inHeader ? "sr-only lg:not-sr-only" : "sr-only 2xl:not-sr-only"}>{t("pipeline.stages.manage")}</span>
               </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-lg">
@@ -349,47 +354,19 @@ export function PipelineCompactHeader({
     </header>
   )
 
-  // Tablet y desktop: dentro del header global. Canal y vendedor entran en línea desde 2xl; si no,
-  // viven en el panel de filtros (como antes).
+  // Tablet y desktop: dentro del header global y nada más:
+  // Embudo de ventas | embudo | Buscar leads... | Más filtros | Gestionar etapas | + Nueva oportunidad.
+  // Canal, vendedor y las sugerencias de IA quedan en "Más filtros". En tablet, los botones van en ícono.
   return (
     <PageHeader
       title={t("pipeline.title")}
-      afterTitle={renderPipelineSelect("h-8 w-[170px] min-w-0 shrink text-left text-sm")}
+      afterTitle={renderPipelineSelect("h-8 w-[150px] min-w-0 shrink text-left text-sm max-lg:w-[120px]")}
       search={<HeaderSearch value={filters.search} onChange={(value) => setFilter("search", value)} placeholder={t("pipeline.searchPlaceholder")} />}
-      controlsFrom="md"
-      controls={
-        <>
-        <Select value={filters.channel} onValueChange={(value) => setFilter("channel", value)}>
-          <SelectTrigger className="hidden h-8 w-[140px] 2xl:flex" aria-label={t("pipeline.filters.channels")}>
-            <MessageSquare className="h-4 w-4 mr-2" aria-hidden="true" />
-            <SelectValue placeholder={t("pipeline.filters.channels")} />
-          </SelectTrigger>
-          <SelectContent>
-            <ChannelOptions />
-          </SelectContent>
-        </Select>
-        {salespeople.length > 0 && (
-          <Select value={filters.assignee} onValueChange={(value) => setFilter("assignee", value)}>
-            <SelectTrigger className="hidden h-8 w-[140px] 2xl:flex" aria-label={t("pipeline.filters.salesperson")}>
-              <Users className="h-4 w-4 mr-2" aria-hidden="true" />
-              <SelectValue placeholder={t("pipeline.filters.salesperson")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SalespersonOptions salespeople={salespeople} />
-            </SelectContent>
-          </Select>
-        )}
-          {renderFiltersSheet("relative h-8 bg-transparent")}
-        </>
-      }
+      controls={renderFiltersSheet("relative h-8 bg-transparent max-lg:w-8 max-lg:px-0", true)}
       actions={
         <>
-          {aiSuggestions}
-          {renderStagesDialog("size-8 bg-transparent 2xl:w-auto")}
-          <Button onClick={onNewOpportunity} size="sm" className="h-8" aria-label={t("pipeline.newOpportunity")}>
-            <Plus className="h-4 w-4 lg:mr-2" aria-hidden="true" />
-            <span className="max-lg:hidden">{t("pipeline.newOpportunity")}</span>
-          </Button>
+          {renderStagesDialog("h-8 bg-transparent max-lg:w-8 max-lg:px-0", true)}
+          <HeaderButton icon={Plus} label={t("pipeline.newOpportunity")} variant="default" onClick={onNewOpportunity} />
         </>
       }
       mobile={mobileBar}

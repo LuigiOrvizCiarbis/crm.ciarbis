@@ -5,6 +5,7 @@ import { ListFilter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { useTranslation } from "@/hooks/useTranslation"
+import { cn } from "@/lib/utils"
 import type { ContactField } from "@/lib/api/contact-fields"
 import { filterKindForField, withCustomFilter, type CustomFieldFilters } from "./contactFilters"
 import { CustomFieldFilterEditor, FieldTypeIcon, FilterSurface, summarizeCustomFilter } from "./CustomFieldFilterEditor"
@@ -21,10 +22,12 @@ interface CustomFieldFilterMenuProps {
   align?: "start" | "center" | "end"
   /** Teléfono: botón de ícono de 44px junto al buscador, como el de filtros. */
   compact?: boolean
+  /** Clases extra del botón (p. ej. el ícono de 32px del header global). */
+  triggerClassName?: string
 }
 
 /** "Campos": elegir un campo custom y editar su filtro, en dos pasos dentro del mismo popover. */
-export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", compact = false }: CustomFieldFilterMenuProps) {
+export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", compact = false, triggerClassName }: CustomFieldFilterMenuProps) {
   const { t, language } = useTranslation()
   const [open, setOpen] = useState(false)
   const [activeKey, setActiveKey] = useState<string | null>(null)
@@ -48,8 +51,9 @@ export function CustomFieldFilterMenu({ fields, value, onChange, align = "end", 
     <Button
       id={CUSTOM_FILTER_TRIGGER_ID}
       variant="outline"
-      className="relative size-11 shrink-0 bg-transparent"
+      className={cn("relative size-11 shrink-0 bg-transparent", triggerClassName)}
       aria-label={accessibleLabel}
+      title={label}
     >
       <ListFilter className="size-4" aria-hidden="true" />
       {activeCount > 0 && (

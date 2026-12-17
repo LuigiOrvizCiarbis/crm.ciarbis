@@ -29,7 +29,7 @@ import {
 } from "@/lib/api/products"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import { HeaderButton, PageHeader } from "@/components/shell/PageHeader"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
@@ -613,21 +613,14 @@ export function ProductsList() {
 
   return (
     <div className="space-y-6">
-      {/* Desde tablet, título, búsqueda y acciones van dentro del header global; en el teléfono, acá. */}
+      {/* Desde tablet, título, subtítulo y acciones van dentro del header global; en el teléfono, acá. */}
       <PageHeader
         title={t("catalog.title")}
         description={t("catalog.subtitle")}
-        search={<HeaderSearch value={search} onChange={setSearch} placeholder={t("catalog.searchPlaceholder")} ariaLabel={t("catalog.searchLabel")} />}
         actions={
           <>
-            <Button variant="outline" size="sm" className="h-8" onClick={() => setImportOpen(true)} aria-label={t("catalog.import")} title={t("catalog.import")}>
-              <Upload className="h-4 w-4" />
-              <span className="max-lg:hidden">{t("catalog.import")}</span>
-            </Button>
-            <Button size="sm" className="h-8" onClick={openCreate}>
-              <Plus className="h-4 w-4" />
-              {t("catalog.newProduct")}
-            </Button>
+            <HeaderButton icon={Upload} label={t("catalog.import")} onClick={() => setImportOpen(true)} />
+            <HeaderButton icon={Plus} label={t("catalog.newProduct")} variant="default" onClick={openCreate} />
           </>
         }
         mobile={
@@ -651,7 +644,7 @@ export function ProductsList() {
       />
 
       <div className="space-y-3">
-        <div className="relative max-w-sm md:hidden">
+        <div className="relative max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             value={search}

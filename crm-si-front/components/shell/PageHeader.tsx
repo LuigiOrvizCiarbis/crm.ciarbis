@@ -1,10 +1,13 @@
 "use client"
 
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useSyncExternalStore, type ComponentProps, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Search } from "lucide-react"
 import { create } from "zustand"
+import type { LucideIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 /**
@@ -61,7 +64,10 @@ function useMinWidth(breakpoint: PageHeaderBreakpoint): boolean {
 interface PageHeaderProps {
   /** Nombre de la sección. Se corta con "…" si no entra. */
   title: ReactNode
-  /** Texto de ayuda de la sección: en el header va como tooltip del título. */
+  /**
+   * Subtítulo: desde lg va debajo del título (2 líneas dentro del header, cortado con "…"); en tablet
+   * se omite y queda como tooltip del título.
+   */
   description?: string
   /** "p" cuando la página ya tiene su propio h1 en el contenido (p. ej. las páginas de Configuración). */
   titleAs?: "h1" | "p"
@@ -70,8 +76,8 @@ interface PageHeaderProps {
   /** Buscador de la página (ver HeaderSearch). Se achica antes que el resto. */
   search?: ReactNode
   /**
-   * Controles secundarios (filtros, selector de vista…). Desde `controlsFrom` van en el header,
-   * después del buscador; en pantallas más angostas, en una fila propia arriba del contenido.
+   * Controles secundarios (filtros, selector de vista…), después del buscador. Van en el header
+   * desde `controlsFrom` (por defecto, siempre); antes, en una fila propia arriba del contenido.
    */
   controls?: ReactNode
   controlsFrom?: PageHeaderBreakpoint
@@ -81,7 +87,7 @@ interface PageHeaderProps {
   mobile?: ReactNode
 }
 
-export function PageHeader({ title, description, titleAs: Title = "h1", afterTitle, search, controls, controlsFrom = "xl", actions, mobile }: PageHeaderProps) {
+export function PageHeader({ title, description, titleAs: Title = "h1", afterTitle, search, controls, controlsFrom = "md", actions, mobile }: PageHeaderProps) {
   const slot = usePageHeaderSlotStore((state) => state.slot)
   const isTabletUp = useMinWidth("md")
   const controlsInHeader = useMinWidth(controlsFrom)
@@ -104,12 +110,20 @@ export function PageHeader({ title, description, titleAs: Title = "h1", afterTit
       {createPortal(
         <div className="flex h-full min-w-0 flex-1 items-center gap-2">
           <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />
-          <Title
-            className="min-w-0 max-w-[14rem] shrink truncate text-base font-semibold tracking-tight text-foreground"
+          <div
+            className={cn("flex min-w-0 shrink flex-col justify-center", description ? "max-w-[28rem]" : "max-w-[16rem]")}
             title={description ?? (typeof title === "string" ? title : undefined)}
           >
-            {title}
-          </Title>
+            <Title
+              className={cn(
+                "truncate font-semibold tracking-tight text-foreground",
+                description ? "text-sm leading-5" : "text-base",
+              )}
+            >
+              {title}
+            </Title>
+            {description && <p className="truncate text-xs leading-4 text-muted-foreground max-lg:hidden">{description}</p>}
+          </div>
           {afterTitle}
           {search && (
             <>
@@ -117,7 +131,7 @@ export function PageHeader({ title, description, titleAs: Title = "h1", afterTit
               {search}
             </>
           )}
-          {controls && controlsInHeader && <div className="flex shrink-0 items-center gap-2">{controls}</div>}
+          {controls && controlsInHeader && <div className="flex min-w-0 items-center gap-2">{controls}</div>}
           <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">{actions}</div>
           {actions && <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />}
         </div>,
@@ -155,5 +169,44 @@ export function HeaderSearch({ value, onChange, placeholder, ariaLabel, classNam
         className="h-8 border-border bg-muted/40 pl-8 shadow-none focus-visible:ring-primary/30"
       />
     </div>
+  )
+}
+
+const LABEL_HIDDEN_BELOW = {
+  md: "max-md:hidden",
+  lg: "max-lg:hidden",
+  xl: "max-xl:hidden",
+  "2xl": "max-2xl:hidden",
+} as const
+
+type HeaderButtonProps = Omit<ComponentProps<typeof Button>, "children"> & {
+  icon: LucideIcon
+  label: string
+  /** Desde qué ancho se ve el texto; antes queda el ícono solo, con tooltip. */
+  labelFrom?: keyof typeof LABEL_HIDDEN_BELOW
+  /** Algo extra después del texto (p. ej. un contador). */
+  badge?: ReactNode
+}
+
+/** Botón del header: ícono + texto corto; en pantallas angostas, ícono con tooltip. */
+export function HeaderButton({ icon: Icon, label, labelFrom = "lg", badge, className, variant = "outline", ...props }: HeaderButtonProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant={variant}
+          size="sm"
+          aria-label={label}
+          className={cn("h-8 shrink-0 gap-1.5 px-2.5", variant === "outline" && "bg-transparent", className)}
+          {...props}
+        >
+          <Icon className="size-4" aria-hidden="true" />
+          <span className={LABEL_HIDDEN_BELOW[labelFrom]}>{label}</span>
+          {badge}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   )
 }

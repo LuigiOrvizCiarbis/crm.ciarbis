@@ -124,9 +124,9 @@
     }
   },
   "nav": {
-    "panel": "Dashboard",
+    "panel": "Metrics",
     "chats": "Chats",
-    "instagramComments": "Instagram comments",
+    "instagramComments": "Comments",
     "contacts": "Contacts",
     "catalog": "Catalog",
     "pipeline": "Sales pipeline",
@@ -141,7 +141,7 @@
     "otherAccounts": "Other accounts",
     "addAccount": "Add another account",
     "dashboard": "Main Dashboard",
-    "panelShort": "Panel",
+    "panelShort": "Metrics",
     "chatsShort": "Chats",
     "contactsShort": "Contacts",
     "catalogShort": "Catalog",
@@ -233,7 +233,7 @@
     "file": "File"
   },
   "dashboard": {
-    "title": "Dashboard",
+    "title": "Metrics",
     "filters": {
       "branch": "Branch",
       "allBranches": "All branches",
@@ -524,6 +524,7 @@
     "actions": {
       "exportCsv": "Export CSV",
       "importCsv": "Import CSV",
+      "more": "More actions",
       "newContact": "New contact"
     },
     "stats": {
@@ -1993,7 +1994,7 @@
     "perMonth": "/month",
     "toggleTheme": "Toggle theme",
     "goals": {
-      "title": "Dashboard goals",
+      "title": "Metrics goals",
       "description": "Goals show up in the Panel next to revenue and each efficiency metric. Leave a field empty to hide its goal.",
       "revenueLabel": "Revenue goal",
       "revenueHint": "What you want to win per month. The Panel multiplies it for the quarter and the year.",
@@ -2604,7 +2605,7 @@
       },
       "goals": {
         "title": "Goals",
-        "description": "Revenue, response and cycle targets shown on the Dashboard."
+        "description": "Revenue, response and cycle targets shown on Metrics."
       },
       "fields": {
         "title": "Custom fields",
@@ -2783,9 +2784,9 @@
       "navigation_labels": "Navigation labels"
     },
     "perms": {
-      "sections.dashboard": "Access Dashboard",
+      "sections.dashboard": "Access Metrics",
       "sections.chats": "Access Chats",
-      "sections.instagram_comments": "Access Instagram comments",
+      "sections.instagram_comments": "Access Comments",
       "sections.contacts": "Access Contacts",
       "sections.catalog": "Access Catalog",
       "sections.pipeline": "Access Opportunities",
@@ -4264,7 +4265,7 @@
     }
   },
   "instagramComments": {
-    "title": "Instagram comments",
+    "title": "Comments",
     "subtitle": "Manage public comments, private replies and moderation.",
     "loadError": "Couldn't load comments",
     "actionError": "Couldn't complete the action",

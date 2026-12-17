@@ -124,9 +124,9 @@
     }
   },
   "nav": {
-    "panel": "Panel",
+    "panel": "Métricas",
     "chats": "Chats",
-    "instagramComments": "Comentarios IG",
+    "instagramComments": "Comentarios",
     "contacts": "Contactos",
     "catalog": "Catálogo",
     "pipeline": "Embudo",
@@ -135,20 +135,20 @@
     "invoices": "Facturas",
     "automation": "Automatización & IA",
     "admin": "Administración",
-    "settings": "Configuración",
+    "settings": "Ajustes",
     "profile": "Mi perfil",
     "logout": "Cerrar sesión",
     "otherAccounts": "Otras cuentas",
     "addAccount": "Agregar otra cuenta",
     "dashboard": "Tablero principal",
-    "panelShort": "Panel",
+    "panelShort": "Métricas",
     "chatsShort": "Chats",
     "contactsShort": "Contactos",
     "catalogShort": "Catálogo",
     "pipelineShort": "Embudo",
     "tasksShort": "Tareas",
     "automationShort": "Auto IA",
-    "settingsShort": "Config",
+    "settingsShort": "Ajustes",
     "expandSidebar": "Expandir menú lateral",
     "collapseSidebar": "Contraer menú lateral",
     "userMenu": "Abrir menú de usuario",
@@ -233,7 +233,7 @@
     "file": "Archivo"
   },
   "dashboard": {
-    "title": "Panel",
+    "title": "Métricas",
     "filters": {
       "branch": "Sucursal",
       "allBranches": "Todas las sucursales",
@@ -254,7 +254,7 @@
       "moveSection": "Mover sección {{name}}",
       "target": "la posición de {{name}}",
       "reset": "Restablecer orden",
-      "saveFailed": "No se pudo guardar el orden del Panel."
+      "saveFailed": "No se pudo guardar el orden de Métricas."
     },
     "kpis": {
       "title": "Resumen",
@@ -524,6 +524,7 @@
     "actions": {
       "exportCsv": "Exportar CSV",
       "importCsv": "Importar CSV",
+      "more": "Más acciones",
       "newContact": "Nuevo contacto"
     },
     "stats": {
@@ -734,7 +735,7 @@
       "namePlaceholder": "Nombre de la etapa",
       "empty": "Aún no hay etapas. Agregá la primera.",
       "editHint": "Editá el nombre o color y hacé clic fuera para guardar. Arrastrá para reordenar.",
-      "probabilityHint": "El % es la probabilidad de cierre de cada etapa: el Panel la usa para proyectar los ingresos. Vacío = no suma.",
+      "probabilityHint": "El % es la probabilidad de cierre de cada etapa: Métricas la usa para proyectar los ingresos. Vacío = no suma.",
       "outcomeHint": "Resultado: Ganado/Perdido cierran la oportunidad cuando se mueve a esa etapa; las que ya están ahí no cambian. Ganado le informa la venta a Meta si el chat vino de un anuncio de WhatsApp.",
       "outcomeColumn": "Resultado",
       "probabilityColumn": "Prob.",
@@ -1575,7 +1576,7 @@
       "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
       "hintOff": "IA apagada en este canal: no responde en ningún chat.",
       "conversationBlocked": "La IA está apagada en el canal. Un administrador puede prenderla desde la lista de canales.",
-      "tenantPaused": "La IA está apagada en Configuración.",
+      "tenantPaused": "La IA está apagada en Ajustes.",
       "enabled": "IA prendida en {{name}}",
       "disabled": "IA apagada en {{name}}",
       "error": "No se pudo cambiar la IA del canal"
@@ -1721,7 +1722,7 @@
     }
   },
   "settings": {
-    "title": "Configuración",
+    "title": "Ajustes",
     "page": {
       "description": "Todo lo que define cómo trabaja tu equipo en BIMS. Elegí qué querés ajustar.",
       "navigationLabel": "Secciones de configuración",
@@ -1731,7 +1732,7 @@
       },
       "notFound": {
         "title": "Esta sección no está disponible",
-        "description": "No existe o tu usuario no tiene permiso para verla. Volvé a Configuración para ver lo que sí podés ajustar."
+        "description": "No existe o tu usuario no tiene permiso para verla. Volvé a Ajustes para ver lo que sí podés ajustar."
       }
     },
     "workspace": {
@@ -1993,10 +1994,10 @@
     "perMonth": "/mes",
     "toggleTheme": "Cambiar tema",
     "goals": {
-      "title": "Metas del Panel",
-      "description": "Las metas aparecen en el Panel junto a los ingresos y a cada métrica de eficiencia. Dejá el campo vacío para no mostrar meta.",
+      "title": "Metas de Métricas",
+      "description": "Las metas aparecen en Métricas junto a los ingresos y a cada métrica de eficiencia. Dejá el campo vacío para no mostrar meta.",
       "revenueLabel": "Meta de ingresos",
-      "revenueHint": "Lo que querés ganar por mes. En el trimestre y el año el Panel la multiplica.",
+      "revenueHint": "Lo que querés ganar por mes. En el trimestre y el año Métricas la multiplica.",
       "perMonth": "por mes",
       "responseLabel": "Tiempo de respuesta",
       "responseHint": "Lo que debería tardar un vendedor en responder un mensaje.",
@@ -2604,7 +2605,7 @@
       },
       "goals": {
         "title": "Metas",
-        "description": "Objetivos de ingresos, respuesta y ciclo que muestra el Panel."
+        "description": "Objetivos de ingresos, respuesta y ciclo que muestra Métricas."
       },
       "fields": {
         "title": "Campos personalizados",
@@ -2783,15 +2784,15 @@
       "navigation_labels": "Etiquetas de navegación"
     },
     "perms": {
-      "sections.dashboard": "Acceder al Panel",
+      "sections.dashboard": "Acceder a Métricas",
       "sections.chats": "Acceder a Chats",
-      "sections.instagram_comments": "Acceder a Comentarios IG",
+      "sections.instagram_comments": "Acceder a Comentarios",
       "sections.contacts": "Acceder a Contactos",
       "sections.catalog": "Acceder al Catálogo",
       "sections.pipeline": "Acceder a Embudo",
       "sections.tasks": "Acceder a Tareas",
       "sections.broadcasts": "Acceder a Difusiones",
-      "sections.settings": "Acceder a Configuración",
+      "sections.settings": "Acceder a Ajustes",
       "conversations.view_any": "Ver todas las conversaciones",
       "conversations.view_assigned": "Ver conversaciones asignadas",
       "conversations.view": "Abrir una conversación",
@@ -3121,7 +3122,7 @@
     }
   },
   "pricing": {
-    "back": "Volver a Configuración",
+    "back": "Volver a Ajustes",
     "backHome": "Volver al inicio",
     "title": "Planes y precios",
     "subtitle": "Elegí el plan que mejor se adapte a tu equipo",
@@ -3710,7 +3711,7 @@
     },
     "fieldCreate": {
       "title": "Nuevo campo del contacto",
-      "description": "Se agrega a la ficha de todos los contactos y la respuesta del formulario se guarda ahí. Podés editarlo después en Configuración → Campos personalizados.",
+      "description": "Se agrega a la ficha de todos los contactos y la respuesta del formulario se guarda ahí. Podés editarlo después en Ajustes → Campos personalizados.",
       "submit": "Crear campo",
       "created": "Campo «{{label}}» creado",
       "error": "No se pudo crear el campo",
@@ -4264,7 +4265,7 @@
     }
   },
   "instagramComments": {
-    "title": "Comentarios de Instagram",
+    "title": "Comentarios",
     "subtitle": "Gestioná comentarios públicos, respuestas privadas y moderación.",
     "loadError": "No se pudieron cargar los comentarios",
     "actionError": "No se pudo completar la acción",

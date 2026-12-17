@@ -538,7 +538,7 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
               <p className="text-xs text-muted-foreground">
                 Se creará un evento en el Google Calendar del responsable seleccionado, con enlace de Google Meet.
                 Si ese responsable no conectó su cuenta, la reunión queda pendiente de sincronizar (podés
-                reintentarlo después desde Configuración).
+                reintentarlo después desde Ajustes).
               </p>
             </div>
           )}

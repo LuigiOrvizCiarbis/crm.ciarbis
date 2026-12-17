@@ -755,7 +755,7 @@ export function BroadcastsDashboard() {
               <div className="px-6 py-14 text-center">
                 <h3 className="font-semibold">Todavía no hay canales conectados</h3>
                 <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                  Conectá WhatsApp o Instagram desde Configuración para empezar a difundir.
+                  Conectá WhatsApp o Instagram desde Ajustes para empezar a difundir.
                 </p>
                 <Button variant="outline" size="sm" className="mt-4" asChild>
                   <Link href="/configuracion/canales">

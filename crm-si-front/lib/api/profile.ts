@@ -98,7 +98,7 @@ export async function updateDashboardOrder(order: string[] | null): Promise<{ da
   const payload = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    return { error: extractError(payload, "No se pudo guardar el orden del Panel.") }
+    return { error: extractError(payload, "No se pudo guardar el orden de Métricas.") }
   }
 
   return { data: payload?.data?.preferences }
