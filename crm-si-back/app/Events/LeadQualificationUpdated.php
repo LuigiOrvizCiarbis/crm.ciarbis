@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Models\Conversation;
 use App\Models\LeadQualification;
 use App\Models\Opportunity;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -18,9 +19,20 @@ class LeadQualificationUpdated implements ShouldBroadcastNow
         public ?LeadQualification $pendingSuggestion,
     ) {}
 
+    /**
+     * Con chat, al canal del CRM del chat (sólo lo ve quien ve el canal); sin
+     * chat no hay datos de conversaciones y va al canal del workspace.
+     */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel('tenant.'.$this->opportunity->tenant_id)];
+        $tenantId = (int) $this->opportunity->tenant_id;
+        $channelId = $this->opportunity->conversation_id === null
+            ? null
+            : Conversation::withoutGlobalScopes()->whereKey($this->opportunity->conversation_id)->value('channel_id');
+
+        return [new PrivateChannel($channelId === null
+            ? 'tenant.'.$tenantId
+            : TenantMessageReceived::channelName($tenantId, (int) $channelId))];
     }
 
     public function broadcastAs(): string

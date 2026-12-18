@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { data, status } = await proxyToLaravel("/api/users", authHeader, {
+    const { data, status } = await proxyToLaravel(`/api/users${request.nextUrl.search}`, authHeader, {
       cache: "no-store",
     });
     return NextResponse.json(data, { status });

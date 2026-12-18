@@ -59,13 +59,15 @@ class DomainNotifier
     }
 
     /**
-     * Le llega al asignado; si no hay (o ya no puede ver la conversación), a
-     * todos los que pueden verla. Una derivación nunca queda sin avisar.
+     * Le llega al responsable del chat y al del canal; si ninguno puede verla,
+     * a todos los que pueden verla. Una derivación nunca queda sin avisar.
      */
     public function handoffRequested(HumanHandoff $handoff, Conversation $conversation): void
     {
+        $channelResponsibleId = $conversation->channel?->responsible_user_id;
+
         $this->notifications->notify(
-            $this->recipients->forConversation($conversation),
+            $this->recipients->forConversation($conversation, $channelResponsibleId !== null ? [(int) $channelResponsibleId] : []),
             $handoff->tenant_id,
             NotificationType::HANDOFF_REQUESTED,
             [
@@ -77,6 +79,48 @@ class DomainNotifier
                 'url' => '/chats?chat='.$conversation->id,
             ],
             'handoff:'.$handoff->id,
+        );
+    }
+
+    /** Quien pasa a ser responsable de un canal: desde ahora recibe sus chats nuevos. */
+    public function channelResponsibleAssigned(Channel $channel, ?User $actor): void
+    {
+        if ($channel->responsible_user_id === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($channel->tenant_id, [(int) $channel->responsible_user_id]),
+            $channel->tenant_id,
+            NotificationType::CHANNEL_RESPONSIBLE_ASSIGNED,
+            [
+                'channel_id' => $channel->id,
+                'channel_name' => $channel->name,
+                'actor_name' => $actor?->name,
+                'url' => '/chats',
+            ],
+            exceptUserId: $actor?->id,
+        );
+    }
+
+    /** Al responsable le pasaron los chats abiertos de alguien que dejó de ver el canal. */
+    public function channelChatsHandedOver(Channel $channel, int $count, ?User $actor): void
+    {
+        if ($channel->responsible_user_id === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($channel->tenant_id, [(int) $channel->responsible_user_id]),
+            $channel->tenant_id,
+            NotificationType::CHANNEL_CHATS_HANDED_OVER,
+            [
+                'channel_id' => $channel->id,
+                'channel_name' => $channel->name,
+                'count' => $count,
+                'url' => '/chats',
+            ],
+            exceptUserId: $actor?->id,
         );
     }
 

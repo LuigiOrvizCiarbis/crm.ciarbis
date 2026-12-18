@@ -28,10 +28,15 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const isUnverifiedAllowed = isRouteMatch(pathname, unverifiedAllowedRoutes)
   const isTrialExpiredAllowed = isRouteMatch(pathname, trialExpiredAllowedRoutes)
 
+  // También cuando cambian sus canales o su rol: los permisos se aplican sin volver a entrar.
   useEffect(() => {
-    const refreshOnFocus = () => setRefreshNonce((value) => value + 1)
-    window.addEventListener("focus", refreshOnFocus)
-    return () => window.removeEventListener("focus", refreshOnFocus)
+    const refresh = () => setRefreshNonce((value) => value + 1)
+    window.addEventListener("focus", refresh)
+    window.addEventListener("channel-access-changed", refresh)
+    return () => {
+      window.removeEventListener("focus", refresh)
+      window.removeEventListener("channel-access-changed", refresh)
+    }
   }, [])
 
   // Otra pestaña cambió de cuenta o la cerró: recargar evita que esta pestaña

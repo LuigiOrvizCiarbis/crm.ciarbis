@@ -96,6 +96,15 @@ export function useUserNotifications() {
       if (isCurrentWorkspace(event.tenant_id)) useNotificationsStore.getState().applyRead(event.ids, event.unread_count)
     }
 
+    // Cambiaron los canales que ve: las pantallas recargan lo suyo (Chats,
+    // contador de no leídos) y la bandeja suelta las de canales que ya no ve.
+    const onAccessChanged = ({ tenant_id }: { tenant_id: number }) => {
+      if (!isCurrentWorkspace(tenant_id)) return
+      useNotificationsStore.getState().fetch().catch(() => {})
+      window.dispatchEvent(new Event("channel-access-changed"))
+      window.dispatchEvent(new Event("conversations:unread-changed"))
+    }
+
     // Tras una reconexión pudimos perder eventos: se resincroniza la bandeja.
     let connectedOnce = pusher.connection.state === "connected"
     const onConnected = () => {
@@ -105,11 +114,13 @@ export function useUserNotifications() {
 
     channel.bind("notification.created", onCreated)
     channel.bind("notifications.read", onRead)
+    channel.bind("channel-access.changed", onAccessChanged)
     pusher.connection.bind("connected", onConnected)
 
     return () => {
       channel.unbind("notification.created", onCreated)
       channel.unbind("notifications.read", onRead)
+      channel.unbind("channel-access.changed", onAccessChanged)
       pusher.connection.unbind("connected", onConnected)
       pusher.unsubscribe(channelName)
     }

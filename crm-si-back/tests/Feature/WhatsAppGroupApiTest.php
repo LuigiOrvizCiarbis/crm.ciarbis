@@ -176,8 +176,8 @@ class WhatsAppGroupApiTest extends TestCase
         $member = User::factory()->create(['tenant_id' => $tenant->id, 'role' => UserRole::EMPLOYEE]);
         $member->assignRole('Member');
         // El vendedor sólo puede crear grupos en canales a los que tiene
-        // acceso: accessibleChannelIds() mira ownedChannels() + la pivot
-        // channel_user, no es automático por pertenecer al tenant.
+        // acceso: los tildados en channel_user, no es automático por
+        // pertenecer al tenant.
         $member->channels()->attach($channel->id);
         Http::fake(['https://graph.facebook.com/*/*' => Http::response([
             'is_official_business_account' => true,

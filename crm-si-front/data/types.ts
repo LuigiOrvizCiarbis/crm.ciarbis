@@ -72,11 +72,12 @@ export interface Channel {
   } | null
   conversations_count?: number
   phone?: string
-  handoff_responsible_user_id?: number | null
+  /** Recibe cada chat nuevo del canal y sus derivaciones a humano. */
+  responsible_user_id?: number | null
+  responsible?: { id: number; name: string } | null
   handoff_whatsapp_alert_enabled?: boolean
   /** Corte general del agente de IA en el canal; ausente cuenta como prendido. */
   ai_enabled?: boolean
-  users?: Array<{ id: number; name: string; email: string }>
 }
 
 export interface WhatsAppGroupSummary {

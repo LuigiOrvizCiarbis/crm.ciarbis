@@ -164,6 +164,15 @@ class NoteControllerTest extends TestCase
             'name' => 'Main channel',
             'status' => 'active',
         ]);
+        $channel->users()->attach($member->id);
+        // El miembro ve los chats de sus canales tildados, no los de otros.
+        $otherChannel = Channel::create([
+            'tenant_id' => $this->tenant->id,
+            'user_id' => $this->user->id,
+            'type' => ChannelType::WHATSAPP,
+            'name' => 'Other channel',
+            'status' => 'active',
+        ]);
 
         $visibleContact = $this->makeContact();
         $hiddenContact = $this->makeContact();
@@ -177,7 +186,7 @@ class NoteControllerTest extends TestCase
         ]);
         $hiddenConversation = Conversation::create([
             'tenant_id' => $this->tenant->id,
-            'channel_id' => $channel->id,
+            'channel_id' => $otherChannel->id,
             'contact_id' => $hiddenContact->id,
             'assigned_to' => $this->user->id,
             'status' => 'open',

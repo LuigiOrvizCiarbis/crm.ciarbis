@@ -30,7 +30,12 @@ class DashboardMetricsRequest extends FormRequest
 
         return [
             'periodo' => ['nullable', 'string', Rule::in(['hoy', 'esta-semana', 'este-mes', 'este-trimestre', 'este-ano'])],
-            'canal' => ['nullable'],
+            // Sólo canales que ve: si no, el filtro revelaría métricas de otros.
+            'canal' => ['nullable', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_numeric($value) && ! $this->user()->seesChannel((int) $value)) {
+                    $fail('No tenés acceso a ese canal.');
+                }
+            }],
             'owner' => ['nullable'],
             'pipeline' => is_numeric($pipeline)
                 ? ['integer', Rule::exists('pipelines', 'id')->where('tenant_id', $tenantId)]

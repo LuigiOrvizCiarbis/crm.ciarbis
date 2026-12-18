@@ -131,6 +131,7 @@ class MailController extends Controller
                 'success' => true,
                 'message' => 'Casilla de email conectada exitosamente.',
                 'data' => $channel->load('mailConfig'),
+                'channel' => $channel->connectionPayload(),
             ], 200);
 
         } catch (\InvalidArgumentException $e) {

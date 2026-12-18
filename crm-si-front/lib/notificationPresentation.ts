@@ -25,6 +25,20 @@ export function describeNotification(notification: AppNotification, t: Translate
       }
     case "conversation.unassigned":
       return { title: t(`${key}.title`), body: t(`${key}.body`, { name }) }
+    case "conversation.created":
+      return { title: t(`${key}.title`, { name, channel: data.channel_name ?? "" }), body: data.preview || t(`${key}.attachment`) }
+    case "channel.responsible_assigned":
+      return {
+        title: t(`${key}.title`, { channel: data.channel_name ?? "" }),
+        body: data.actor_name ? t(`${key}.bodyBy`, { actor: data.actor_name }) : t(`${key}.body`),
+      }
+    case "channel.chats_handed_over":
+      return {
+        title: data.count === 1
+          ? t(`${key}.titleOne`, { channel: data.channel_name ?? "" })
+          : t(`${key}.title`, { count: data.count ?? 0, channel: data.channel_name ?? "" }),
+        body: t(`${key}.body`),
+      }
     case "handoff.requested":
       return { title: t(`${key}.title`), body: data.summary ? `${name}: ${data.summary}` : t(`${key}.body`, { name }) }
     case "task.assigned":

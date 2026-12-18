@@ -72,12 +72,15 @@ class NotificationTriggersTest extends TestCase
         $owner = $this->addMember($tenant, 'Owner');
         $member = $this->addMember($tenant, 'Member');
         $conversation = $this->createConversation($tenant, $owner);
+        $conversation->channel->users()->attach($member->id);
         $conversation->update(['assigned_to' => $member->id]);
 
         $this->inbound($conversation->id, $tenant->id, $conversation->contact_id);
 
         $this->assertCount(1, $this->notificationsFor($member->id, 'message.received'));
-        $this->assertCount(0, $this->notificationsFor($owner->id));
+        $this->assertCount(0, $this->notificationsFor($owner->id, 'message.received'));
+        // El owner sólo recibe el aviso opcional de chat nuevo (default de su rol).
+        $this->assertCount(1, $this->notificationsFor($owner->id, 'conversation.created'));
     }
 
     public function test_outbound_and_history_messages_do_not_notify(): void
@@ -104,6 +107,8 @@ class NotificationTriggersTest extends TestCase
         $first = $this->addMember($tenant, 'Member');
         $second = $this->addMember($tenant, 'Member');
         $conversation = $this->createConversation($tenant, $actor);
+        // Sólo se asigna a quien ve el canal.
+        $conversation->channel->users()->attach([$first->id, $second->id]);
         Sanctum::actingAs($actor);
 
         $this->postJson("/api/conversations/{$conversation->id}/users", ['user_ids' => [$first->id, $actor->id]])->assertOk();

@@ -65,6 +65,21 @@ class Conversation extends Model
         'updated_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        // Cada chat nuevo sin asignado nace asignado al responsable de su
+        // canal. Cambiar el responsable después no reasigna los existentes.
+        static::creating(function (Conversation $conversation) {
+            if ($conversation->assigned_to !== null) {
+                return;
+            }
+
+            $conversation->assigned_to = Channel::withoutGlobalScopes()
+                ->whereKey($conversation->channel_id)
+                ->value('responsible_user_id');
+        });
+    }
+
     protected function archived(): Attribute
     {
         return Attribute::make(
@@ -234,16 +249,9 @@ class Conversation extends Model
             return $query;
         }
 
-        $accessibleChannelIds = $user->accessibleChannelIds();
-
-        return $query->where(function (Builder $q) use ($user, $accessibleChannelIds) {
-            $q->where('assigned_to', $user->id)
-                ->orWhereHas('users', fn (Builder $sub) => $sub->where('users.id', $user->id));
-
-            if (! empty($accessibleChannelIds)) {
-                $q->orWhereIn('channel_id', $accessibleChannelIds);
-            }
-        });
+        // Sólo los chats de los canales tildados: nadie atiende chats de un
+        // canal que no ve (asignarlos exige que vea el canal).
+        return $query->whereIn('conversations.channel_id', $user->accessibleChannelIds());
     }
 
     /**

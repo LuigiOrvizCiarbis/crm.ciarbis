@@ -28,7 +28,8 @@ const NewGroupDialog = dynamic(
 )
 import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
-import type { ChannelErrorDetail } from "@/lib/channel-error"
+import type { ChannelConnectedDetail, ChannelErrorDetail, ConnectedChannel } from "@/lib/channel-error"
+import { hasPermission } from "@/lib/permissions"
 import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
@@ -121,6 +122,7 @@ import { InstagramPageSelectDialog } from "@/components/chat/InstagramPageSelect
 import { useMessengerLogin } from "@/hooks/useMessengerLogin"
 import { MessengerPageSelectDialog } from "@/components/chat/MessengerPageSelectDialog"
 import { MailConnectDialog } from "@/components/chat/MailConnectDialog"
+import { ChannelAccessDialog } from "@/components/chat/ChannelAccessDialog"
 import { MailReviewInbox } from "@/components/chat/MailReviewInbox"
 import { getMailIntakeCount } from "@/lib/api/mail-intakes"
 import { setActiveConversationId } from "@/lib/activeConversation"
@@ -598,6 +600,8 @@ export default function ChatsPage() {
   const [selectedConversationIds, setSelectedConversationIds] = useState<Set<number>>(new Set())
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
+  // Canal recién conectado al que hay que elegirle quién lo ve y su responsable.
+  const [accessChannel, setAccessChannel] = useState<ConnectedChannel | null>(null)
   const [bulkStageOpen, setBulkStageOpen] = useState(false)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [broadcastOpen, setBroadcastOpen] = useState(false)
@@ -1175,8 +1179,13 @@ export default function ChatsPage() {
       addToast({ id: CONNECTING_TOAST_ID, type: "loading", title: t("chats.channelConnecting"), description: t("chats.channelConnectingDesc") })
     }
 
-    const onConnected = async () => {
+    const onConnected = async (event: Event) => {
       removeToast(CONNECTING_TOAST_ID)
+      const channel = (event as CustomEvent<ChannelConnectedDetail>).detail?.channel
+      // Un canal nuevo pide su responsable; si no se elige, queda el owner.
+      if (channel?.created && hasPermission("channels.manage_users", useAuthStore.getState().permissions)) {
+        setAccessChannel(channel)
+      }
       try {
         const data = await getChannels()
         setChannels(data)
@@ -2184,6 +2193,19 @@ export default function ChatsPage() {
     await loadConversationPage(true)
   }, [loadConversationPage, refreshChatCounts])
 
+  // Cambiaron los canales que ve el usuario (Ajustes > Equipo o su rol): se
+  // recargan canales, bandeja, contadores y el chat abierto, que puede haber
+  // dejado de estar disponible. Sin volver a iniciar sesión.
+  useEffect(() => {
+    const onAccessChanged = () => {
+      setChannelsReloadKey((key) => key + 1)
+      setConversationReloadKey((key) => key + 1)
+      void refreshConversations()
+    }
+    window.addEventListener("channel-access-changed", onAccessChanged)
+    return () => window.removeEventListener("channel-access-changed", onAccessChanged)
+  }, [refreshConversations])
+
   const handleToggleSelectionMode = useCallback(() => {
     setSelectionMode((prev) => {
       if (prev) setSelectedConversationIds(new Set())
@@ -2856,6 +2878,7 @@ export default function ChatsPage() {
               {/* Quick Bar */}
               <ChatQuickBar
                 chatId={selectedConversationId}
+                channelId={activeConversation.channelId}
                 contact={(() => {
                   const contactId = activeConversation.contact_id ?? Number(activeConversation.contact?.id)
                   return contactId ? { id: contactId, name: activeConversation.contact?.name ?? t("chats.contactFallback") } : null
@@ -3160,6 +3183,7 @@ export default function ChatsPage() {
       />
 
       <MailConnectDialog open={isMailConnectOpen} onOpenChange={setMailConnectOpen} />
+      <ChannelAccessDialog channel={accessChannel} onClose={() => setAccessChannel(null)} />
 
       <AlertDialog open={bulkDeleteOpen} onOpenChange={(open) => { if (!bulkSubmitting) setBulkDeleteOpen(open) }}>
         <AlertDialogContent>

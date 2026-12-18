@@ -73,6 +73,8 @@ class ReconcileWhatsAppGroupJob implements ShouldQueue
             'channel_id' => $channel->id,
             'contact_id' => null,
             'kind' => 'group',
+            // Quien armó el grupo desde el CRM; sin él, el responsable del canal.
+            'assigned_to' => $group->created_by,
             'status' => 'open',
             'last_message_at' => now(),
             'ai_autoreply_enabled' => false,
