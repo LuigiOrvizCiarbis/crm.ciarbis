@@ -24,6 +24,7 @@ import {
 } from "@/lib/chats/channel-scope"
 import { getChannelIdentifier, isChannelConnected } from "@/lib/utils/channelHelpers"
 import { cn } from "@/lib/utils"
+import { formatCount } from "@/lib/format-count"
 
 /** Con más canales que esto el panel trae un buscador. */
 const SEARCH_THRESHOLD = 8
@@ -214,7 +215,7 @@ function ScopePanel({
   onNavigate: () => void
   touch: boolean
 }) {
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
   const [query, setQuery] = useState("")
 
   const sorted = useMemo(() => {
@@ -274,7 +275,7 @@ function ScopePanel({
 
   const unreadBadge = (count: number) => count > 0 && (
     <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-primary-foreground">
-      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span aria-hidden="true">{formatCount(count, language)}</span>
       <span className="sr-only">{t("chats.channelScope.unreadCount", { count })}</span>
     </span>
   )
