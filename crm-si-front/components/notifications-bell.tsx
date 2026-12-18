@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { NotificationsPanel } from "@/components/notifications/NotificationsPanel"
 import { useTranslation } from "@/hooks/useTranslation"
+import { formatCount } from "@/lib/format-count"
 import { cn } from "@/lib/utils"
 import { useNotificationsStore } from "@/store/useNotificationsStore"
 
@@ -15,13 +16,9 @@ interface NotificationsBellProps {
   className?: string
 }
 
-export function formatNotificationCount(count: number) {
-  return count > 99 ? "99+" : String(count)
-}
-
 export function NotificationsBell({ side = "right", align = "start", className }: NotificationsBellProps) {
   const [open, setOpen] = useState(false)
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
   const unreadCount = useNotificationsStore((state) => state.unreadCount)
 
   return (
@@ -36,7 +33,7 @@ export function NotificationsBell({ side = "right", align = "start", className }
           <Bell className="h-4 w-4" />
           {unreadCount > 0 ? (
             <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-white tabular-nums">
-              {formatNotificationCount(unreadCount)}
+              {formatCount(unreadCount, language)}
             </span>
           ) : null}
         </Button>

@@ -30,6 +30,7 @@ import { useChatState } from "@/hooks/useChatState"
 import { useToast } from "@/components/Toast"
 import type { ChannelConnectedDetail, ChannelErrorDetail, ConnectedChannel } from "@/lib/channel-error"
 import { hasPermission } from "@/lib/permissions"
+import { formatCount } from "@/lib/format-count"
 import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
@@ -2453,7 +2454,7 @@ export default function ChatsPage() {
                         : "border-border bg-background/80 text-muted-foreground"
                 }`}
               >
-                {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
+                {item.count === null ? "–" : formatCount(item.count, language)}
               </span>
               <span className="max-w-full truncate leading-none">{item.label}</span>
               <span
@@ -2579,7 +2580,7 @@ export default function ChatsPage() {
                         <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
                           <span className="flex-1">{item.label}</span>
                           <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
-                            {item.count === null ? "–" : item.count > 99 ? "99+" : item.count}
+                            {item.count === null ? "–" : formatCount(item.count, language)}
                           </span>
                         </DropdownMenuRadioItem>
                       ))}
