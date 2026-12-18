@@ -3,10 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\MessageDirection;
-use App\Events\ManualAiDraftUpdated;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdReferralResource;
-use App\Jobs\SendBroadcastMessageJob;
 use App\Models\AdReferral;
 use App\Models\Channel;
 use App\Models\Conversation;
@@ -15,10 +13,9 @@ use App\Models\Message;
 use App\Models\Opportunity;
 use App\Models\PipelineStage;
 use App\Models\User;
-use App\Models\WhatsAppTemplate;
-use App\Rules\TemplateHeaderMediaLinks;
 use App\Services\AiTypingIndicatorService;
 use App\Services\Channels\ChannelAccess;
+use App\Services\ConversationListQuery;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
@@ -30,12 +27,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 class ConversationController extends Controller
 {
+    public function __construct(private ConversationListQuery $listQuery) {}
+
     public function index(Request $request)
     {
         $this->authorize('viewAny', Conversation::class);
@@ -315,7 +313,7 @@ class ConversationController extends Controller
     private function channelCounts(Request $request): array
     {
         $query = $this->filteredConversations($request, except: ['channels', 'view']);
-        $this->applyViewFilter($query, 'unread');
+        $this->listQuery->applyViewFilter($query, 'unread');
 
         return $query->reorder()
             ->groupBy('conversations.channel_id')
@@ -343,7 +341,7 @@ class ConversationController extends Controller
             ->all();
 
         $counts['none'] = $conversations
-            ->whereDoesntHave('opportunities', fn ($opportunities) => $this->stagedOpportunities($opportunities, $user))
+            ->whereDoesntHave('opportunities', fn ($opportunities) => $this->listQuery->stagedOpportunities($opportunities, $user))
             ->count();
 
         return $counts;
@@ -376,7 +374,7 @@ class ConversationController extends Controller
         return collect(['inbox', 'unread', 'waiting', 'archived'])
             ->mapWithKeys(function (string $view) use ($conversations) {
                 $query = clone $conversations;
-                $this->applyViewFilter($query, $view);
+                $this->listQuery->applyViewFilter($query, $view);
 
                 return [$view => $query->count()];
             })
@@ -418,34 +416,6 @@ class ConversationController extends Controller
         $stages->assign($conversation, $stage, isset($validated['value']) ? (float) $validated['value'] : null);
 
         return response()->json($conversation->refresh());
-    }
-
-    public function bulkStage(Request $request, ConversationStageService $stages): JsonResponse
-    {
-        $user = $request->user();
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer', 'distinct'],
-            'pipeline_stage_id' => [
-                'required',
-                'integer',
-                Rule::exists('pipeline_stages', 'id')->where(fn ($q) => $q->where('tenant_id', $user->tenant_id)),
-            ],
-            // Monto de la venta al pasar a Ganado; se carga sólo donde falta.
-            'value' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
-        ]);
-
-        $value = isset($validated['value']) ? (float) $validated['value'] : null;
-        if ($value !== null && ! $user->can('opportunities.update')) {
-            abort(403, 'No tenés permiso para cargar el valor de la oportunidad.');
-        }
-
-        $stage = PipelineStage::findOrFail($validated['pipeline_stage_id']);
-        if (! $stage->pipeline?->is_default) {
-            return response()->json(['message' => 'La etapa del chat tiene que ser del pipeline predeterminado.'], 422);
-        }
-
-        return response()->json($stages->bulkApply($user, $validated['ids'], $stage, $value));
     }
 
     /**
@@ -672,7 +642,7 @@ class ConversationController extends Controller
         }
 
         if ($validated['enabled']) {
-            $this->cancelManualAiDrafts($conversation);
+            ManualAiDraft::cancelActiveFor($conversation->id);
             $handoffService->cancelActive($conversation);
         }
 
@@ -698,610 +668,20 @@ class ConversationController extends Controller
         return response()->json(['data' => $service->acknowledge($handoff, $request->user())]);
     }
 
-    public function bulkTags(Request $request): JsonResponse
-    {
-        $user = $request->user();
-        $tenantId = $user->tenant_id;
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'action' => ['required', 'in:add,remove,replace'],
-            'tag_ids' => ['present', 'array'],
-            'tag_ids.*' => [
-                'integer',
-                Rule::exists('tags', 'id')->where(fn ($q) => $q->where('tenant_id', $tenantId)),
-            ],
-        ]);
-
-        if (in_array($validated['action'], ['add', 'remove'], true) && count($validated['tag_ids']) === 0) {
-            return response()->json([
-                'message' => 'Debe seleccionar al menos una etiqueta.',
-                'errors' => ['tag_ids' => ['Seleccione al menos una etiqueta.']],
-            ], 422);
-        }
-
-        $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('update', $conversation));
-
-        $pivotData = collect($validated['tag_ids'])->mapWithKeys(fn (int $tagId) => [
-            $tagId => [
-                'tenant_id' => $tenantId,
-                'assigned_by' => $user->id,
-            ],
-        ])->all();
-
-        foreach ($authorized as $conversation) {
-            match ($validated['action']) {
-                'add' => $conversation->tags()->syncWithoutDetaching($pivotData),
-                'remove' => $conversation->tags()->detach($validated['tag_ids']),
-                'replace' => $conversation->tags()->sync($pivotData),
-            };
-        }
-
-        return response()->json([
-            'updated' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-            'action' => $validated['action'],
-        ]);
-    }
-
-    public function bulkAssign(Request $request, ChannelAccess $access): JsonResponse
-    {
-        $user = $request->user();
-        $tenantId = $user->tenant_id;
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'user_id' => [
-                'required',
-                'integer',
-                Rule::exists('users', 'id')->where(fn ($q) => $q->whereIn('id', DB::table('tenant_memberships')->select('user_id')->where('tenant_id', $tenantId)->whereNull('removed_at'))),
-            ],
-        ]);
-
-        $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
-
-        // Los chats de canales que el usuario elegido no ve cuentan como fallidos.
-        $assigneeId = (int) $validated['user_id'];
-        $seesChannel = Channel::withoutGlobalScopes()
-            ->whereKey($conversations->pluck('channel_id')->unique()->values())
-            ->get()
-            ->mapWithKeys(fn (Channel $channel) => [$channel->id => $access->canView($channel, $assigneeId)]);
-
-        [$inSeenChannels, $outsideChannels] = $conversations->partition(fn (Conversation $conversation) => $seesChannel->get($conversation->channel_id, false));
-        $authorized = $inSeenChannels->filter(fn (Conversation $conversation) => $user->can('assign', $conversation));
-
-        foreach ($authorized as $conversation) {
-            $conversation->update(['assigned_to' => $validated['user_id']]);
-            $conversation->users()->syncWithoutDetaching([
-                $validated['user_id'] => ['assigned_by' => $user->id],
-            ]);
-        }
-
-        return response()->json([
-            'updated' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-            // Parte de `failed`: chats de canales que la persona elegida no ve.
-            'outside_channel_access' => $outsideChannels->count(),
-            'assigned_to' => $validated['user_id'],
-        ]);
-    }
-
-    public function bulkArchive(Request $request): JsonResponse
-    {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'archived' => ['required', 'boolean'],
-        ]);
-
-        $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('update', $conversation));
-
-        foreach ($authorized as $conversation) {
-            if ($validated['archived']) {
-                $conversation->archive();
-            } else {
-                $conversation->unarchive();
-            }
-        }
-
-        return response()->json([
-            'updated' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-            'archived' => $validated['archived'],
-        ]);
-    }
-
-    /**
-     * Activa o desactiva la auto-respuesta de IA para múltiples conversaciones.
-     */
-    public function bulkAiAutoreply(
-        Request $request,
-        HumanHandoffService $handoffService,
-        AiTypingIndicatorService $typingIndicatorService,
-    ): JsonResponse {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'enabled' => ['required', 'boolean'],
-        ]);
-
-        $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('update', $conversation));
-
-        foreach ($authorized as $conversation) {
-            $conversation->update(['ai_autoreply_enabled' => $validated['enabled']]);
-            if ($validated['enabled']) {
-                $this->cancelManualAiDrafts($conversation);
-                $handoffService->cancelActive($conversation);
-            } else {
-                $typingIndicatorService->stop($conversation->id);
-            }
-        }
-
-        return response()->json([
-            'updated' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-            'enabled' => $validated['enabled'],
-        ]);
-    }
-
-    private function cancelManualAiDrafts(Conversation $conversation): void
-    {
-        $drafts = ManualAiDraft::where('conversation_id', $conversation->id)
-            ->whereIn('status', ['pending', 'ready'])
-            ->get();
-
-        foreach ($drafts as $draft) {
-            $draft->update(['status' => 'cancelled']);
-            broadcast(new ManualAiDraftUpdated($draft->fresh()));
-        }
-    }
-
-    /**
-     * Difusión: envía una plantilla de WhatsApp aprobada a varias conversaciones.
-     * Despacha un job por conversación con delay escalonado (~20 msg/s) para
-     * no exceder el throughput de Meta. Responde de inmediato con el conteo encolado.
-     */
-    public function bulkBroadcast(Request $request): JsonResponse
-    {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'template_id' => ['required', 'integer', 'exists:whatsapp_templates,id'],
-            'components' => ['nullable', 'array', new TemplateHeaderMediaLinks],
-        ]);
-
-        $conversations = Conversation::query()
-            ->whereIn('id', $validated['ids'])
-            // Las difusiones son 1:1 por contacto; un grupo de WhatsApp no
-            // tiene sentido acá (8 personas, no miles) y Meta ni siquiera
-            // reporta métricas de plantilla para mensajes de grupo.
-            ->where('kind', 'direct')
-            // Un contacto bloqueado cuenta como fallido en la respuesta.
-            ->whereDoesntHave('contact', fn ($query) => $query->whereNotNull('blocked_at'))
-            ->with('channel.whatsappConfig')
-            ->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('sendMessage', $conversation));
-
-        if ($authorized->isEmpty()) {
-            return response()->json([
-                'message' => 'No hay conversaciones autorizadas para enviar la difusión.',
-            ], 422);
-        }
-
-        // Una difusión opera sobre UN solo número de WhatsApp: las plantillas
-        // son por canal. El front ya lo garantiza; esto es defensa server-side.
-        $configIds = $authorized
-            ->map(fn (Conversation $conversation) => $conversation->channel?->whatsappConfig?->id)
-            ->unique();
-
-        if ($configIds->count() !== 1 || $configIds->first() === null) {
-            return response()->json([
-                'message' => 'Todas las conversaciones deben pertenecer al mismo canal de WhatsApp.',
-            ], 422);
-        }
-
-        $template = WhatsAppTemplate::query()->findOrFail($validated['template_id']);
-
-        if (! $template->status->isApproved() || $template->whatsapp_config_id !== $configIds->first()) {
-            return response()->json([
-                'message' => 'La plantilla debe estar aprobada y pertenecer al canal seleccionado.',
-            ], 422);
-        }
-
-        $components = $validated['components'] ?? [];
-
-        foreach ($authorized->values() as $index => $conversation) {
-            SendBroadcastMessageJob::dispatch(
-                $conversation->id,
-                $template->id,
-                $components,
-                $user->id,
-                $user->tenant_id,
-            )->delay(now()->addMilliseconds($index * 50));
-        }
-
-        return response()->json([
-            'queued' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-        ]);
-    }
-
-    public function bulkDelete(Request $request): JsonResponse
-    {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-        ]);
-
-        $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('delete', $conversation));
-
-        $deleted = 0;
-        foreach ($authorized as $conversation) {
-            $conversation->delete();
-            $deleted++;
-        }
-
-        return response()->json([
-            'deleted' => $deleted,
-            'failed' => count($validated['ids']) - $deleted,
-        ]);
-    }
-
-    /**
-     * Máximo de conversaciones a sincronizar como "visto" en Meta por request de bulk.
-     * El throughput de Cloud API (80 mps por número, inbound + outbound) es compartido
-     * con los mensajes reales, así que se acota para no consumir esa cuota.
-     */
-    private const BULK_READ_META_SYNC_CAP = 20;
-
-    /**
-     * Ventana en la que Meta acepta marcar un mensaje entrante como leído.
-     * Fuera de ella la API responde "(#100) Message ID does not exist".
-     */
-    private const META_READ_WINDOW_HOURS = 24;
-
-    public function bulkMarkRead(Request $request, WhatsAppMessageService $whatsappService): JsonResponse
-    {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:5000'],
-            'ids.*' => ['integer'],
-            'read' => ['required', 'boolean'],
-        ]);
-
-        $conversations = Conversation::query()
-            ->with('channel')
-            ->whereIn('id', $validated['ids'])
-            ->get();
-
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('view', $conversation));
-
-        if ($validated['read']) {
-            $this->bulkMarkConversationsRead($authorized, $whatsappService);
-        } else {
-            $this->bulkMarkConversationsUnread($authorized);
-        }
-
-        return response()->json([
-            'updated' => $authorized->count(),
-            'failed' => count($validated['ids']) - $authorized->count(),
-            'read' => $validated['read'],
-        ]);
-    }
-
-    /**
-     * Marca como leídas en bloque. Sincroniza el estado "visto" con Meta solo para
-     * un subconjunto acotado de conversaciones recientes, para evitar errores por
-     * message IDs expirados y no agotar el throughput de la Cloud API.
-     *
-     * @param  Collection<int, Conversation>  $conversations
-     */
-    private function bulkMarkConversationsRead(Collection $conversations, WhatsAppMessageService $whatsappService): void
-    {
-        $conversationIds = $conversations->pluck('id');
-
-        if ($conversationIds->isEmpty()) {
-            return;
-        }
-
-        $conversationsWithUnread = Message::query()
-            ->whereIn('conversation_id', $conversationIds)
-            ->where('direction', MessageDirection::INBOUND)
-            ->whereNull('read_at')
-            ->distinct()
-            ->pluck('conversation_id');
-
-        $manuallyUnreadIds = $conversations
-            ->filter(fn (Conversation $conversation) => $conversation->manual_unread)
-            ->pluck('id');
-
-        if ($conversationsWithUnread->isEmpty() && $manuallyUnreadIds->isEmpty()) {
-            return;
-        }
-
-        $metaSyncTargets = $this->resolveRecentMetaReadTargets($conversationsWithUnread);
-
-        if ($conversationsWithUnread->isNotEmpty()) {
-            Message::query()
-                ->whereIn('conversation_id', $conversationsWithUnread)
-                ->where('direction', MessageDirection::INBOUND)
-                ->whereNull('read_at')
-                ->update(['read_at' => now()]);
-        }
-
-        if ($manuallyUnreadIds->isNotEmpty()) {
-            Conversation::query()
-                ->whereIn('id', $manuallyUnreadIds)
-                ->update(['manual_unread' => false]);
-        }
-
-        foreach ($conversations as $conversation) {
-            $externalId = $metaSyncTargets->get($conversation->id);
-            if ($externalId) {
-                $whatsappService->markIncomingAsReadOnMeta($conversation, $externalId);
-            }
-        }
-    }
-
-    /**
-     * Resuelve hasta BULK_READ_META_SYNC_CAP conversaciones cuyo último mensaje
-     * entrante sin leer está dentro de la ventana aceptada por Meta, devolviendo
-     * su external_id para sincronizar el "visto".
-     *
-     * @param  Collection<int, int>  $conversationIds
-     * @return Collection<int, string> conversation_id => external_id
-     */
-    private function resolveRecentMetaReadTargets(Collection $conversationIds): Collection
-    {
-        return Message::query()
-            ->whereIn('conversation_id', $conversationIds)
-            ->where('direction', MessageDirection::INBOUND)
-            ->whereNull('read_at')
-            ->whereNotNull('external_id')
-            ->where('created_at', '>=', now()->subHours(self::META_READ_WINDOW_HOURS))
-            ->orderBy('created_at')
-            ->get(['conversation_id', 'external_id'])
-            ->groupBy('conversation_id')
-            ->map(fn ($messages) => $messages->last()->external_id)
-            ->take(self::BULK_READ_META_SYNC_CAP);
-    }
-
-    /**
-     * Marca como no leídas en bloque mediante el flag manual_unread, que funciona
-     * en cualquier conversación (incluso sin mensajes entrantes).
-     *
-     * @param  Collection<int, Conversation>  $conversations
-     */
-    private function bulkMarkConversationsUnread(Collection $conversations): void
-    {
-        $conversationIds = $conversations->pluck('id');
-
-        if ($conversationIds->isEmpty()) {
-            return;
-        }
-
-        Conversation::query()
-            ->whereIn('id', $conversationIds)
-            ->update(['manual_unread' => true]);
-    }
-
     /** @param  array<string, mixed>  $extra */
     private function validateListFilters(Request $request, array $extra = []): void
     {
-        $request->validate([
-            ...$extra,
-            'awaiting_human' => 'sometimes|boolean',
-            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
-            'channel_ids' => ['sometimes', 'string', 'max:2000', 'regex:/^\d+(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail) {
-                if (substr_count((string) $value, ',') >= 200) {
-                    $fail('channel_ids admite hasta 200 canales.');
-                }
-            }],
-            'groups_only' => 'sometimes|boolean',
-            'stages' => 'sometimes|string|max:1000',
-            'ads' => 'sometimes|string|max:2000',
-            'term' => 'sometimes|nullable|string|max:100',
-            'exclude_term' => 'sometimes|nullable|string|max:100',
-        ]);
+        $request->validate([...$extra, ...ConversationListQuery::rules()]);
     }
 
     /**
-     * Chats visibles para el usuario con los filtros de la bandeja aplicados
-     * (todos salvo `search`, la búsqueda en mensajes), compartido por index y
-     * counts. `$except` deja afuera filtros para contar sus opciones.
+     * Chats visibles con los filtros de la bandeja de la URL, compartido por
+     * index y counts. `$except` deja afuera filtros para contar sus opciones.
      *
      * @param  string|list<string>|null  $except
      */
     private function filteredConversations(Request $request, string|array|null $except = null): Builder
     {
-        $except = (array) $except;
-        $user = $request->user();
-        $query = Conversation::query()->visibleTo($user);
-
-        $filterByUserId = $request->query('user_id');
-        if ($filterByUserId && $user->can('conversations.view_any')) {
-            $query->where(fn ($inner) => $inner
-                ->whereHas('users', fn ($users) => $users->where('users.id', $filterByUserId))
-                ->orWhereHas('channel', fn ($channel) => $channel->where('user_id', $filterByUserId)));
-        }
-
-        if ($request->filled('contact_id')) {
-            $query->where('contact_id', $request->query('contact_id'));
-        }
-
-        if ($request->filled('channel_ids') && ! in_array('channels', $except, true)) {
-            $channelIds = array_values(array_unique(array_map('intval', explode(',', (string) $request->query('channel_ids')))));
-            $query->whereIn('conversations.channel_id', $channelIds);
-        }
-
-        if ($request->boolean('groups_only')) {
-            $query->where('conversations.kind', 'group');
-        }
-
-        if ($request->filled('tags')) {
-            $query->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
-        }
-
-        if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
-            $query->where('conversations.branch_id', (int) $request->query('branch_id'));
-        }
-
-        // Derivadas que todavía esperan a una persona: la primera respuesta humana las cierra.
-        if ($request->boolean('awaiting_human')) {
-            $query->whereHas('humanHandoffs', fn ($handoffs) => $handoffs->whereIn('status', ['pending', 'acknowledged']));
-        }
-
-        $term = trim((string) $request->query('term', ''));
-        if ($term !== '') {
-            $query->where(fn (Builder $inner) => $this->matchTerm($inner, $term));
-        }
-
-        // La búsqueda en mensajes deja afuera lo que ya encontró `term`: así cada chat aparece una sola vez.
-        $excludedTerm = trim((string) $request->query('exclude_term', ''));
-        if ($excludedTerm !== '') {
-            $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
-        }
-
-        if ($request->filled('ads') && ! in_array('ads', $except, true)) {
-            $this->applyAdFilter($query, (string) $request->query('ads'));
-        }
-
-        if ($request->filled('view') && ! in_array('view', $except, true)) {
-            $this->applyViewFilter($query, (string) $request->query('view'));
-        }
-
-        if (! in_array('stages', $except, true)) {
-            $this->applyStageFilter($query, $request);
-        }
-
-        return $query;
-    }
-
-    /**
-     * Búsqueda de la bandeja: nombre o teléfono del contacto, asunto del grupo,
-     * nombre del canal o último mensaje. Un texto con forma de teléfono también
-     * compara sólo dígitos ("11 5555" encuentra "+541155550000").
-     */
-    private function matchTerm(Builder $query, string $term): void
-    {
-        $like = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
-        $pattern = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
-        $digits = preg_replace('/\D/', '', $term);
-        $isPhone = $digits !== '' && preg_match('/^[\d\s()+-]+$/', $term) === 1;
-        $matches = fn (string $column) => "{$column} {$like} ? escape '\\'";
-
-        // COALESCE: con NULL la comparación da NULL y `exclude_term` dejaría afuera chats sin último mensaje.
-        $query->whereRaw($matches("COALESCE(conversations.last_message_content, '')"), [$pattern])
-            ->orWhereHas('contact', fn (Builder $contact) => $contact
-                ->where(fn (Builder $fields) => $fields
-                    ->whereRaw($matches('name'), [$pattern])
-                    ->orWhereRaw($matches('phone'), [$pattern])
-                    ->when($isPhone, fn (Builder $phone) => $phone->orWhereRaw(
-                        "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?",
-                        ['%'.$digits.'%'],
-                    ))))
-            ->orWhereHas('whatsappGroup', fn (Builder $group) => $group->whereRaw($matches('subject'), [$pattern]))
-            ->orWhereHas('channel', fn (Builder $channel) => $channel->whereRaw($matches('name'), [$pattern]));
-    }
-
-    /** `ads=any,<ad_id>`: el chat vino de algún anuncio, o de alguno de esos. */
-    private function applyAdFilter(Builder $query, string $ads): void
-    {
-        $tokens = array_values(array_filter(array_map('trim', explode(',', $ads))));
-        if ($tokens === []) {
-            return;
-        }
-
-        $query->whereHas('adReferrals', fn ($referrals) => in_array('any', $tokens, true)
-            ? $referrals
-            : $referrals->whereIn('ad_id', $tokens));
-    }
-
-    /** Vistas de la bandeja; "Por revisar" muestra mails, no chats. */
-    private function applyViewFilter(Builder $query, string $view): void
-    {
-        if ($view === 'review') {
-            $query->whereRaw('1 = 0');
-
-            return;
-        }
-
-        if ($view === 'archived') {
-            $query->whereNotNull('conversations.archived_at');
-
-            return;
-        }
-
-        $query->whereNull('conversations.archived_at');
-
-        if ($view === 'unread') {
-            $query->where(fn ($inner) => $inner
-                ->where('conversations.manual_unread', true)
-                ->orWhereHas('messages', fn ($messages) => $messages
-                    ->where('direction', MessageDirection::INBOUND)
-                    ->whereNull('mail_parent_message_id')
-                    ->whereNull('read_at')
-                    ->whereNull('deleted_at')));
-        } elseif ($view === 'waiting') {
-            $query->whereHas('humanHandoffs', fn ($handoffs) => $handoffs->whereIn('status', ['pending', 'acknowledged']));
-        }
-    }
-
-    /**
-     * `stages=<id>,<id>,none`: el chat tiene alguna oportunidad listada en esas
-     * etapas o, con `none`, ninguna con etapa. Ids ajenos no matchean nada.
-     */
-    private function applyStageFilter(Builder $query, Request $request): void
-    {
-        $tokens = array_values(array_filter(array_map('trim', explode(',', (string) $request->query('stages', '')))));
-        if ($tokens === []) {
-            return;
-        }
-
-        $user = $request->user();
-        $includeNone = in_array('none', $tokens, true);
-        $stageIds = array_values(array_map('intval', array_filter($tokens, 'ctype_digit')));
-
-        $query->where(function (Builder $inner) use ($stageIds, $includeNone, $user) {
-            $inner->whereRaw('1 = 0');
-            if ($stageIds !== []) {
-                $inner->orWhereHas('opportunities', fn ($opportunities) => $opportunities->listedFor($user)
-                    ->whereIn('pipeline_stage_id', $stageIds));
-            }
-            if ($includeNone) {
-                $inner->orWhereDoesntHave('opportunities', fn ($opportunities) => $this->stagedOpportunities($opportunities, $user));
-            }
-        });
-    }
-
-    /** Las oportunidades que ubican al chat en una etapa. */
-    private function stagedOpportunities(Builder $opportunities, User $user): Builder
-    {
-        return $opportunities->listedFor($user)->whereNotNull('pipeline_stage_id');
-    }
-
-    private function parseTagSlugs(string $tags): array
-    {
-        return array_values(array_filter(array_map('trim', explode(',', $tags))));
+        return $this->listQuery->build($request->user(), $request->query(), $except);
     }
 }
