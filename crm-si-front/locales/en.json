@@ -309,7 +309,16 @@
       "thisWeek": "This week",
       "thisMonth": "This month",
       "thisQuarter": "This quarter",
-      "thisYear": "This year"
+      "thisYear": "This year",
+      "thisFortnight": "This fortnight",
+      "custom": "Custom range",
+      "from": "From",
+      "to": "To",
+      "invalidRange": "Pick a range of up to 366 days, with From on or before To.",
+      "tag": "Tag",
+      "allTags": "All tags",
+      "broadcast": "Broadcast",
+      "allBroadcasts": "All broadcasts"
     },
     "layout": {
       "moveSection": "Move section {{name}}",
@@ -423,6 +432,34 @@
       "noWins": "No won opportunities in this period.",
       "noTasks": "No tasks due in this period."
     },
+    "sellers": {
+      "title": "Salespeople",
+      "description": "Conversations each salesperson replied to, the stage they're in today and how many they closed.",
+      "teamAttended": "Attended by the team",
+      "teamWon": "Won",
+      "teamEffectiveness": "Team close rate",
+      "rank": "#",
+      "seller": "Salesperson",
+      "attended": "Attended",
+      "won": "Won",
+      "lost": "Lost",
+      "effectiveness": "Close rate",
+      "funnelTitle": "{{name}}'s funnel",
+      "funnelHint": "Current stage of the conversations attended in the period.",
+      "funnelLabel": "{{name}}'s funnel: {{attended}} attended",
+      "withoutStage": "No stage",
+      "responded": "Replied by period",
+      "respondedHint": "Each conversation counts once per period; the total doesn't repeat conversations.",
+      "total": "Total",
+      "granularity": "Group by",
+      "day": "Day",
+      "week": "Week",
+      "fortnight": "Fortnight",
+      "month": "Month",
+      "dayUnavailable": "Ranges longer than {{days}} days are grouped by week.",
+      "empty": "No one replied to conversations in this period.",
+      "unknownUser": "Deleted user"
+    },
     "ai": {
       "title": "AI and automations",
       "ignoredFilters": "Not affected by salesperson or pipeline.",
@@ -476,7 +513,8 @@
     "errors": {
       "loadFailed": "Failed to load metrics",
       "retry": "Retry",
-      "branchesFailed": "Could not load the branch comparison."
+      "branchesFailed": "Could not load the branch comparison.",
+      "sellersFailed": "Could not load the salesperson metrics."
     }
   },
   "tenant": {

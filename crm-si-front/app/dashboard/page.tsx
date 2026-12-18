@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import { format, startOfMonth } from "date-fns"
 import { useAuthStore } from "@/store/useAuthStore"
 import { SidebarLayout } from "@/components/SidebarLayout"
 import { BrandPilot } from "@/components/brand/BrandPilot"
-import { ALL, DEFAULT_PIPELINE, DashboardCompactHeader } from "@/components/dashboard-compact-header"
+import { ALL, DEFAULT_PIPELINE, DashboardCompactHeader, type DashboardRange } from "@/components/dashboard-compact-header"
 import { MetricsCards } from "@/components/metrics-cards"
 import { StalledStages } from "@/components/dashboard/StalledStages"
 import { NewOpportunitiesTrend } from "@/components/dashboard/NewOpportunitiesTrend"
@@ -15,6 +16,7 @@ import { SortableDashboard } from "@/components/dashboard/SortableDashboard"
 import { TeamEfficiency } from "@/components/dashboard/TeamEfficiency"
 import { AiImpact } from "@/components/dashboard/AiImpact"
 import { RevenueSection } from "@/components/dashboard/RevenueSection"
+import { SellerPerformance } from "@/components/dashboard/SellerPerformance"
 import { Button } from "@/components/ui/button"
 import { useDashboardMetrics } from "@/hooks/useDashboardMetrics"
 import { useDashboardOrder } from "@/hooks/useDashboardOrder"
@@ -35,6 +37,12 @@ export default function Dashboard() {
   const [owner, setOwner] = useState(ALL)
   const [pipeline, setPipeline] = useState(DEFAULT_PIPELINE)
   const [sucursal, setSucursal] = useState(ALL)
+  const [etiqueta, setEtiqueta] = useState(ALL)
+  const [difusion, setDifusion] = useState(ALL)
+  const [range, setRange] = useState<DashboardRange>(() => ({
+    desde: format(startOfMonth(new Date()), "yyyy-MM-dd"),
+    hasta: format(new Date(), "yyyy-MM-dd"),
+  }))
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -50,8 +58,12 @@ export default function Dashboard() {
       owner: owner === ALL ? null : owner,
       // "todos" y "default" los entiende el backend tal cual.
       pipeline,
+      etiqueta: etiqueta === ALL ? null : etiqueta,
+      difusion: difusion === ALL ? null : difusion,
+      desde: periodo === "personalizado" ? range.desde : null,
+      hasta: periodo === "personalizado" ? range.hasta : null,
     }),
-    [periodo, canal, owner, pipeline]
+    [periodo, canal, owner, pipeline, etiqueta, difusion, range]
   )
   const filters = useMemo<DashboardFilters>(
     () => ({ ...comparisonFilters, sucursal: sucursal === ALL ? null : sucursal }),
@@ -82,6 +94,12 @@ export default function Dashboard() {
         onPipelineChange={setPipeline}
         sucursal={sucursal}
         onSucursalChange={setSucursal}
+        etiqueta={etiqueta}
+        onEtiquetaChange={setEtiqueta}
+        difusion={difusion}
+        onDifusionChange={setDifusion}
+        range={range}
+        onRangeChange={setRange}
         customized={customized}
         onResetOrder={reset}
       />
@@ -119,7 +137,7 @@ export default function Dashboard() {
                   revenue={data?.revenue}
                   isLoading={isLoading}
                   goalApplies={periodo === "este-mes" || periodo === "este-trimestre" || periodo === "este-ano"}
-                  narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL}
+                  narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL || etiqueta !== ALL || difusion !== ALL}
                   collectionsIgnoreFilters={canal !== ALL || owner !== ALL || pipeline !== DEFAULT_PIPELINE}
                   canSetGoal={isOwner || canViewTeamAnalytics}
                   canSetProbabilities={isOwner || canManageStages}
@@ -127,6 +145,8 @@ export default function Dashboard() {
               ),
               efficiency: <TeamEfficiency efficiency={data?.efficiency} isLoading={isLoading} canEditGoals={isOwner || canViewTeamAnalytics} />,
             }),
+            // Pide sus datos y maneja sus errores por su cuenta.
+            sellers: <SellerPerformance filters={filters} />,
             ...(aiVisible && {
               ai: <AiImpact ai={data?.ai} isLoading={isLoading} ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE} />,
             }),
