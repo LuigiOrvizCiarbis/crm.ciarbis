@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import { AppSidebar } from "@/components/AppSidebar"
 import { TrialBanner } from "@/components/TrialBanner"
 import { useChannelSubscriptions } from "@/hooks/useChannelSubscriptions"
+import { useConversationBulkOperation } from "@/hooks/useConversationBulkOperation"
 import { useUserNotifications } from "@/hooks/useUserNotifications"
 import { isRouteMatch, routesWithoutAppShell } from "@/lib/routes"
 
@@ -20,6 +21,7 @@ export function AppShell({ children }: AppShellProps) {
 
   useUserNotifications()
   useChannelSubscriptions()
+  useConversationBulkOperation()
 
   useEffect(() => {
     if (shouldSkipShell) return
