@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,14 +12,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Channel } from "@/data/types"
-import { ChannelType } from "@/data/enums"
 import type { ChannelHandoffSettings } from "@/lib/api/channels"
 import { useTranslation } from "@/hooks/useTranslation"
-
-const NO_RESPONSIBLE = "none"
 
 interface ChannelHandoffDialogProps {
   channel: Channel | null
@@ -28,9 +24,9 @@ interface ChannelHandoffDialogProps {
 }
 
 /**
- * Configuración de derivaciones a humano de un canal: quién recibe la
- * derivación cuando la conversación no tiene asignado, y si se avisa por
- * WhatsApp al número del canal (sólo números en la app WhatsApp Business).
+ * Derivaciones a humano de un canal de WhatsApp: si se avisa por WhatsApp al
+ * número del canal (sólo números en la app WhatsApp Business). Quién recibe la
+ * derivación no se configura acá: el responsable del chat y el del canal.
  */
 export function ChannelHandoffDialog({ channel, onOpenChange, onSave }: ChannelHandoffDialogProps) {
   const { t } = useTranslation()
@@ -63,20 +59,9 @@ function HandoffSettingsForm({
   onSave: ChannelHandoffDialogProps["onSave"]
 }) {
   const { t } = useTranslation()
-  const [responsible, setResponsible] = useState(
-    channel.handoff_responsible_user_id ? String(channel.handoff_responsible_user_id) : NO_RESPONSIBLE,
-  )
   const [alertEnabled, setAlertEnabled] = useState(channel.handoff_whatsapp_alert_enabled ?? true)
   const [saving, setSaving] = useState(false)
 
-  // El responsable tiene que poder atender el canal: su dueño o alguien
-  // asignado a él (lo mismo que valida el backend).
-  const candidates = useMemo(() => {
-    const people = [...(channel.user ? [channel.user] : []), ...(channel.users ?? [])]
-    return people.filter((person, index) => people.findIndex((other) => other.id === person.id) === index)
-  }, [channel])
-
-  const isWhatsApp = channel.type === ChannelType.WHATSAPP
   // null = todavía no se pudo consultar a Meta: el envío lo verifica antes de
   // mandar la alerta, así que sólo se bloquea cuando Meta ya dijo que no.
   const onBusinessApp = channel.whatsapp_config?.is_on_biz_app !== false
@@ -85,10 +70,7 @@ function HandoffSettingsForm({
     if (saving) return
     setSaving(true)
     try {
-      await onSave(channel.id, {
-        handoff_responsible_user_id: responsible === NO_RESPONSIBLE ? null : Number(responsible),
-        ...(isWhatsApp ? { handoff_whatsapp_alert_enabled: alertEnabled } : {}),
-      })
+      await onSave(channel.id, { handoff_whatsapp_alert_enabled: alertEnabled })
       onClose()
     } catch {
       // El error ya lo informa quien guarda; el diálogo queda abierto.
@@ -100,42 +82,26 @@ function HandoffSettingsForm({
   return (
     <>
       <div className="space-y-5">
-        <div className="space-y-2">
-          <Label htmlFor="handoff-responsible">{t("chats.handoffSettings.responsible")}</Label>
-          <Select value={responsible} onValueChange={setResponsible}>
-            <SelectTrigger id="handoff-responsible">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_RESPONSIBLE}>{t("chats.handoffSettings.noResponsible")}</SelectItem>
-              {candidates.map((person) => (
-                <SelectItem key={person.id} value={String(person.id)}>
-                  {person.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{t("chats.handoffSettings.responsibleHint")}</p>
-        </div>
+        <p className="text-sm text-muted-foreground">
+          {t("chats.handoffSettings.recipients", { name: channel.responsible?.name ?? "—" })}
+        </p>
 
-        {isWhatsApp && (
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <Label htmlFor="handoff-whatsapp-alert">{t("chats.handoffSettings.whatsappAlert")}</Label>
-              <p className="text-xs text-muted-foreground">
-                {onBusinessApp
-                  ? t("chats.handoffSettings.whatsappAlertHint")
-                  : t("chats.handoffSettings.whatsappAlertUnavailable")}
-              </p>
-            </div>
-            <Switch
-              id="handoff-whatsapp-alert"
-              checked={onBusinessApp && alertEnabled}
-              onCheckedChange={setAlertEnabled}
-              disabled={!onBusinessApp}
-            />
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <Label htmlFor="handoff-whatsapp-alert">{t("chats.handoffSettings.whatsappAlert")}</Label>
+            <p className="text-xs text-muted-foreground">
+              {onBusinessApp
+                ? t("chats.handoffSettings.whatsappAlertHint")
+                : t("chats.handoffSettings.whatsappAlertUnavailable")}
+            </p>
           </div>
-        )}
+          <Switch
+            id="handoff-whatsapp-alert"
+            checked={onBusinessApp && alertEnabled}
+            onCheckedChange={setAlertEnabled}
+            disabled={!onBusinessApp}
+          />
+        </div>
       </div>
 
       <DialogFooter>

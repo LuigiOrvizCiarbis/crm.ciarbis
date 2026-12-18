@@ -7,6 +7,10 @@ enum NotificationType: string
     case MESSAGE_RECEIVED = 'message.received';
     case CONVERSATION_ASSIGNED = 'conversation.assigned';
     case CONVERSATION_UNASSIGNED = 'conversation.unassigned';
+    /** Primer mensaje de un chat nuevo, para quien lo ve sin ser el asignado (opcional). */
+    case CONVERSATION_CREATED = 'conversation.created';
+    case CHANNEL_RESPONSIBLE_ASSIGNED = 'channel.responsible_assigned';
+    case CHANNEL_CHATS_HANDED_OVER = 'channel.chats_handed_over';
     case HANDOFF_REQUESTED = 'handoff.requested';
     case TASK_ASSIGNED = 'task.assigned';
     case IMPORT_COMPLETED = 'import.completed';

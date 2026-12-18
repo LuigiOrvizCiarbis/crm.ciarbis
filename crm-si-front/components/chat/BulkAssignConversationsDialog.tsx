@@ -101,6 +101,10 @@ export function BulkAssignConversationsDialog({
             updated: result.updated,
             failed: result.failed,
           }),
+          // Sólo se asigna a quien ve el canal: se explica por qué quedaron afuera.
+          description: result.outside_channel_access > 0
+            ? t("chats.bulk.result.outsideChannelAccess", { count: result.outside_channel_access })
+            : undefined,
         })
       } else {
         addToast({

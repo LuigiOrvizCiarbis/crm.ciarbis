@@ -1380,6 +1380,7 @@
       "result": {
         "success": "{{updated}} conversation(s) updated",
         "partial": "{{updated}} updated, {{failed}} skipped",
+        "outsideChannelAccess": "{{count}} belong to channels that person doesn't see.",
         "successDelete": "{{deleted}} conversation(s) deleted",
         "partialDelete": "{{deleted}} deleted, {{failed}} skipped"
       },
@@ -1510,13 +1511,19 @@
     "conversationRail": {
       "label": "Conversation list"
     },
+    "channelAccess": {
+      "title": "Who handles {{name}}?",
+      "description": "Choose who sees the channel and who owns it. If you leave it for later, the account owner keeps it and you can change it in Settings › Team and permissions.",
+      "whoSees": "Who sees the channel",
+      "responsibleHint": "Gets every new chat in the channel and its human handoffs.",
+      "later": "Later",
+      "saved": "Done: {{name}} has an owner"
+    },
     "handoffSettings": {
       "open": "Human handoff",
       "title": "Human handoff",
       "description": "What happens in {{name}} when a customer asks to talk to a person.",
-      "responsible": "Responsible",
-      "noResponsible": "No one (the channel owner)",
-      "responsibleHint": "Gets the handoff only when nobody is assigned to the conversation.",
+      "recipients": "Handoffs go to whoever is assigned the chat and to the channel owner ({{name}}). Pick the owner in Settings › Team and permissions.",
       "whatsappAlert": "Alert the channel number on WhatsApp",
       "whatsappAlertHint": "SI CRM sends an alert to this number, in the WhatsApp Business app.",
       "whatsappAlertUnavailable": "Only available when the number uses the WhatsApp Business app. You will still get the alert in the CRM.",
@@ -1877,7 +1884,29 @@
     "channels": "Channels",
     "channelsCard": {
       "subtitle": "Rename your channels, turn AI on or off, set up handoffs and check contact imports.",
-      "empty": "No channels connected."
+      "empty": "No channels connected.",
+      "responsible": "Owner: {{name}}"
+    },
+    "channelAccess": {
+      "title": "Channel permissions",
+      "description": "Check which channels each person sees and pick each channel's owner: they get every new chat and its handoffs. Owners and Admins see every channel.",
+      "reload": "Reload channel permissions",
+      "loadError": "Couldn't load channel permissions.",
+      "noChannels": "No channels connected.",
+      "member": "Member",
+      "seesAll": "Sees every channel",
+      "seesAllHint": "Their role already shows every channel.",
+      "toggle": "{{user}} sees {{channel}}",
+      "responsible": "Channel owner",
+      "responsibleHint": "Gets new chats",
+      "responsibleOf": "Owner of {{channel}}",
+      "responsibleLocked": "They own this channel: pick another owner before removing it.",
+      "pickResponsible": "Pick an owner",
+      "handOverHint": "Changing the owner only applies to new chats. If you remove a channel from someone, their open chats there go to the channel owner.",
+      "discard": "Discard",
+      "save": "Save changes",
+      "saved": "Channel permissions saved",
+      "saveError": "Couldn't save channel permissions"
     },
     "addChannel": "Add Channel",
     "contactSync": {
@@ -2505,7 +2534,7 @@
       },
       "team": {
         "title": "Team and permissions",
-        "description": "Members, invitations and what each role can do."
+        "description": "Members, invitations, which channels each person sees and what each role can do."
       },
       "branches": {
         "title": "Branches",
@@ -2759,13 +2788,13 @@
       "tags.manage": "Manage tags",
       "tags.attach": "Apply tags",
       "channels.view_any": "View all channels",
-      "channels.view_assigned": "View assigned channels",
+      "channels.view_assigned": "View their checked channels",
       "channels.view": "Open a channel",
       "channels.create": "Create channels",
       "channels.update": "Edit channels",
       "channels.delete": "Delete channels",
       "channels.disconnect": "Disconnect channels",
-      "channels.manage_users": "Manage channel users",
+      "channels.manage_users": "Manage channel permissions",
       "channels.connect_whatsapp": "Connect WhatsApp",
       "channels.connect_mail": "Connect mail channels",
       "ai_config.view": "View AI configuration",
@@ -3287,6 +3316,23 @@
         "label": "ZonaProp: agency found",
         "title": "We found your agency on ZonaProp",
         "body": "Open it to confirm and bring in your properties."
+      },
+      "conversation_created": {
+        "label": "New chats even when they have an owner",
+        "title": "New chat from {{name}} in {{channel}}",
+        "attachment": "Sent an attachment"
+      },
+      "channel_responsible_assigned": {
+        "label": "You become a channel owner",
+        "title": "You now own {{channel}}",
+        "body": "New chats in this channel come to you.",
+        "bodyBy": "{{actor}} picked you: new chats in this channel come to you."
+      },
+      "channel_chats_handed_over": {
+        "label": "Chats from a channel are handed to you",
+        "title": "{{count}} chats from {{channel}} were handed to you",
+        "titleOne": "1 chat from {{channel}} was handed to you",
+        "body": "They belonged to someone who no longer sees the channel."
       },
       "zonaprop_failed": {
         "label": "ZonaProp: search without results",

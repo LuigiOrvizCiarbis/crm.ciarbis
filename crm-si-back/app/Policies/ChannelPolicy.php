@@ -46,9 +46,10 @@ class ChannelPolicy
         return $user->can('channels.disconnect') && $this->canTouch($user, $channel);
     }
 
-    public function manageUsers(User $user, Channel $channel): bool
+    /** Grilla de Ajustes > Equipo: quién ve cada canal y su responsable. */
+    public function manageAccess(User $user): bool
     {
-        return $user->can('channels.manage_users') && $this->canTouch($user, $channel);
+        return $user->can('channels.manage_users');
     }
 
     public function connectWhatsapp(User $user): bool

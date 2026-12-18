@@ -257,6 +257,8 @@ class PermissionCatalog
             'conversations.view_assigned',
             'conversations.view',
             'conversations.send_message',
+            // Lista sólo los canales tildados en Ajustes > Equipo.
+            'channels.view_assigned',
             'messages.view',
             'messages.create',
             'messages.update',

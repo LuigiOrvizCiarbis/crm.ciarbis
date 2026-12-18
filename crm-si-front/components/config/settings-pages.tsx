@@ -22,6 +22,7 @@ import {
 import { AutomationsSettings } from "@/components/config/AutomationsSettings"
 import { BillingTemplatesCard } from "@/components/config/BillingTemplatesCard"
 import { BusinessVerificationCard } from "@/components/config/BusinessVerificationCard"
+import { ChannelPermissionsCard } from "@/components/config/ChannelPermissionsCard"
 import { ChannelsCard } from "@/components/config/ChannelsCard"
 import { DashboardGoalsCard } from "@/components/config/DashboardGoalsCard"
 import { FieldsCard } from "@/components/config/FieldsCard"
@@ -84,6 +85,7 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
     "invitations.create",
     "invitations.revoke",
   ])
+  const canManageChannelAccess = usePermission("channels.manage_users")
   const canViewBranches = usePermission([
     "branches.view_any",
     "branches.view",
@@ -119,11 +121,12 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
             slug: "equipo",
             key: "team",
             icon: UsersRound,
-            visible: canViewRoles || canViewInvitations,
+            visible: canViewRoles || canViewInvitations || canManageChannelAccess,
             multiBlock: true,
             render: () => (
               <>
                 {canViewRoles && <MembersCard />}
+                {canManageChannelAccess && <ChannelPermissionsCard />}
                 {canViewInvitations && <TeamInvitationsCard />}
                 {canViewRoles && <RolesCard />}
               </>
@@ -194,6 +197,7 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
     t,
     canViewRoles,
     canViewInvitations,
+    canManageChannelAccess,
     canViewBranches,
     canManageNavigationLabels,
     canViewPipeline,

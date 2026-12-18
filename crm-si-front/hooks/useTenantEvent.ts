@@ -1,25 +1,17 @@
 import { useEffect, useRef } from "react"
-import { acquireChannel } from "@/lib/pusher"
-import { useAuthStore } from "@/store/useAuthStore"
+import { onTenantEvent } from "@/lib/tenantEvents"
 
-/** Escucha un evento del canal privado del workspace; varios componentes comparten el canal. */
+/**
+ * Escucha un evento en tiempo real del workspace (mensajes, calificador,
+ * grupos). Sólo llegan los de canales que el usuario ve: la suscripción la
+ * maneja useChannelSubscriptions.
+ */
 export function useTenantEvent<T>(event: string, handler: (data: T) => void): void {
   const handlerRef = useRef(handler)
-  const tenantId = useAuthStore((state) => state.user?.tenant_id)
 
   useEffect(() => {
     handlerRef.current = handler
   })
 
-  useEffect(() => {
-    if (!tenantId) return
-    const { channel, release } = acquireChannel(`private-tenant.${tenantId}`)
-    const listener = (data: T) => handlerRef.current(data)
-    channel.bind(event, listener)
-
-    return () => {
-      channel.unbind(event, listener)
-      release()
-    }
-  }, [tenantId, event])
+  useEffect(() => onTenantEvent(event, (data) => handlerRef.current(data as T)), [event])
 }

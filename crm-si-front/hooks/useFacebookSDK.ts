@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error";
+import { ChannelError, ChannelErrorDetail, dispatchChannelConnected } from "@/lib/channel-error";
 
 declare global {
   interface Window {
@@ -61,7 +61,7 @@ export const useFacebookSDK = () => {
       }
 
       if (data.success) {
-        window.dispatchEvent(new CustomEvent("channel-connected"));
+        dispatchChannelConnected(data.channel);
       } else {
         // Los proxies mandan `code` (el front lo traduce); Laravel manda `message`
         // (texto ya redactado para el usuario).

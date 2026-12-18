@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\AssignRoleRequest;
+use App\Models\Channel;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Services\Channels\ChannelAccess;
 use App\Support\RolePayload;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -16,14 +18,23 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 
 class UserController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    /**
+     * Miembros del workspace. Con `channel_id`, sólo quienes ven ese canal:
+     * los únicos a los que se puede asignar uno de sus chats.
+     */
+    public function index(Request $request, ChannelAccess $access): JsonResponse
     {
         $this->authorize('viewAny', User::class);
 
+        $request->validate(['channel_id' => ['sometimes', 'integer']]);
         $tenantId = $request->user()->tenant_id;
+        $viewerIds = $request->filled('channel_id')
+            ? $access->viewerIds(Channel::query()->visibleTo($request->user())->findOrFail($request->integer('channel_id')))
+            : null;
 
         $users = User::query()
             ->withoutGlobalScopes()
+            ->when($viewerIds !== null, fn ($query) => $query->whereKey($viewerIds))
             ->whereHas('memberships', fn ($query) => $query->where('tenant_id', $tenantId)->whereNull('removed_at'))
             ->with(['roles' => fn ($q) => $q->where('roles.tenant_id', $tenantId)])
             ->orderBy('name')
@@ -105,6 +116,8 @@ class UserController extends Controller
 
         $user->syncRoles([$newRoleName]);
         $registrar->forgetCachedPermissions();
+        // El rol define si ve todos los canales o sólo los tildados.
+        app(ChannelAccess::class)->announce($user->id, $tenantId);
 
         $user->load(['roles' => fn ($q) => $q->where('roles.tenant_id', $tenantId)]);
 

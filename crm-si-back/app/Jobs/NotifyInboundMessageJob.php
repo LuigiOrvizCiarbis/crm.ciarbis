@@ -8,6 +8,7 @@ use App\Enums\SenderType;
 use App\Models\Message;
 use App\Services\Notifications\NotificationRecipients;
 use App\Services\Notifications\NotificationService;
+use App\Support\WorkspaceMembers;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
@@ -32,7 +33,7 @@ class NotifyInboundMessageJob implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(NotificationService $notifications, NotificationRecipients $recipients): void
+    public function handle(NotificationService $notifications, NotificationRecipients $recipients, WorkspaceMembers $members): void
     {
         $message = Message::withoutGlobalScopes()
             ->with(['conversation' => fn ($query) => $query->withoutGlobalScopes()->with(['contact', 'channel', 'whatsappGroup'])])
@@ -46,22 +47,44 @@ class NotifyInboundMessageJob implements ShouldQueue
             return;
         }
 
+        $data = [
+            'conversation_id' => $conversation->id,
+            'message_id' => $message->id,
+            'contact_name' => $conversation->isGroup()
+                ? ($conversation->whatsappGroup?->subject ?? $conversation->contact?->name)
+                : ($conversation->contact?->name ?? $conversation->contact?->phone),
+            'channel_type' => $conversation->channel?->type?->value,
+            'channel_name' => $conversation->channel?->name,
+            'message_type' => $message->message_type?->value,
+            'preview' => Str::limit(trim((string) $message->content), 140),
+            'url' => '/chats?chat='.$conversation->id,
+        ];
+
         $notifications->notify(
             $recipients->forConversation($conversation),
             $conversation->tenant_id,
             NotificationType::MESSAGE_RECEIVED,
-            [
-                'conversation_id' => $conversation->id,
-                'message_id' => $message->id,
-                'contact_name' => $conversation->isGroup()
-                    ? ($conversation->whatsappGroup?->subject ?? $conversation->contact?->name)
-                    : ($conversation->contact?->name ?? $conversation->contact?->phone),
-                'channel_type' => $conversation->channel?->type?->value,
-                'message_type' => $message->message_type?->value,
-                'preview' => Str::limit(trim((string) $message->content), 140),
-                'url' => '/chats?chat='.$conversation->id,
-            ],
+            $data,
             'conversation:'.$conversation->id,
         );
+
+        if ($this->opensConversation($message)) {
+            // El default de este aviso depende del rol: se evalúa en el team del workspace.
+            $members->withinTeam($conversation->tenant_id, fn () => $notifications->notify(
+                $recipients->watchersOf($conversation),
+                $conversation->tenant_id,
+                NotificationType::CONVERSATION_CREATED,
+                $data,
+            ));
+        }
+    }
+
+    /** Lead nuevo: el chat no tenía ningún mensaje antes de éste. */
+    private function opensConversation(Message $message): bool
+    {
+        return Message::withoutGlobalScopes()
+            ->where('conversation_id', $message->conversation_id)
+            ->where('id', '<', $message->id)
+            ->doesntExist();
     }
 }

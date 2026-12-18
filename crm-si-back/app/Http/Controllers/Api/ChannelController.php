@@ -19,7 +19,11 @@ class ChannelController extends Controller
         $user = $request->user();
 
         $channels = Channel::query()
-            ->with('whatsappConfig', 'instagramConfig', 'facebookConfig', 'mailConfig', 'user', 'users')
+            ->with([
+                'whatsappConfig', 'instagramConfig', 'facebookConfig', 'mailConfig', 'user',
+                // Sin TenantScope: el responsable puede estar trabajando en otro workspace.
+                'responsible' => fn ($query) => $query->withoutGlobalScopes()->select('id', 'name'),
+            ])
             ->withCount(['conversations as conversations_count' => fn (Builder $query) => $query->visibleTo($user)])
             ->visibleTo($user)
             ->orderBy('name')
@@ -44,55 +48,6 @@ class ChannelController extends Controller
         return $config->enabled ? 'active' : 'paused';
     }
 
-    public function users(Request $request, $id)
-    {
-        $channel = Channel::findOrFail($id);
-        $this->authorize('view', $channel);
-
-        $channel->load('users:id,name,email');
-
-        return response()->json([
-            'data' => $channel->users,
-            'owner' => $channel->user,
-        ]);
-    }
-
-    public function addUser(Request $request, $id)
-    {
-        $channel = Channel::findOrFail($id);
-        $this->authorize('manageUsers', $channel);
-
-        $request->validate([
-            'user_id' => 'required|exists:users,id',
-        ]);
-
-        $channel->users()->syncWithoutDetaching([$request->user_id]);
-
-        return response()->json([
-            'message' => 'Usuario agregado al canal',
-            'users' => $channel->users()->get(['id', 'name', 'email']),
-        ]);
-    }
-
-    public function removeUser(Request $request, $id, $userId)
-    {
-        $channel = Channel::findOrFail($id);
-        $this->authorize('manageUsers', $channel);
-
-        if ($channel->user_id == $userId) {
-            return response()->json([
-                'message' => 'No se puede remover al dueño principal del canal',
-            ], 422);
-        }
-
-        $channel->users()->detach($userId);
-
-        return response()->json([
-            'message' => 'Usuario removido del canal',
-            'users' => $channel->users()->get(['id', 'name', 'email']),
-        ]);
-    }
-
     public function update(Request $request, $id)
     {
         $channel = Channel::findOrFail($id);
@@ -100,24 +55,10 @@ class ChannelController extends Controller
 
         $validated = $request->validate([
             'name' => 'sometimes|required|string|max:255',
-            'handoff_responsible_user_id' => ['sometimes', 'nullable', 'integer'],
             'handoff_whatsapp_alert_enabled' => ['sometimes', 'boolean'],
             'ai_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        // El responsable de derivaciones tiene que poder atender el canal: su
-        // dueño o alguien asignado a él.
-        $responsibleId = $validated['handoff_responsible_user_id'] ?? null;
-        if ($responsibleId !== null) {
-            $isChannelUser = (int) $channel->user_id === (int) $responsibleId
-                || $channel->users()->whereKey($responsibleId)->exists();
-            if (! $isChannelUser) {
-                return response()->json([
-                    'message' => 'El responsable debe pertenecer al canal.',
-                    'errors' => ['handoff_responsible_user_id' => ['El responsable debe pertenecer al canal.']],
-                ], 422);
-            }
-        }
         $channel->update($validated);
 
         return response()->json(['data' => $channel->refresh()]);
@@ -145,24 +86,6 @@ class ChannelController extends Controller
         $channel->update(['branch_id' => $validated['branch_id'] ?? null]);
 
         return response()->json(['data' => $channel->refresh()]);
-    }
-
-    public function syncUsers(Request $request, $id)
-    {
-        $channel = Channel::findOrFail($id);
-        $this->authorize('manageUsers', $channel);
-
-        $request->validate([
-            'user_ids' => 'required|array',
-            'user_ids.*' => 'exists:users,id',
-        ]);
-
-        $channel->users()->sync($request->user_ids);
-
-        return response()->json([
-            'message' => 'Usuarios sincronizados',
-            'users' => $channel->users()->get(['id', 'name', 'email']),
-        ]);
     }
 
     /**

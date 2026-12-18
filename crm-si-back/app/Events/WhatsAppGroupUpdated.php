@@ -12,9 +12,8 @@ class WhatsAppGroupUpdated implements ShouldBroadcastNow
 
     public function broadcastOn(): array
     {
-        return [
-            new PrivateChannel('tenant.'.$this->group->tenant_id),
-        ];
+        // Al canal del CRM del grupo: sólo lo ve quien ve ese canal.
+        return [new PrivateChannel(TenantMessageReceived::channelName((int) $this->group->tenant_id, (int) $this->group->channel_id))];
     }
 
     public function broadcastAs(): string

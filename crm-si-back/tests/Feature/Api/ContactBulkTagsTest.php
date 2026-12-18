@@ -197,6 +197,7 @@ class ContactBulkTagsTest extends TestCase
             'name' => 'WhatsApp',
             'status' => 'active',
         ]);
+        $channel->users()->attach($member->id);
 
         $tag = $this->makeTag($tenant, $owner, 'T');
 

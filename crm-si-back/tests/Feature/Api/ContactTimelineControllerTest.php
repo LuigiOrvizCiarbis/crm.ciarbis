@@ -152,6 +152,7 @@ class ContactTimelineControllerTest extends TestCase
     {
         $member = User::factory()->create(['tenant_id' => $this->tenant->id]);
         $member->assignRole('Member');
+        $this->channel->users()->attach($member->id);
         $contact = $this->makeContact();
 
         Conversation::create([
@@ -184,19 +185,19 @@ class ContactTimelineControllerTest extends TestCase
             ->assertJsonMissing(['name' => 'Hidden task']);
     }
 
-    public function test_timeline_is_available_through_a_shared_conversation(): void
+    public function test_timeline_is_available_through_a_ticked_channel(): void
     {
         $member = User::factory()->create(['tenant_id' => $this->tenant->id]);
         $member->assignRole('Member');
         $contact = $this->makeContact();
 
-        $conversation = Conversation::create([
+        Conversation::create([
             'tenant_id' => $this->tenant->id,
             'channel_id' => $this->channel->id,
             'contact_id' => $contact->id,
             'status' => 'open',
         ]);
-        $conversation->users()->attach($member->id);
+        $this->channel->users()->attach($member->id);
 
         Note::create([
             'tenant_id' => $this->tenant->id,

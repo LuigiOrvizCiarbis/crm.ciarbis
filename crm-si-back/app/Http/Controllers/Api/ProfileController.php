@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -95,9 +96,11 @@ class ProfileController extends Controller
         ]);
 
         $current = $user->notificationPreferences();
-        $types = $current['types'];
+        // Sólo se guarda lo que la persona eligió: los tipos sin tocar siguen
+        // su default, que para chats nuevos depende del rol en cada workspace.
+        $types = (array) ($user->preferences['notifications']['types'] ?? []);
         foreach ($validated['types'] ?? [] as $type => $enabled) {
-            if (array_key_exists($type, $types)) {
+            if (NotificationType::tryFrom($type) !== null) {
                 $types[$type] = (bool) $enabled;
             }
         }
