@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ContactHistoryController;
 use App\Http\Controllers\Api\ContactImportController;
 use App\Http\Controllers\Api\ContactTimelineController;
 use App\Http\Controllers\Api\ConversationAdController;
+use App\Http\Controllers\Api\ConversationBulkController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationTranslationController;
 use App\Http\Controllers\Api\DashboardController;
@@ -96,6 +97,7 @@ use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Services\ConversationBulk\ConversationBulkActions;
 use App\Support\ProductFieldProvisioner;
 use App\Support\RolePayload;
 use App\Support\RoleProvisioner;
@@ -672,6 +674,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('conversations', [ConversationController::class, 'index']);
     Route::get('conversations/counts', [ConversationController::class, 'counts']);
+    Route::get('conversations/bulk-operations/active', [ConversationBulkController::class, 'active']);
+    Route::get('conversations/bulk-operations/{operation}', [ConversationBulkController::class, 'show'])->whereNumber('operation');
     Route::get('conversations/ads', ConversationAdController::class);
     Route::get('mail-intakes', [MailIntakeController::class, 'index']);
     Route::get('mail-intakes/count', [MailIntakeController::class, 'count']);
@@ -681,14 +685,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('mail-intakes/{mailIntake}/restore', [MailIntakeController::class, 'restore']);
     Route::post('mail-intakes/{mailIntake}/approve-and-allow', [MailIntakeController::class, 'approveAndAllow']);
     Route::post('mail-intakes/{mailIntake}/reject-and-block', [MailIntakeController::class, 'rejectAndBlock']);
-    Route::post('conversations/bulk-tags', [ConversationController::class, 'bulkTags']);
-    Route::post('conversations/bulk-assign', [ConversationController::class, 'bulkAssign']);
-    Route::post('conversations/bulk-archive', [ConversationController::class, 'bulkArchive']);
-    Route::post('conversations/bulk-ai-autoreply', [ConversationController::class, 'bulkAiAutoreply']);
-    Route::post('conversations/bulk-delete', [ConversationController::class, 'bulkDelete']);
-    Route::post('conversations/bulk-read', [ConversationController::class, 'bulkMarkRead']);
-    Route::post('conversations/bulk-stage', [ConversationController::class, 'bulkStage']);
-    Route::post('conversations/bulk-broadcast', [ConversationController::class, 'bulkBroadcast']);
+    foreach (ConversationBulkActions::names() as $bulkAction) {
+        Route::post("conversations/bulk-{$bulkAction}", [ConversationBulkController::class, 'store'])->defaults('action', $bulkAction);
+    }
     Route::get('conversations/{conversation}', [ConversationController::class, 'show']);
     Route::get('conversations/{conversation}/ai-draft', [ManualAiDraftController::class, 'show']);
     Route::post('conversations/{conversation}/ai-draft', [ManualAiDraftController::class, 'store']);

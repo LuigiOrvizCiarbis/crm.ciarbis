@@ -31,6 +31,13 @@ import { useToast } from "@/components/Toast"
 import type { ChannelConnectedDetail, ChannelErrorDetail, ConnectedChannel } from "@/lib/channel-error"
 import { hasPermission } from "@/lib/permissions"
 import { formatCount } from "@/lib/format-count"
+import {
+  announceBulkOperation,
+  BULK_CONFIRM_THRESHOLD,
+  BULK_FINISHED_EVENT,
+  BULK_QUEUED_EVENT,
+  describeBulkResult,
+} from "@/lib/conversation-bulk"
 import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
@@ -39,11 +46,10 @@ import { ChatQuickBar } from "@/components/ChatQuickBar"
 import {
   archiveConversation,
   setAiAutoreply,
-  bulkArchiveConversations,
-  bulkAiAutoreplyConversations,
-  bulkDeleteConversations,
-  bulkMarkReadConversations,
-  bulkUpdateConversationStage,
+  BulkSelectionChangedError,
+  runConversationBulkAction,
+  type BulkConversationTarget,
+  type ConversationBulkOperation,
   ConversationUnavailableError,
   getConversationMessages,
   getConversationsCursorPage,
@@ -193,8 +199,20 @@ const CONNECTABLE_BY_SCOPE_TYPE: Record<ScopeChannelType, ConnectableChannel> = 
 }
 
 type BroadcastTarget =
-  | { channelId: number; ids: number[]; skippedCount: number }
-  | { error: "mixedChannels" | "noWhatsApp" }
+  | { channelId: number; target: BulkConversationTarget; count: number | null; skippedCount: number }
+  | { error: "mixedChannels" | "noWhatsApp" | "matchingNeedsSingleNumber" }
+
+/** Acciones de un clic: con muchos chats se confirman antes de aplicarse. */
+type OneClickBulkAction =
+  | { action: "archive"; params: { archived: boolean } }
+  | { action: "read"; params: { read: boolean } }
+  | { action: "ai-autoreply"; params: { enabled: boolean } }
+
+function oneClickBulkKey({ action, params }: OneClickBulkAction): string {
+  if (action === "archive") return params.archived ? "archive" : "unarchive"
+  if (action === "read") return params.read ? "read" : "unread"
+  return params.enabled ? "enableAi" : "disableAi"
+}
 
 /**
  * Canales conectables. Está acá y se mapea en los 3 menús (desktop, móvil y
@@ -599,6 +617,13 @@ export default function ChatsPage() {
 
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedConversationIds, setSelectedConversationIds] = useState<Set<number>>(new Set())
+  // "Todos los que coinciden" con la vista y los filtros: el backend los resuelve al aplicar, también los no cargados.
+  const [allMatching, setAllMatching] = useState(false)
+  // Destildados con "todos los que coinciden": quedan afuera de la acción.
+  const [excludedConversationIds, setExcludedConversationIds] = useState<Set<number>>(new Set())
+  const [pendingBulkConfirm, setPendingBulkConfirm] = useState<OneClickBulkAction | null>(null)
+  // Al eliminar todos, el backend avisó que ya no son los confirmados: se vuelve a preguntar con este número.
+  const [deleteCountOverride, setDeleteCountOverride] = useState<number | null>(null)
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false)
   // Canal recién conectado al que hay que elegirle quién lo ve y su responsable.
@@ -675,23 +700,54 @@ export default function ChatsPage() {
     listFiltersRef.current = listFilters
   }, [listFilters])
 
+  // Vista y filtros: qué chats muestra la lista y sobre cuáles se calcularon los números.
+  const listScopeKey = useMemo(() => JSON.stringify([viewType, listFilters]), [viewType, listFilters])
+
   // Los números de la bandeja (etapas, anuncios y vistas) salen del backend, sobre todos los chats.
   // null mientras llega el primero; undefined si falló (los menús se muestran sin números).
   const [chatCounts, setChatCounts] = useState<ConversationCounts | null | undefined>(null)
+  // Con qué vista y filtros se pidieron: hasta que llega la respuesta nueva quedan los anteriores.
+  const [chatCountsScopeKey, setChatCountsScopeKey] = useState<string | null>(null)
   const [chatCountsVersion, setChatCountsVersion] = useState(0)
   const refreshChatCounts = useCallback(() => setChatCountsVersion((version) => version + 1), [])
   useEffect(() => {
     if (!listReady) return
     const controller = new AbortController()
     getConversationCounts({ view: viewType, filters: listFilters }, controller.signal)
-      .then(setChatCounts)
+      .then((counts) => {
+        setChatCounts(counts)
+        setChatCountsScopeKey(listScopeKey)
+      })
       .catch(() => {
         if (!controller.signal.aborted) setChatCounts(undefined)
       })
     return () => controller.abort()
-  }, [listReady, viewType, listFilters, chatCountsVersion])
+  }, [listReady, viewType, listFilters, listScopeKey, chatCountsVersion])
   // Lo que mostraría la vista actual con los filtros elegidos: el botón "Mostrar N resultados" de los menús.
   const viewResultCount = viewType === "review" ? undefined : chatCounts?.views[viewType]
+  // Para elegir "todos" sólo vale el total de estos filtros: uno viejo mostraría y confirmaría otro número.
+  const matchingTotal = chatCountsScopeKey === listScopeKey ? viewResultCount : undefined
+
+  // Otra vista u otros filtros son otros chats: la selección arranca de nuevo, sin salir del modo selección.
+  const [selectionScope, setSelectionScope] = useState(listScopeKey)
+  if (selectionScope !== listScopeKey) {
+    setSelectionScope(listScopeKey)
+    setSelectedConversationIds(new Set())
+    setAllMatching(false)
+    setExcludedConversationIds(new Set())
+  }
+  // null: todos los que coinciden, pero el total todavía no llegó o no se pudo contar.
+  const selectedCount = allMatching
+    ? (matchingTotal == null ? null : Math.max(matchingTotal - excludedConversationIds.size, 0))
+    : selectedConversationIds.size
+  const hasSelection = selectedCount !== 0
+  const bulkTarget = useMemo<BulkConversationTarget>(
+    () => (allMatching
+      ? { matching: { view: viewType, filters: listFilters }, excludedIds: Array.from(excludedConversationIds) }
+      : { ids: Array.from(selectedConversationIds) }),
+    [allMatching, viewType, listFilters, excludedConversationIds, selectedConversationIds],
+  )
+
   // Cada mensaje puede mover los números (no leídos, derivadas, chats nuevos): se piden de nuevo cuando la ráfaga se calma.
   const countsRefreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const scheduleChatCountsRefresh = useCallback(() => {
@@ -2207,64 +2263,97 @@ export default function ChatsPage() {
     return () => window.removeEventListener("channel-access-changed", onAccessChanged)
   }, [refreshConversations])
 
+  const handleClearSelection = useCallback(() => {
+    setSelectedConversationIds(new Set())
+    setAllMatching(false)
+    setExcludedConversationIds(new Set())
+  }, [])
+
   const handleToggleSelectionMode = useCallback(() => {
     setSelectionMode((prev) => {
-      if (prev) setSelectedConversationIds(new Set())
+      if (prev) handleClearSelection()
       return !prev
     })
     setSelectedConversationId(null)
     router.replace("/chats")
-  }, [router])
+  }, [router, handleClearSelection])
 
   const handleToggleSelectConversation = useCallback((id: number) => {
-    setSelectedConversationIds((prev) => {
+    const toggle = (prev: Set<number>) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
-    })
-  }, [])
+    }
+    // Con "todos los que coinciden", destildar uno lo deja afuera de la acción.
+    if (allMatching) setExcludedConversationIds(toggle)
+    else setSelectedConversationIds(toggle)
+  }, [allMatching])
 
+  const allVisibleSelected = useMemo(
+    () => visibleConversations.length > 0 && visibleConversations.every((c) => selectedConversationIds.has(c.id)),
+    [visibleConversations, selectedConversationIds],
+  )
+  // Lo que la lista muestra tildado: con "todos los que coinciden", los cargados menos los destildados.
+  const checkedConversationIds = useMemo(
+    () => (allMatching
+      ? new Set(visibleConversations.filter((c) => !excludedConversationIds.has(c.id)).map((c) => c.id))
+      : selectedConversationIds),
+    [allMatching, visibleConversations, excludedConversationIds, selectedConversationIds],
+  )
+
+  /** Tilda los chats cargados; si quedan páginas, la barra ofrece ampliar a todos los que coinciden. */
   const handleSelectAllVisible = useCallback(() => {
-    setSelectedConversationIds((prev) => {
-      const allVisibleIds = visibleConversations.map((c) => c.id)
-      const allSelected = allVisibleIds.every((id) => prev.has(id))
-      if (allSelected) {
-        const next = new Set(prev)
-        for (const id of allVisibleIds) next.delete(id)
-        return next
-      }
-      const next = new Set(prev)
-      for (const id of allVisibleIds) next.add(id)
-      return next
-    })
+    setSelectedConversationIds((prev) => new Set([...prev, ...visibleConversations.map((c) => c.id)]))
   }, [visibleConversations])
 
-  const handleClearSelection = useCallback(() => {
+  const handleSelectAllMatching = useCallback(() => {
     setSelectedConversationIds(new Set())
+    setExcludedConversationIds(new Set())
+    setAllMatching(true)
   }, [])
 
   const handleExitSelectionMode = useCallback(() => {
     setSelectionMode(false)
-    setSelectedConversationIds(new Set())
+    handleClearSelection()
+  }, [handleClearSelection])
+
+  /** Marcar como leído mueve el contador de no leídos, que escucha este evento. */
+  const notifyUnreadChanged = useCallback((action: string) => {
+    if (action === "read") window.dispatchEvent(new Event("conversations:unread-changed"))
   }, [])
 
-  const handleBulkArchive = useCallback(async (archive: boolean) => {
-    if (selectedConversationIds.size === 0) return
+  // Una acción en segundo plano terminó (la sigue AppShell): la lista y los contadores se ponen al día.
+  useEffect(() => {
+    const onBulkFinished = () => { void refreshConversations() }
+    window.addEventListener(BULK_FINISHED_EVENT, onBulkFinished)
+    return () => window.removeEventListener(BULK_FINISHED_EVENT, onBulkFinished)
+  }, [refreshConversations])
+
+  /** Aplicada en el pedido: la lista y los contadores se ponen al día y se sale de la selección. */
+  const handleBulkApplied = useCallback(() => {
+    void refreshConversations()
+    handleExitSelectionMode()
+  }, [refreshConversations, handleExitSelectionMode])
+
+  /** Muchos chats: sigue en segundo plano con su avance a la vista; la selección ya se usó. */
+  const handleBulkQueued = useCallback((operation: ConversationBulkOperation) => {
+    announceBulkOperation(BULK_QUEUED_EVENT, operation)
+    handleExitSelectionMode()
+  }, [handleExitSelectionMode])
+
+  const runOneClickBulkAction = useCallback(async ({ action, params }: OneClickBulkAction) => {
+    setPendingBulkConfirm(null)
     setBulkSubmitting(true)
     try {
-      const result = await bulkArchiveConversations({
-        ids: Array.from(selectedConversationIds),
-        archived: archive,
-      })
-      addToast({
-        type: result.failed > 0 ? "info" : "success",
-        title: result.failed > 0
-          ? t("chats.bulk.result.partial", { updated: result.updated, failed: result.failed })
-          : t("chats.bulk.result.success", { updated: result.updated }),
-      })
-      await refreshConversations()
-      handleExitSelectionMode()
+      const outcome = await runConversationBulkAction(action, bulkTarget, params)
+      if (outcome.kind === "queued") {
+        handleBulkQueued(outcome.operation)
+        return
+      }
+      addToast(describeBulkResult(action, outcome.result, t))
+      notifyUnreadChanged(action)
+      handleBulkApplied()
     } catch (err) {
       addToast({
         type: "error",
@@ -2274,25 +2363,41 @@ export default function ChatsPage() {
     } finally {
       setBulkSubmitting(false)
     }
-  }, [selectedConversationIds, addToast, t, refreshConversations, handleExitSelectionMode])
+  }, [bulkTarget, addToast, t, handleBulkQueued, notifyUnreadChanged, handleBulkApplied])
+
+  /** Con muchos chats, o todos los que coinciden, se confirma antes: un clic errado no archiva miles. */
+  const requestOneClickBulkAction = useCallback((pending: OneClickBulkAction) => {
+    if (allMatching || (selectedCount ?? 0) > BULK_CONFIRM_THRESHOLD) setPendingBulkConfirm(pending)
+    else void runOneClickBulkAction(pending)
+  }, [allMatching, selectedCount, runOneClickBulkAction])
+
+  const deleteCount = deleteCountOverride ?? selectedCount
+
+  const handleBulkDeleteOpenChange = useCallback((open: boolean) => {
+    if (bulkSubmitting) return
+    setBulkDeleteOpen(open)
+    if (!open) setDeleteCountOverride(null)
+  }, [bulkSubmitting])
 
   const handleBulkDelete = useCallback(async () => {
-    if (selectedConversationIds.size === 0) return
     setBulkSubmitting(true)
     try {
-      const result = await bulkDeleteConversations({
-        ids: Array.from(selectedConversationIds),
-      })
-      addToast({
-        type: result.failed > 0 ? "info" : "success",
-        title: result.failed > 0
-          ? t("chats.bulk.result.partialDelete", { deleted: result.deleted, failed: result.failed })
-          : t("chats.bulk.result.successDelete", { deleted: result.deleted }),
-      })
-      await refreshConversations()
+      // Eliminar no se deshace: "todos" se aplica sólo si siguen siendo los que se confirmaron.
+      const params = allMatching ? { expected_count: deleteCount ?? 0 } : {}
+      const outcome = await runConversationBulkAction("delete", bulkTarget, params)
       setBulkDeleteOpen(false)
-      handleExitSelectionMode()
+      setDeleteCountOverride(null)
+      if (outcome.kind === "queued") {
+        handleBulkQueued(outcome.operation)
+        return
+      }
+      addToast(describeBulkResult("delete", outcome.result, t))
+      handleBulkApplied()
     } catch (err) {
+      if (err instanceof BulkSelectionChangedError) {
+        setDeleteCountOverride(err.count)
+        return
+      }
       addToast({
         type: "error",
         title: t("chats.bulk.errors.delete"),
@@ -2301,69 +2406,7 @@ export default function ChatsPage() {
     } finally {
       setBulkSubmitting(false)
     }
-  }, [selectedConversationIds, addToast, t, refreshConversations, handleExitSelectionMode])
-
-  const handleBulkAiAutoreply = useCallback(async (enabled: boolean) => {
-    if (selectedConversationIds.size === 0) return
-    setBulkSubmitting(true)
-    try {
-      const result = await bulkAiAutoreplyConversations({
-        ids: Array.from(selectedConversationIds),
-        enabled,
-      })
-      addToast({
-        type: result.failed > 0 ? "info" : "success",
-        title: result.failed > 0
-          ? t("chats.bulk.result.partial", { updated: result.updated, failed: result.failed })
-          : t("chats.bulk.result.success", { updated: result.updated }),
-      })
-      await refreshConversations()
-      handleExitSelectionMode()
-    } catch (err) {
-      addToast({
-        type: "error",
-        title: t("chats.bulk.errors.apply"),
-        description: err instanceof Error ? err.message : "",
-      })
-    } finally {
-      setBulkSubmitting(false)
-    }
-  }, [selectedConversationIds, addToast, t, refreshConversations, handleExitSelectionMode])
-
-  const handleBulkMarkRead = useCallback(async (read: boolean) => {
-    if (selectedConversationIds.size === 0) return
-    setBulkSubmitting(true)
-    try {
-      const result = await bulkMarkReadConversations({
-        ids: Array.from(selectedConversationIds),
-        read,
-      })
-      addToast({
-        type: result.failed > 0 ? "info" : "success",
-        title: result.failed > 0
-          ? t("chats.bulk.result.partial", { updated: result.updated, failed: result.failed })
-          : t("chats.bulk.result.success", { updated: result.updated }),
-      })
-      await refreshConversations()
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("conversations:unread-changed"))
-      }
-      handleExitSelectionMode()
-    } catch (err) {
-      addToast({
-        type: "error",
-        title: t("chats.bulk.errors.apply"),
-        description: err instanceof Error ? err.message : "",
-      })
-    } finally {
-      setBulkSubmitting(false)
-    }
-  }, [selectedConversationIds, addToast, t, refreshConversations, handleExitSelectionMode])
-
-  const allVisibleSelected = useMemo(
-    () => visibleConversations.length > 0 && visibleConversations.every((c) => selectedConversationIds.has(c.id)),
-    [visibleConversations, selectedConversationIds],
-  )
+  }, [allMatching, deleteCount, bulkTarget, addToast, t, handleBulkQueued, handleBulkApplied])
 
   // Destinatarios de la difusión: sólo las conversaciones de WhatsApp de la
   // selección; las de otros canales (o no cargadas en el estado local) se
@@ -2371,10 +2414,22 @@ export default function ChatsPage() {
   // (whatsapp_config), no por canal: varios canales pueden compartir config,
   // así que se compara por config id (igual que el backend).
   const broadcastTarget = useMemo((): BroadcastTarget => {
-    const conversationById = new Map(conversations.map((c) => [c.id, c]))
     const configByChannelId = new Map(
       channels.map((ch) => [ch.id, ch.whatsapp_config?.id ?? null]),
     )
+
+    // Con todos los que coinciden no se sabe de qué canal es cada chat: la
+    // bandeja tiene que mirar un solo número de WhatsApp.
+    if (allMatching) {
+      const scopeChannelIds = listChannelIds ?? channels.map((ch) => ch.id)
+      const scopeConfigIds = new Set(scopeChannelIds.map((id) => configByChannelId.get(id) ?? null))
+      if (scopeChannelIds.length === 0 || scopeConfigIds.size !== 1 || scopeConfigIds.has(null)) {
+        return { error: "matchingNeedsSingleNumber" }
+      }
+      return { channelId: scopeChannelIds[0], target: bulkTarget, count: selectedCount, skippedCount: 0 }
+    }
+
+    const conversationById = new Map(conversations.map((c) => [c.id, c]))
     let commonConfigId: number | null = null
     let channelId: number | null = null
     const ids: number[] = []
@@ -2392,8 +2447,8 @@ export default function ChatsPage() {
       ids.push(id)
     }
     if (channelId === null) return { error: "noWhatsApp" }
-    return { channelId, ids, skippedCount: selectedConversationIds.size - ids.length }
-  }, [selectedConversationIds, conversations, channels])
+    return { channelId, target: { ids }, count: ids.length, skippedCount: selectedConversationIds.size - ids.length }
+  }, [allMatching, listChannelIds, bulkTarget, selectedCount, selectedConversationIds, conversations, channels])
 
   const handleBroadcastClick = useCallback(() => {
     if ("error" in broadcastTarget) {
@@ -2649,7 +2704,9 @@ export default function ChatsPage() {
                     <X className="h-4 w-4" aria-hidden="true" />
                   </Button>
                   <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-sm font-medium tabular-nums" aria-live="polite">
-                    {t(`chats.bulk.selectedCount_${selectedConversationIds.size === 1 ? "one" : "other"}`, { count: selectedConversationIds.size })}
+                    {selectedCount === null
+                      ? t("chats.bulk.allMatching")
+                      : t(`chats.bulk.selectedCount_${selectedCount === 1 ? "one" : "other"}`, { count: formatCount(selectedCount, language) })}
                     {bulkSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label={t("chats.bulk.applying")} />}
                   </span>
                   {visibleConversations.length > 0 && (
@@ -2657,13 +2714,13 @@ export default function ChatsPage() {
                       variant="ghost"
                       size="sm"
                       className="text-muted-foreground"
-                      onClick={selectedConversationIds.size > 0 && allVisibleSelected ? handleClearSelection : handleSelectAllVisible}
+                      onClick={allMatching || allVisibleSelected ? handleClearSelection : handleSelectAllVisible}
                       disabled={bulkSubmitting}
                     >
-                      {selectedConversationIds.size > 0 && allVisibleSelected ? t("chats.bulk.clear") : t("chats.bulk.selectAll")}
+                      {allMatching || allVisibleSelected ? t("chats.bulk.clear") : t("chats.bulk.selectAll")}
                     </Button>
                   )}
-                  {selectedConversationIds.size > 0 && (
+                  {hasSelection && (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -2679,7 +2736,25 @@ export default function ChatsPage() {
                   )}
                 </div>
 
-                  {selectedConversationIds.size > 0 && (
+                  {/* Tildar las cargadas no alcanza a las páginas sin cargar: se ofrece ampliar a todas las que coinciden. */}
+                  {!allMatching && allVisibleSelected && hasMoreConversations && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 px-1 text-sm text-muted-foreground">
+                      <span>{t("chats.bulk.loadedSelected", { count: formatCount(visibleConversations.length, language) })}</span>
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 font-medium"
+                        onClick={handleSelectAllMatching}
+                        disabled={bulkSubmitting}
+                      >
+                        {matchingTotal == null
+                          ? t("chats.bulk.selectAllMatching")
+                          : t("chats.bulk.selectAllMatchingCount", { count: formatCount(matchingTotal, language) })}
+                      </Button>
+                    </div>
+                  )}
+
+                  {hasSelection && (
                     // En el teléfono las acciones se deslizan en una fila: apiladas ocupaban tres renglones.
                     <div className="-mx-2 mt-1.5 flex items-center gap-1 overflow-x-auto border-t border-border px-2 pt-1.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
                       <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkTagsOpen(true)} disabled={bulkSubmitting}>
@@ -2696,7 +2771,13 @@ export default function ChatsPage() {
                           {t("chats.bulk.changeStage")}
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => handleBulkArchive(viewType !== "archived")} disabled={bulkSubmitting}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="gap-1.5"
+                        onClick={() => requestOneClickBulkAction({ action: "archive", params: { archived: viewType !== "archived" } })}
+                        disabled={bulkSubmitting}
+                      >
                         {viewType === "archived" ? <ArchiveRestore className="h-4 w-4" aria-hidden="true" /> : <Archive className="h-4 w-4" aria-hidden="true" />}
                         {viewType === "archived" ? t("chats.bulk.unarchive") : t("chats.bulk.archive")}
                       </Button>
@@ -2709,11 +2790,11 @@ export default function ChatsPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                          <DropdownMenuItem onSelect={() => void handleBulkMarkRead(true)}>
+                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: true } })}>
                             <MailOpen className="mr-2 h-4 w-4" aria-hidden="true" />
                             {t("chats.bulk.read")}
                           </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void handleBulkMarkRead(false)}>
+                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: false } })}>
                             <Mail className="mr-2 h-4 w-4" aria-hidden="true" />
                             {t("chats.bulk.unread")}
                           </DropdownMenuItem>
@@ -2728,11 +2809,11 @@ export default function ChatsPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                          <DropdownMenuItem onSelect={() => void handleBulkAiAutoreply(true)}>
+                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: true } })}>
                             <Bot className="mr-2 h-4 w-4 text-ai" aria-hidden="true" />
                             {t("chats.bulk.enableAi")}
                           </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => void handleBulkAiAutoreply(false)}>
+                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: false } })}>
                             <Bot className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                             {t("chats.bulk.disableAi")}
                           </DropdownMenuItem>
@@ -2779,7 +2860,7 @@ export default function ChatsPage() {
                 selectedConversationId={selectedConversationId}
                 onConversationClick={handleConversationClick}
                 selectionMode={selectionMode}
-                selectedIds={selectedConversationIds}
+                selectedIds={checkedConversationIds}
                 onToggleSelect={handleToggleSelectConversation}
                 showChannelLabel={listMixesChannels}
                 messageResults={messageSearchResults}
@@ -3117,48 +3198,52 @@ export default function ChatsPage() {
       <BulkTagsConversationsDialog
         open={bulkTagsOpen}
         onOpenChange={setBulkTagsOpen}
-        selectedIds={Array.from(selectedConversationIds)}
-        onSuccess={() => {
-          refreshConversations()
-          handleExitSelectionMode()
-        }}
+        target={bulkTarget}
+        count={selectedCount}
+        onSuccess={handleBulkApplied}
+        onQueued={handleBulkQueued}
       />
 
       <BulkAssignConversationsDialog
         open={bulkAssignOpen}
         onOpenChange={setBulkAssignOpen}
-        selectedIds={Array.from(selectedConversationIds)}
-        onSuccess={() => {
-          refreshConversations()
-          handleExitSelectionMode()
-        }}
+        target={bulkTarget}
+        count={selectedCount}
+        onSuccess={handleBulkApplied}
+        onQueued={handleBulkQueued}
       />
 
       {bulkStageOpen ? (
         <BulkStageDialog
           open
           onOpenChange={setBulkStageOpen}
-          description={t("chats.bulk.stage.subtitle", { count: selectedConversationIds.size })}
+          description={selectedCount === null
+            ? t("chats.bulk.stage.subtitleAll")
+            : t("chats.bulk.stage.subtitle", { count: formatCount(selectedCount, language) })}
           hint={t("chats.bulk.stage.hint")}
           defaultPipelineOnly
-          onApply={(stageId, value) => bulkUpdateConversationStage({ ids: Array.from(selectedConversationIds), pipeline_stage_id: stageId, value })}
-          onSuccess={() => {
-            refreshConversations()
-            handleExitSelectionMode()
+          onApply={async (stageId, value) => {
+            const outcome = await runConversationBulkAction("stage", bulkTarget, { pipeline_stage_id: stageId, value })
+            if (outcome.kind === "queued") {
+              handleBulkQueued(outcome.operation)
+              return null
+            }
+            const { updated = 0, failed, failures = [] } = outcome.result
+            return { updated, failed, failures }
           }}
+          onSuccess={handleBulkApplied}
         />
       ) : null}
 
       <BroadcastDialog
         open={broadcastOpen}
         onOpenChange={setBroadcastOpen}
-        selectedIds={"error" in broadcastTarget ? [] : broadcastTarget.ids}
+        target={"error" in broadcastTarget ? { ids: [] } : broadcastTarget.target}
+        count={"error" in broadcastTarget ? 0 : broadcastTarget.count}
         skippedCount={"error" in broadcastTarget ? 0 : broadcastTarget.skippedCount}
         channelId={"error" in broadcastTarget ? null : broadcastTarget.channelId}
-        onSuccess={() => {
-          refreshConversations()
-          handleExitSelectionMode()
-        }}
+        onSuccess={handleBulkApplied}
+        onQueued={handleBulkQueued}
       />
 
       <NewGroupDialog
@@ -3186,12 +3271,39 @@ export default function ChatsPage() {
       <MailConnectDialog open={isMailConnectOpen} onOpenChange={setMailConnectOpen} />
       <ChannelAccessDialog channel={accessChannel} onClose={() => setAccessChannel(null)} />
 
-      <AlertDialog open={bulkDeleteOpen} onOpenChange={(open) => { if (!bulkSubmitting) setBulkDeleteOpen(open) }}>
+      {pendingBulkConfirm && (
+        <AlertDialog open onOpenChange={(open) => { if (!open) setPendingBulkConfirm(null) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t(`chats.bulk.confirm.${oneClickBulkKey(pendingBulkConfirm)}`)}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {/* Sólo "todos los que coinciden" llega a chats sin cargar; tildados a mano son los de la lista. */}
+                {selectedCount === null
+                  ? t("chats.bulk.confirm.countAll")
+                  : t(`chats.bulk.confirm.${allMatching ? "countMatching" : "count"}_${selectedCount === 1 ? "one" : "other"}`, { count: formatCount(selectedCount, language) })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("chats.bulk.dialog.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void runOneClickBulkAction(pendingBulkConfirm)}>
+                {t("chats.bulk.confirm.apply")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={handleBulkDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("chats.bulk.deleteConfirmTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t(`chats.bulk.deleteConfirmDesc_${selectedConversationIds.size === 1 ? "one" : "other"}`, { count: selectedConversationIds.size })}
+              {deleteCountOverride !== null && (
+                <span className="mb-1 block font-medium text-foreground">{t("chats.bulk.deleteSelectionChanged")}</span>
+              )}
+              {deleteCount === null
+                ? t("chats.bulk.deleteConfirmDescAll")
+                : t(`chats.bulk.deleteConfirmDesc_${deleteCount === 1 ? "one" : "other"}`, { count: formatCount(deleteCount, language) })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

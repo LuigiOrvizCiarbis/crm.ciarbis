@@ -1366,6 +1366,10 @@
       "selectMode": "Select",
       "exitSelection": "Exit selection",
       "selectAll": "Select all",
+      "allMatching": "All matching",
+      "loadedSelected": "The {{count}} loaded conversations are selected.",
+      "selectAllMatching": "Select all matching",
+      "selectAllMatchingCount": "Select all {{count}} chats",
       "editTags": "Tags",
       "assign": "Assign",
       "changeStage": "Stage",
@@ -1389,10 +1393,40 @@
         "apply": "Error applying changes",
         "delete": "Error deleting conversations"
       },
+      "confirm": {
+        "archive": "Archive the selected conversations?",
+        "unarchive": "Unarchive the selected conversations?",
+        "read": "Mark the selected conversations as read?",
+        "unread": "Mark the selected conversations as unread?",
+        "enableAi": "Turn on AI for the selected conversations?",
+        "disableAi": "Turn off AI for the selected conversations?",
+        "count_one": "This applies to 1 conversation.",
+        "count_other": "This applies to {{count}} conversations.",
+        "countMatching_one": "This applies to 1 conversation matching the view and filters.",
+        "countMatching_other": "This applies to {{count}} conversations, including those the list hasn't loaded yet.",
+        "countAll": "This applies to every conversation matching the view and filters, including those the list hasn't loaded yet.",
+        "apply": "Apply"
+      },
+      "progress": {
+        "tags": "Updating tags on {{count}} chats…",
+        "assign": "Assigning {{count}} chats…",
+        "archive": "Archiving {{count}} chats…",
+        "unarchive": "Unarchiving {{count}} chats…",
+        "read": "Marking {{count}} chats as read…",
+        "unread": "Marking {{count}} chats as unread…",
+        "enableAi": "Turning on AI for {{count}} chats…",
+        "disableAi": "Turning off AI for {{count}} chats…",
+        "delete": "Deleting {{count}} chats…",
+        "stage": "Changing the stage of {{count}} chats…",
+        "broadcast": "Preparing the broadcast to {{count}} chats…",
+        "counter": "{{processed}} of {{total}}",
+        "failed": "The bulk action couldn't finish"
+      },
       "dialog": {
         "tagsTitle": "Bulk edit tags",
         "assignTitle": "Assign conversations",
         "subtitle": "{{count}} conversation(s) selected",
+        "subtitleAll": "Every conversation matching the view and filters",
         "actionLabel": "Action",
         "action_add": "Add",
         "action_remove": "Remove",
@@ -1414,6 +1448,7 @@
       "broadcast": "Broadcast",
       "stage": {
         "subtitle": "{{count}} selected conversation(s)",
+        "subtitleAll": "Every conversation matching the view and filters",
         "hint": "Chats with an opportunity in the default pipeline move it to this stage; the rest take the stage with a new opportunity."
       },
       "selectedCount_one": "{{count}} selected",
@@ -1423,7 +1458,9 @@
       "read": "Read",
       "unread": "Unread",
       "deleteConfirmDesc_one": "You are about to delete 1 conversation. This cannot be undone.",
-      "deleteConfirmDesc_other": "You are about to delete {{count}} conversations. This cannot be undone."
+      "deleteConfirmDesc_other": "You are about to delete {{count}} conversations. This cannot be undone.",
+      "deleteConfirmDescAll": "You are about to delete every conversation matching the view and filters. This cannot be undone.",
+      "deleteSelectionChanged": "The selection changed since you picked it."
     },
     "broadcast": {
       "dialog": {
@@ -1438,6 +1475,8 @@
         "unsupportedHint": "Unavailable: requires parameters outside the body",
         "params": "Parameters",
         "send": "Send to {{count}}",
+        "sendAll": "Send to all",
+        "subtitleAll": "A template will be sent to every matching conversation",
         "media": {
           "document": "Document (PDF)",
           "image": "Image",
@@ -1467,7 +1506,8 @@
         "sync": "Error syncing templates",
         "apply": "Error sending broadcast",
         "mixedChannels": "The selected WhatsApp conversations belong to different numbers: pick conversations from a single number to send a broadcast",
-        "noWhatsApp": "Select at least one WhatsApp conversation to send a broadcast"
+        "noWhatsApp": "Select at least one WhatsApp conversation to send a broadcast",
+        "matchingNeedsSingleNumber": "To broadcast to every matching conversation, pick a single WhatsApp number in the inbox channels"
       }
     },
     "aiBooking": {

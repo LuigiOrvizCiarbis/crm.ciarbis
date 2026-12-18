@@ -19,24 +19,34 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useToast } from "@/components/Toast"
 import {
-  bulkUpdateConversationTags,
-  type BulkConversationTagAction,
+  runConversationBulkAction,
+  type BulkConversationTarget,
+  type ConversationBulkOperation,
 } from "@/lib/api/conversations"
 import { getTags, type Tag } from "@/lib/api/tags"
+import { describeBulkResult } from "@/lib/conversation-bulk"
 import { cn } from "@/lib/utils"
+
+type BulkConversationTagAction = "add" | "remove" | "replace"
 
 interface BulkTagsConversationsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  selectedIds: number[]
+  target: BulkConversationTarget
+  /** null: todos los que coinciden, sin el total (no se pudo contar). */
+  count: number | null
   onSuccess: () => void
+  /** Muchos chats: la acción sigue en segundo plano y la página muestra su avance. */
+  onQueued: (operation: ConversationBulkOperation) => void
 }
 
 export function BulkTagsConversationsDialog({
   open,
   onOpenChange,
-  selectedIds,
+  target,
+  count,
   onSuccess,
+  onQueued,
 }: BulkTagsConversationsDialogProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -47,8 +57,6 @@ export function BulkTagsConversationsDialog({
   const [selectedTagIds, setSelectedTagIds] = useState<Set<number>>(new Set())
   const [query, setQuery] = useState("")
   const [submitting, setSubmitting] = useState(false)
-
-  const count = selectedIds.length
 
   useEffect(() => {
     if (!open) return
@@ -101,34 +109,23 @@ export function BulkTagsConversationsDialog({
   }
 
   const canApply =
-    !submitting && count > 0 && (action === "replace" || selectedTagIds.size > 0)
+    !submitting && count !== 0 && (action === "replace" || selectedTagIds.size > 0)
 
   const handleApply = async () => {
     if (!canApply) return
     setSubmitting(true)
     try {
-      const result = await bulkUpdateConversationTags({
-        ids: selectedIds,
+      const outcome = await runConversationBulkAction("tags", target, {
         action,
         tag_ids: Array.from(selectedTagIds),
       })
 
-      if (result.failed > 0) {
-        addToast({
-          type: "info",
-          title: t("chats.bulk.result.partial", {
-            updated: result.updated,
-            failed: result.failed,
-          }),
-        })
-      } else {
-        addToast({
-          type: "success",
-          title: t("chats.bulk.result.success", { updated: result.updated }),
-        })
-      }
-
       onOpenChange(false)
+      if (outcome.kind === "queued") {
+        onQueued(outcome.operation)
+        return
+      }
+      addToast(describeBulkResult("tags", outcome.result, t))
       onSuccess()
     } catch (err) {
       addToast({
@@ -154,7 +151,7 @@ export function BulkTagsConversationsDialog({
         <DialogHeader>
           <DialogTitle>{t("chats.bulk.dialog.tagsTitle")}</DialogTitle>
           <DialogDescription>
-            {t("chats.bulk.dialog.subtitle", { count })}
+            {count === null ? t("chats.bulk.dialog.subtitleAll") : t("chats.bulk.dialog.subtitle", { count })}
           </DialogDescription>
         </DialogHeader>
 
