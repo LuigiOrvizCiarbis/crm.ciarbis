@@ -1,14 +1,17 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { differenceInCalendarDays, parseISO } from "date-fns"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useIsOwner, usePermission } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 import { getChannels } from "@/lib/api/channels"
-import type { DashboardPeriodo } from "@/lib/api/dashboard"
+import { getDashboardBroadcasts, type DashboardBroadcastOption, type DashboardPeriodo } from "@/lib/api/dashboard"
 import { getPipelines, type Pipeline } from "@/lib/api/pipeline"
+import { getTags, type Tag } from "@/lib/api/tags"
 import { fetchUsers, type SystemUser } from "@/lib/api/users"
 import type { Channel } from "@/data/types"
 import { useBranchesStore } from "@/store/useBranchesStore"
@@ -17,6 +20,17 @@ import { useBranchesStore } from "@/store/useBranchesStore"
 export const ALL = "todos"
 /** El embudo principal, sin conocer su id todavía: el backend lo resuelve. */
 export const DEFAULT_PIPELINE = "default"
+
+/** Rango del período "personalizado", en yyyy-MM-dd. */
+export interface DashboardRange {
+  desde: string
+  hasta: string
+}
+
+/** El backend rechaza rangos invertidos o de más de 366 días; acá se evita pedirlos. */
+function isValidRange({ desde, hasta }: DashboardRange): boolean {
+  return desde !== "" && hasta !== "" && desde <= hasta && differenceInCalendarDays(parseISO(hasta), parseISO(desde)) <= 365
+}
 
 interface DashboardCompactHeaderProps {
   periodo: DashboardPeriodo
@@ -29,6 +43,12 @@ interface DashboardCompactHeaderProps {
   onPipelineChange: (value: string) => void
   sucursal: string
   onSucursalChange: (value: string) => void
+  etiqueta: string
+  onEtiquetaChange: (value: string) => void
+  difusion: string
+  onDifusionChange: (value: string) => void
+  range: DashboardRange
+  onRangeChange: (range: DashboardRange) => void
   /** El usuario tiene un orden propio de secciones: ofrece volver al de fábrica. */
   customized: boolean
   onResetOrder: () => void
@@ -36,7 +56,7 @@ interface DashboardCompactHeaderProps {
 
 const triggerClass = "h-9 w-full text-sm sm:w-auto sm:min-w-[9.5rem]"
 
-export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCanalChange, owner, onOwnerChange, pipeline, onPipelineChange, sucursal, onSucursalChange, customized, onResetOrder }: DashboardCompactHeaderProps) {
+export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCanalChange, owner, onOwnerChange, pipeline, onPipelineChange, sucursal, onSucursalChange, etiqueta, onEtiquetaChange, difusion, onDifusionChange, range, onRangeChange, customized, onResetOrder }: DashboardCompactHeaderProps) {
   const { t } = useTranslation()
   const canViewTeam = usePermission("analytics.view_team")
   const isOwner = useIsOwner()
@@ -47,6 +67,20 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   const [channels, setChannels] = useState<Channel[]>([])
   const [team, setTeam] = useState<SystemUser[]>([])
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
+  const [tags, setTags] = useState<Tag[]>([])
+  const [broadcasts, setBroadcasts] = useState<DashboardBroadcastOption[]>([])
+  // Borrador de las fechas: un rango inválido se muestra pero no se aplica al Panel.
+  const [draft, setDraft] = useState<DashboardRange>(range)
+  const [syncedRange, setSyncedRange] = useState<DashboardRange>(range)
+  if (syncedRange !== range) {
+    setSyncedRange(range)
+    setDraft(range)
+  }
+  const draftValid = isValidRange(draft)
+  const changeDraft = (next: DashboardRange) => {
+    setDraft(next)
+    if (isValidRange(next)) onRangeChange(next)
+  }
 
   // Los filtros son opcionales: si la lista no carga, el control no aparece y el Panel sigue con
   // "todos". El backend sólo acepta IDs numéricos, así que no hay opciones fijas posibles.
@@ -59,6 +93,22 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   useEffect(() => {
     let cancelled = false
     getPipelines().then((items) => { if (!cancelled) setPipelines(items) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    getTags().then((items) => { if (!cancelled) setTags(items) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  // Sólo las campañas que ya empezaron a enviarse. Sin permiso para ver plantillas el pedido
+  // falla y el filtro no aparece.
+  useEffect(() => {
+    let cancelled = false
+    getDashboardBroadcasts()
+      .then((items) => { if (!cancelled) setBroadcasts(items) })
+      .catch(() => {})
     return () => { cancelled = true }
   }, [])
 
@@ -77,10 +127,20 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   const showPipeline = pipelines.length > 1
   const showChannel = channels.length > 1
   const showOwner = canViewTeam && team.length > 1
-  const filterCount = 1 + Number(showBranch) + Number(showPipeline) + Number(showChannel) + Number(showOwner)
-  // En el teléfono van de a dos por fila; con una cantidad impar, el primero ocupa la fila entera.
-  const first = showBranch ? "branch" : showPipeline ? "pipeline" : "periodo"
-  const spanIfFirst = (key: typeof first) => filterCount > 1 && filterCount % 2 === 1 && first === key && "col-span-2"
+  const showTag = tags.length > 0
+  const showBroadcast = broadcasts.length > 0
+  const showDates = periodo === "personalizado"
+  // En el teléfono van de a dos por fila; en un grupo impar, el primero ocupa la fila entera.
+  // La fila de fechas ocupa siempre la fila entera: parte los filtros en dos grupos.
+  const visible = { branch: showBranch, pipeline: showPipeline, periodo: true, channel: showChannel, owner: showOwner, tag: showTag, broadcast: showBroadcast }
+  type FilterKey = keyof typeof visible
+  const before = (["branch", "pipeline", "periodo"] as const).filter((key) => visible[key])
+  const after = (["channel", "owner", "tag", "broadcast"] as const).filter((key) => visible[key])
+  const groups: FilterKey[][] = showDates ? [before, after] : [[...before, ...after]]
+  // Solo, sin nada más en la grilla, el período queda a media fila (como siempre).
+  const gridItems = before.length + after.length + Number(showDates)
+  const fullRow = new Set(gridItems > 1 ? groups.filter((group) => group.length % 2 === 1).map((group) => group[0]) : [])
+  const spanIfFirst = (key: FilterKey) => fullRow.has(key) && "col-span-2"
   // "default" no es una opción del menú: se muestra como el embudo principal.
   const pipelineValue = pipeline === DEFAULT_PIPELINE ? String(pipelines.find((item) => item.is_default)?.id ?? "") : pipeline
 
@@ -96,7 +156,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
           )}
         </div>
 
-        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor. */}
+        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor, etiqueta, difusión. */}
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           {showBranch && (
             <Select value={sucursal} onValueChange={onSucursalChange}>
@@ -136,15 +196,43 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
             <SelectContent>
               <SelectItem value="hoy">{t("dashboard.filters.today")}</SelectItem>
               <SelectItem value="esta-semana">{t("dashboard.filters.thisWeek")}</SelectItem>
+              <SelectItem value="esta-quincena">{t("dashboard.filters.thisFortnight")}</SelectItem>
               <SelectItem value="este-mes">{t("dashboard.filters.thisMonth")}</SelectItem>
               <SelectItem value="este-trimestre">{t("dashboard.filters.thisQuarter")}</SelectItem>
               <SelectItem value="este-ano">{t("dashboard.filters.thisYear")}</SelectItem>
+              <SelectItem value="personalizado">{t("dashboard.filters.custom")}</SelectItem>
             </SelectContent>
           </Select>
 
+          {showDates && (
+            <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
+              <div className="flex items-center gap-2">
+                <Input
+                  type="date"
+                  className="h-9 w-full sm:w-auto"
+                  aria-label={t("dashboard.filters.from")}
+                  aria-invalid={!draftValid || undefined}
+                  value={draft.desde}
+                  max={draft.hasta || undefined}
+                  onChange={(event) => changeDraft({ ...draft, desde: event.target.value })}
+                />
+                <Input
+                  type="date"
+                  className="h-9 w-full sm:w-auto"
+                  aria-label={t("dashboard.filters.to")}
+                  aria-invalid={!draftValid || undefined}
+                  value={draft.hasta}
+                  min={draft.desde || undefined}
+                  onChange={(event) => changeDraft({ ...draft, hasta: event.target.value })}
+                />
+              </div>
+              {!draftValid && <p role="alert" className="text-xs text-destructive">{t("dashboard.filters.invalidRange")}</p>}
+            </div>
+          )}
+
           {showChannel && (
             <Select value={canal} onValueChange={onCanalChange}>
-              <SelectTrigger className={triggerClass} aria-label={t("dashboard.filters.channel")}>
+              <SelectTrigger className={cn(triggerClass, spanIfFirst("channel"))} aria-label={t("dashboard.filters.channel")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -158,13 +246,41 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showOwner && (
             <Select value={owner} onValueChange={onOwnerChange}>
-              <SelectTrigger className={triggerClass} aria-label={t("dashboard.filters.salesperson")}>
+              <SelectTrigger className={cn(triggerClass, spanIfFirst("owner"))} aria-label={t("dashboard.filters.salesperson")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>{t("dashboard.filters.allTeam")}</SelectItem>
                 {team.map((user) => (
                   <SelectItem key={user.id} value={String(user.id)}>{user.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {showTag && (
+            <Select value={etiqueta} onValueChange={onEtiquetaChange}>
+              <SelectTrigger className={cn(triggerClass, spanIfFirst("tag"))} aria-label={t("dashboard.filters.tag")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("dashboard.filters.allTags")}</SelectItem>
+                {tags.map((tag) => (
+                  <SelectItem key={tag.id} value={String(tag.id)}>{tag.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {showBroadcast && (
+            <Select value={difusion} onValueChange={onDifusionChange}>
+              <SelectTrigger className={cn(triggerClass, spanIfFirst("broadcast"))} aria-label={t("dashboard.filters.broadcast")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t("dashboard.filters.allBroadcasts")}</SelectItem>
+                {broadcasts.map((campaign) => (
+                  <SelectItem key={campaign.id} value={String(campaign.id)}>{campaign.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

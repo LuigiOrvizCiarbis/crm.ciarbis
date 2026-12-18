@@ -309,7 +309,16 @@
       "thisWeek": "Esta semana",
       "thisMonth": "Este mes",
       "thisQuarter": "Este trimestre",
-      "thisYear": "Este año"
+      "thisYear": "Este año",
+      "thisFortnight": "Esta quincena",
+      "custom": "Personalizado",
+      "from": "Desde",
+      "to": "Hasta",
+      "invalidRange": "Elegí un rango de hasta 366 días, con «Desde» igual o anterior a «Hasta».",
+      "tag": "Etiqueta",
+      "allTags": "Todas las etiquetas",
+      "broadcast": "Difusión",
+      "allBroadcasts": "Todas las difusiones"
     },
     "layout": {
       "moveSection": "Mover sección {{name}}",
@@ -423,6 +432,34 @@
       "noWins": "Sin oportunidades ganadas en este período.",
       "noTasks": "Sin tareas con vencimiento en este período."
     },
+    "sellers": {
+      "title": "Vendedores",
+      "description": "Conversaciones que respondió cada vendedor, en qué etapa están hoy y cuántas cerró.",
+      "teamAttended": "Atendidas por el equipo",
+      "teamWon": "Ganadas",
+      "teamEffectiveness": "Efectividad del equipo",
+      "rank": "#",
+      "seller": "Vendedor",
+      "attended": "Atendidas",
+      "won": "Ganadas",
+      "lost": "Perdidas",
+      "effectiveness": "Efectividad",
+      "funnelTitle": "Embudo de {{name}}",
+      "funnelHint": "Etapa actual de las conversaciones atendidas en el período.",
+      "funnelLabel": "Embudo de {{name}}: {{attended}} atendidas",
+      "withoutStage": "Sin etapa",
+      "responded": "Respondidas por período",
+      "respondedHint": "Cada conversación cuenta una vez por período; el total no repite conversaciones.",
+      "total": "Total",
+      "granularity": "Agrupar por",
+      "day": "Día",
+      "week": "Semana",
+      "fortnight": "Quincena",
+      "month": "Mes",
+      "dayUnavailable": "Para rangos de más de {{days}} días se agrupa por semana.",
+      "empty": "Nadie respondió conversaciones en este período.",
+      "unknownUser": "Usuario eliminado"
+    },
     "ai": {
       "title": "IA y automatizaciones",
       "ignoredFilters": "No depende del vendedor ni del embudo.",
@@ -476,7 +513,8 @@
     "errors": {
       "loadFailed": "No se pudieron cargar las métricas",
       "retry": "Reintentar",
-      "branchesFailed": "No se pudo cargar la comparación por sucursal."
+      "branchesFailed": "No se pudo cargar la comparación por sucursal.",
+      "sellersFailed": "No se pudieron cargar las métricas por vendedor."
     }
   },
   "tenant": {

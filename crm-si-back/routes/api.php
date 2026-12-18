@@ -462,6 +462,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('dashboard/goals', [DashboardController::class, 'goals']);
     Route::put('dashboard/goals', [DashboardController::class, 'updateGoals']);
     Route::get('dashboard/branches', [DashboardController::class, 'branches']);
+    Route::get('dashboard/sellers', [DashboardController::class, 'sellers']);
+    Route::get('dashboard/broadcasts', [DashboardController::class, 'broadcasts']);
 
     Route::get('tags/{tag}/usage', [TagController::class, 'usage']);
     Route::apiResource('tags', TagController::class);

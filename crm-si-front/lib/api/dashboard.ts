@@ -1,9 +1,11 @@
 export type DashboardPeriodo =
   | "hoy"
   | "esta-semana"
+  | "esta-quincena"
   | "este-mes"
   | "este-trimestre"
-  | "este-ano";
+  | "este-ano"
+  | "personalizado";
 
 export interface DashboardStage {
   id: number;
@@ -164,6 +166,13 @@ export interface DashboardFilters {
   pipeline?: string | number | null;
   /** Id de la sucursal; sin valor, todas las que el usuario puede ver. */
   sucursal?: string | number | null;
+  /** Rango propio (yyyy-MM-dd), sólo con periodo "personalizado". */
+  desde?: string | null;
+  hasta?: string | null;
+  /** Id de etiqueta. */
+  etiqueta?: string | number | null;
+  /** Id de la campaña de difusión. */
+  difusion?: string | number | null;
 }
 
 export class DashboardApiError extends Error {
@@ -177,7 +186,7 @@ export class DashboardApiError extends Error {
 function dashboardQuery(filters: DashboardFilters): string {
   const params = new URLSearchParams();
   if (filters.periodo) params.set("periodo", filters.periodo);
-  for (const key of ["canal", "owner", "pipeline", "sucursal"] as const) {
+  for (const key of ["canal", "owner", "pipeline", "sucursal", "desde", "hasta", "etiqueta", "difusion"] as const) {
     const value = filters[key];
     if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   }
@@ -232,6 +241,85 @@ export async function getBranchComparison(filters: DashboardFilters): Promise<Br
   }
 
   return ((await res.json()).data ?? []) as BranchComparisonRow[];
+}
+
+/** Campaña que ya empezó a enviarse, como opción del filtro de difusión. */
+export interface DashboardBroadcastOption {
+  id: number;
+  name: string;
+}
+
+/** Todas las difusiones que ya salieron, sin paginar. Sin `templates.view` responde 403. */
+export async function getDashboardBroadcasts(): Promise<DashboardBroadcastOption[]> {
+  const res = await fetch("/api/dashboard/broadcasts", {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new DashboardApiError(body?.message || `Broadcast options failed (${res.status})`, res.status);
+  }
+
+  return ((await res.json()).data ?? []) as DashboardBroadcastOption[];
+}
+
+export type SellerGranularity = "dia" | "semana" | "quincena" | "mes";
+
+export interface DashboardSellerBucket {
+  /** Primer día del período (yyyy-MM-dd), recortado al inicio del rango. */
+  key: string;
+  start: string;
+  end: string;
+}
+
+export interface DashboardSellerStage {
+  id: number;
+  name: string;
+  pipeline_id: number;
+  pipeline_name: string;
+  outcome: "won" | "lost" | null;
+}
+
+export interface DashboardSellerRow {
+  user_id: number;
+  /** null cuando el usuario ya no existe. */
+  name: string | null;
+  rank: number;
+  attended: number;
+  won: number;
+  lost: number;
+  without_stage: number;
+  effectiveness: number;
+  /** Alineado con `buckets`. */
+  responded: number[];
+  /** Alineado con `stages`. */
+  funnel: { stage_id: number; count: number; percent: number }[];
+}
+
+export interface DashboardSellers {
+  /** La efectiva: "dia" pasa a "semana" en rangos largos. */
+  granularity: SellerGranularity;
+  buckets: DashboardSellerBucket[];
+  stages: DashboardSellerStage[];
+  totals: { attended: number; won: number; lost: number; effectiveness: number };
+  sellers: DashboardSellerRow[];
+  range: { start: string; end: string; periodo: DashboardPeriodo };
+}
+
+export async function getDashboardSellers(filters: DashboardFilters, granularity: SellerGranularity): Promise<DashboardSellers> {
+  const qs = dashboardQuery(filters);
+  const res = await fetch(`/api/dashboard/sellers${qs}${qs ? "&" : "?"}agrupar=${granularity}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new DashboardApiError(body?.message || `Seller metrics failed (${res.status})`, res.status);
+  }
+
+  return (await res.json()) as DashboardSellers;
 }
 
 async function goalsRequest(init?: RequestInit): Promise<DashboardGoals> {
