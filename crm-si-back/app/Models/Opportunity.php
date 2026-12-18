@@ -117,6 +117,21 @@ class Opportunity extends Model
             }
         });
 
+        // Historial de etapas. created/updated (no saved + wasRecentlyCreated:
+        // ese flag sigue en true en los saves siguientes de la misma instancia).
+        // En updated getOriginal() todavía tiene la etapa anterior.
+        static::created(function (Opportunity $opportunity): void {
+            if ($opportunity->pipeline_stage_id !== null) {
+                self::recordStageChange($opportunity, null, null);
+            }
+        });
+        static::updated(function (Opportunity $opportunity): void {
+            if ($opportunity->wasChanged('pipeline_stage_id')) {
+                $from = $opportunity->getOriginal('pipeline_stage_id');
+                self::recordStageChange($opportunity, $from !== null ? (int) $from : null, $opportunity->stage_set_by);
+            }
+        });
+
         // La etapa del chat refleja la de su oportunidad en el pipeline
         // predeterminado (con varias, la última movida). Se actualiza vía
         // Eloquent para que dispare conversation.stage_changed.
@@ -171,6 +186,21 @@ class Opportunity extends Model
 
             $conversation->update(['pipeline_stage_id' => $nextStageId]);
         });
+    }
+
+    private static function recordStageChange(Opportunity $opportunity, ?int $from, ?string $setBy): void
+    {
+        OpportunityStageChange::create([
+            'tenant_id' => $opportunity->tenant_id,
+            'opportunity_id' => $opportunity->id,
+            'pipeline_id' => $opportunity->pipeline_id,
+            'conversation_id' => $opportunity->conversation_id,
+            'from_stage_id' => $from,
+            'to_stage_id' => $opportunity->pipeline_stage_id,
+            'assigned_to' => $opportunity->assigned_to,
+            'changed_by' => Auth::id(),
+            'set_by' => $setBy,
+        ]);
     }
 
     /**

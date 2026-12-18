@@ -9,7 +9,9 @@ use App\Enums\TaskStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\DashboardGoalsRequest;
 use App\Http\Requests\Api\DashboardMetricsRequest;
+use App\Http\Requests\Api\DashboardSellersRequest;
 use App\Models\Branch;
+use App\Models\BroadcastCampaign;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -20,6 +22,7 @@ use App\Models\Task;
 use App\Models\Tenant;
 use App\Services\Dashboard\AiImpactReport;
 use App\Services\Dashboard\RevenueReport;
+use App\Services\Dashboard\SellerReport;
 use App\Support\DashboardScope;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,7 +42,7 @@ class DashboardController extends Controller
         $user = $request->user();
         abort_unless($user->can('analytics.view'), 403);
 
-        [$rangeStart, $rangeEnd] = $this->resolveRange($request->periodo());
+        [$rangeStart, $rangeEnd] = $request->range();
         [$previousStart, $previousEnd] = $this->resolvePreviousRange($rangeStart, $rangeEnd);
         $ranges = ['current' => [$rangeStart, $rangeEnd], 'previous' => [$previousStart, $previousEnd]];
 
@@ -109,6 +112,25 @@ class DashboardController extends Controller
         );
     }
 
+    /**
+     * Opciones del filtro de difusión: todas las campañas que ya empezaron a
+     * enviarse (las demás no tienen conversaciones), sin paginar, sólo id y nombre.
+     */
+    public function broadcasts(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->can('analytics.view') && $user->can('templates.view'), 403);
+
+        $campaigns = BroadcastCampaign::query()
+            ->whereNotNull('started_at')
+            ->orderByDesc('started_at')
+            ->orderByDesc('id')
+            ->toBase()
+            ->get(['id', 'name']);
+
+        return response()->json(['data' => $campaigns]);
+    }
+
     public function goals(Request $request): JsonResponse
     {
         abort_unless($request->user()->can('analytics.view'), 403);
@@ -146,17 +168,39 @@ class DashboardController extends Controller
             abort(403);
         }
 
-        [$from, $to] = $this->resolveRange($request->periodo());
+        [$from, $to] = $request->range();
         // Cada fila ya es una sucursal: el filtro de sucursal no aplica acá.
         $scope = $request->dashboardScope()->withoutBranch();
         $tenantId = $user->tenant_id;
 
-        $cacheKey = "branches.dashboard.{$tenantId}.".md5((string) json_encode([$request->periodo(), get_object_vars($scope)]));
+        $cacheKey = "branches.dashboard.{$tenantId}.".md5((string) json_encode([$from->toDateTimeString(), $to->toDateTimeString(), get_object_vars($scope)]));
         $data = Cache::remember($cacheKey, 60, fn () => $this->branchComparison($tenantId, $from, $to, $scope));
 
         return response()->json([
             'data' => $data,
             'meta' => ['periodo' => $request->periodo(), 'pipeline_id' => $scope->pipelineId],
+        ]);
+    }
+
+    /**
+     * Conversaciones que respondió cada vendedor, su etapa actual y la efectividad
+     * de cierre. Sin `analytics.view_team` el alcance ya fuerza la fila propia.
+     */
+    public function sellers(DashboardSellersRequest $request, SellerReport $report): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->can('analytics.view'), 403);
+
+        [$from, $to] = $request->range();
+        $scope = $request->dashboardScope();
+
+        return response()->json([
+            ...$report->build($from, $to, $scope, $request->granularity(), $this->selectedStages($scope->pipelineId), $user->tenant_id),
+            'range' => [
+                'start' => $from->toIso8601String(),
+                'end' => $to->toIso8601String(),
+                'periodo' => $request->periodo(),
+            ],
         ]);
     }
 
@@ -605,22 +649,6 @@ class DashboardController extends Controller
             'cycle_time_days' => $tenant->cycle_time_goal_days,
             'revenue_monthly' => $tenant->revenue_goal_monthly !== null ? (float) $tenant->revenue_goal_monthly : null,
         ];
-    }
-
-    /**
-     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
-     */
-    private function resolveRange(string $periodo): array
-    {
-        $now = CarbonImmutable::now();
-
-        return match ($periodo) {
-            'hoy' => [$now->startOfDay(), $now->endOfDay()],
-            'esta-semana' => [$now->startOfWeek(), $now->endOfWeek()],
-            'este-trimestre' => [$now->firstOfQuarter()->startOfDay(), $now->lastOfQuarter()->endOfDay()],
-            'este-ano' => [$now->startOfYear(), $now->endOfYear()],
-            default => [$now->startOfMonth(), $now->endOfMonth()],
-        };
     }
 
     /**

@@ -71,7 +71,7 @@ class ActivityStats implements Tool
     }
 
     /**
-     * Mismo criterio que DashboardController::resolveRange.
+     * Mismo criterio que DashboardMetricsRequest::range.
      *
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */

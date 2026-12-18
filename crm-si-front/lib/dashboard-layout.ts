@@ -1,6 +1,6 @@
 import { arrayMove } from "@dnd-kit/sortable"
 
-export type DashboardModuleId = "kpis" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "ai" | "branches"
+export type DashboardModuleId = "kpis" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "sellers" | "ai" | "branches"
 export type DashboardModuleWidth = "full" | "half"
 
 /**
@@ -14,6 +14,7 @@ export const DASHBOARD_MODULES: readonly { id: DashboardModuleId; width: Dashboa
   { id: "channels", width: "half", titleKey: "dashboard.channels.title" },
   { id: "revenue", width: "full", titleKey: "dashboard.revenue.title" },
   { id: "efficiency", width: "full", titleKey: "dashboard.efficiency.title" },
+  { id: "sellers", width: "full", titleKey: "dashboard.sellers.title" },
   { id: "ai", width: "full", titleKey: "dashboard.ai.title" },
   { id: "branches", width: "full", titleKey: "sucursales.dashboard.title" },
 ]
