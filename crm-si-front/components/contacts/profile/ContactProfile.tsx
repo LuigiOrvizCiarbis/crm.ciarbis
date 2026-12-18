@@ -296,6 +296,26 @@ export function ContactProfile({
     </div>
   )
 
+  // Prioridad del contacto (la misma de la bandeja de chats): visible y editable desde el perfil.
+  const priorityControl = (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5">
+      <Flag className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      <span aria-hidden="true" className="size-2 rounded-full bg-muted-foreground" style={currentPriority?.color ? { backgroundColor: currentPriority.color } : undefined} />
+      <select
+        aria-label={t("chats.priorityLabel")}
+        value={currentPriority ? String(currentPriority.id) : ""}
+        onChange={(event) => void handlePriority(event.target.value)}
+        disabled={savingPriority || priorities.length === 0 || !canUpdateContact}
+        className="max-w-36 bg-transparent text-sm text-foreground focus-visible:outline-none"
+        data-testid="profile-priority"
+      >
+        {priorities.map((priority) => (
+          <option key={priority.id} value={String(priority.id)}>{priority.name}</option>
+        ))}
+      </select>
+    </span>
+  )
+
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", variant === "page" && "rounded-xl border border-border bg-card")} data-testid="contact-profile">
       {/* Cabecera: quién es, prioridad y acciones del perfil. */}
@@ -315,22 +335,6 @@ export function ContactProfile({
             {[contact.phone, contact.email].filter(Boolean).join(" · ") || "—"}
           </p>
         </div>
-        <label className="flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground" title={t("chats.priorityLabel")}>
-          <Flag className="size-3.5" aria-hidden="true" />
-          <span className="sr-only">{t("chats.priorityLabel")}</span>
-          <span aria-hidden="true" className="size-2 rounded-full bg-muted-foreground" style={currentPriority?.color ? { backgroundColor: currentPriority.color } : undefined} />
-          <select
-            aria-label={t("chats.priorityLabel")}
-            value={currentPriority ? String(currentPriority.id) : ""}
-            onChange={(event) => void handlePriority(event.target.value)}
-            disabled={savingPriority || priorities.length === 0 || !canUpdateContact}
-            className="max-w-28 bg-transparent text-sm text-foreground focus-visible:outline-none"
-          >
-            {priorities.map((priority) => (
-              <option key={priority.id} value={String(priority.id)}>{priority.name}</option>
-            ))}
-          </select>
-        </label>
         {variant === "drawer" && onOpenFullPage && (
           <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2" onClick={onOpenFullPage} title={t("contactProfile.openFullPage")} aria-label={t("contactProfile.openFullPage")}>
             <Maximize2 className="size-4" aria-hidden="true" />
@@ -358,6 +362,7 @@ export function ContactProfile({
           <section>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("contactProfile.sections.data")}</h3>
             <dl>
+              {field(t("chats.priorityLabel"), priorityControl)}
               {field(t("contactProfile.fields.firstName"), firstName, "profile-first-name")}
               {field(t("contactProfile.fields.lastName"), lastName)}
               {field(t("contactProfile.fields.position"), textOf(custom.puesto))}
