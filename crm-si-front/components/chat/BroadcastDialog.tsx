@@ -18,7 +18,12 @@ import {
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useToast } from "@/components/Toast"
-import { bulkBroadcastConversations } from "@/lib/api/conversations"
+import {
+  runConversationBulkAction,
+  type BulkConversationTarget,
+  type ConversationBulkOperation,
+} from "@/lib/api/conversations"
+import { describeBulkResult } from "@/lib/conversation-bulk"
 import { getTemplates, syncTemplates, uploadTemplateMedia } from "@/lib/api/templates"
 import {
   buildSendComponents,
@@ -45,20 +50,27 @@ import { templateCategoryClass } from "@/lib/whatsapp-templates"
 interface BroadcastDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  selectedIds: number[]
+  /** Destinatarios: los de WhatsApp de la selección, o todos los que coinciden. */
+  target: BulkConversationTarget
+  /** null: todos los que coinciden, sin el total (no se pudo contar). */
+  count: number | null
   /** Conversaciones de la selección que no son de WhatsApp y no reciben la difusión. */
   skippedCount: number
   channelId: number | null
   onSuccess: () => void
+  /** Muchos chats: la difusión se encola en segundo plano y la página muestra su avance. */
+  onQueued: (operation: ConversationBulkOperation) => void
 }
 
 export function BroadcastDialog({
   open,
   onOpenChange,
-  selectedIds,
+  target,
+  count,
   skippedCount,
   channelId,
   onSuccess,
+  onQueued,
 }: BroadcastDialogProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -75,8 +87,6 @@ export function BroadcastDialog({
   const [mediaFilename, setMediaFilename] = useState("")
   const [query, setQuery] = useState("")
   const [submitting, setSubmitting] = useState(false)
-
-  const count = selectedIds.length
 
   useEffect(() => {
     if (!open) return
@@ -150,7 +160,7 @@ export function BroadcastDialog({
 
   const canApply =
     !submitting &&
-    count > 0 &&
+    count !== 0 &&
     selected !== null &&
     (selectedMediaFormat === null || mediaFile !== null || normalizedMediaUrl !== null || hasDefaultHeader) &&
     !mediaUrlInvalid &&
@@ -175,28 +185,17 @@ export function BroadcastDialog({
       const resolvedValues = paramValues.map((v, i) => resolveParamValue(paramSources[i], v))
       const components = buildSendComponents(selected.components, resolvedValues, headerMedia)
 
-      const result = await bulkBroadcastConversations({
-        ids: selectedIds,
+      const outcome = await runConversationBulkAction("broadcast", target, {
         template_id: selected.id,
         components,
       })
 
-      if (result.failed > 0) {
-        addToast({
-          type: "info",
-          title: t("chats.broadcast.result.partial", {
-            queued: result.queued,
-            failed: result.failed,
-          }),
-        })
-      } else {
-        addToast({
-          type: "success",
-          title: t("chats.broadcast.result.success", { queued: result.queued }),
-        })
-      }
-
       onOpenChange(false)
+      if (outcome.kind === "queued") {
+        onQueued(outcome.operation)
+        return
+      }
+      addToast(describeBulkResult("broadcast", outcome.result, t))
       onSuccess()
     } catch (err) {
       addToast({
@@ -228,7 +227,7 @@ export function BroadcastDialog({
             {selected ? selected.name : t("chats.broadcast.dialog.title")}
           </DialogTitle>
           <DialogDescription>
-            {t("chats.broadcast.dialog.subtitle", { count })}
+            {count === null ? t("chats.broadcast.dialog.subtitleAll") : t("chats.broadcast.dialog.subtitle", { count })}
             {skippedCount > 0 && (
               <span className="block">{t("chats.broadcast.dialog.skipped", { count: skippedCount })}</span>
             )}
@@ -442,7 +441,7 @@ export function BroadcastDialog({
           </Button>
           <Button onClick={handleApply} disabled={!canApply}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {t("chats.broadcast.dialog.send", { count })}
+            {count === null ? t("chats.broadcast.dialog.sendAll") : t("chats.broadcast.dialog.send", { count })}
           </Button>
         </DialogFooter>
       </DialogContent>

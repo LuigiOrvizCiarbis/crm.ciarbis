@@ -1366,6 +1366,10 @@
       "selectMode": "Seleccionar",
       "exitSelection": "Salir de la selección",
       "selectAll": "Seleccionar todas",
+      "allMatching": "Todas las que coinciden",
+      "loadedSelected": "Se seleccionaron las {{count}} cargadas.",
+      "selectAllMatching": "Seleccionar todas las que coinciden",
+      "selectAllMatchingCount": "Seleccionar los {{count}} chats",
       "editTags": "Etiquetas",
       "assign": "Asignar",
       "changeStage": "Etapa",
@@ -1389,10 +1393,40 @@
         "apply": "Error al aplicar cambios",
         "delete": "Error al eliminar conversaciones"
       },
+      "confirm": {
+        "archive": "¿Archivar las conversaciones seleccionadas?",
+        "unarchive": "¿Desarchivar las conversaciones seleccionadas?",
+        "read": "¿Marcar las conversaciones seleccionadas como leídas?",
+        "unread": "¿Marcar las conversaciones seleccionadas como no leídas?",
+        "enableAi": "¿Activar la IA en las conversaciones seleccionadas?",
+        "disableAi": "¿Desactivar la IA en las conversaciones seleccionadas?",
+        "count_one": "Se aplica a 1 conversación.",
+        "count_other": "Se aplica a {{count}} conversaciones.",
+        "countMatching_one": "Se aplica a 1 conversación que coincide con la vista y los filtros.",
+        "countMatching_other": "Se aplica a {{count}} conversaciones, también a las que la lista todavía no cargó.",
+        "countAll": "Se aplica a todas las conversaciones que coinciden con la vista y los filtros, también a las que la lista todavía no cargó.",
+        "apply": "Aplicar"
+      },
+      "progress": {
+        "tags": "Actualizando las etiquetas de {{count}} chats…",
+        "assign": "Asignando {{count}} chats…",
+        "archive": "Archivando {{count}} chats…",
+        "unarchive": "Desarchivando {{count}} chats…",
+        "read": "Marcando {{count}} chats como leídos…",
+        "unread": "Marcando {{count}} chats como no leídos…",
+        "enableAi": "Activando la IA en {{count}} chats…",
+        "disableAi": "Desactivando la IA en {{count}} chats…",
+        "delete": "Eliminando {{count}} chats…",
+        "stage": "Cambiando la etapa de {{count}} chats…",
+        "broadcast": "Preparando la difusión a {{count}} chats…",
+        "counter": "{{processed}} de {{total}}",
+        "failed": "La acción en lote no pudo terminar"
+      },
       "dialog": {
         "tagsTitle": "Editar etiquetas en lote",
         "assignTitle": "Asignar conversaciones",
         "subtitle": "{{count}} conversación(es) seleccionadas",
+        "subtitleAll": "Todas las conversaciones que coinciden con la vista y los filtros",
         "actionLabel": "Acción",
         "action_add": "Agregar",
         "action_remove": "Quitar",
@@ -1414,6 +1448,7 @@
       "broadcast": "Difusión",
       "stage": {
         "subtitle": "{{count}} conversación(es) seleccionadas",
+        "subtitleAll": "Todas las conversaciones que coinciden con la vista y los filtros",
         "hint": "Los chats con una oportunidad en el embudo predeterminado la mueven a esta etapa; los demás toman la etapa con una oportunidad nueva."
       },
       "selectedCount_one": "{{count}} seleccionada",
@@ -1423,7 +1458,9 @@
       "read": "Leídas",
       "unread": "No leídas",
       "deleteConfirmDesc_one": "Vas a eliminar 1 conversación. Esta acción no se puede deshacer.",
-      "deleteConfirmDesc_other": "Vas a eliminar {{count}} conversaciones. Esta acción no se puede deshacer."
+      "deleteConfirmDesc_other": "Vas a eliminar {{count}} conversaciones. Esta acción no se puede deshacer.",
+      "deleteConfirmDescAll": "Vas a eliminar todas las conversaciones que coinciden con la vista y los filtros. Esta acción no se puede deshacer.",
+      "deleteSelectionChanged": "La selección cambió desde que la elegiste."
     },
     "broadcast": {
       "dialog": {
@@ -1438,6 +1475,8 @@
         "unsupportedHint": "No disponible: requiere parámetros fuera del cuerpo",
         "params": "Parámetros",
         "send": "Enviar a {{count}}",
+        "sendAll": "Enviar a todas",
+        "subtitleAll": "Se enviará una plantilla a todas las conversaciones que coinciden",
         "media": {
           "document": "Documento (PDF)",
           "image": "Imagen",
@@ -1467,7 +1506,8 @@
         "sync": "Error sincronizando plantillas",
         "apply": "Error enviando la difusión",
         "mixedChannels": "Las conversaciones de WhatsApp seleccionadas son de distintos números: elegí las de un solo número para enviar una difusión",
-        "noWhatsApp": "Seleccioná al menos una conversación de WhatsApp para enviar una difusión"
+        "noWhatsApp": "Seleccioná al menos una conversación de WhatsApp para enviar una difusión",
+        "matchingNeedsSingleNumber": "Para enviar una difusión a todas las que coinciden, elegí un solo número de WhatsApp en los canales de la bandeja"
       }
     },
     "aiBooking": {
