@@ -215,7 +215,6 @@ export function ChannelsCard() {
         ...row,
         channel: {
           ...row.channel,
-          handoff_responsible_user_id: updated.handoff_responsible_user_id ?? null,
           handoff_whatsapp_alert_enabled: updated.handoff_whatsapp_alert_enabled ?? row.channel.handoff_whatsapp_alert_enabled,
         },
       }))
@@ -305,7 +304,7 @@ export function ChannelsCard() {
       onStartEdit={canUpdate && connectedRow ? () => startEditing(channel) : undefined}
       onSubmitEdit={() => void submitEditing(channel.id)}
       onCancelEdit={cancelEditing}
-      onOpenHandoff={canUpdate && connectedRow ? () => setHandoffTarget(channel) : undefined}
+      onOpenHandoff={canUpdate && connectedRow && channel.type === ChannelType.WHATSAPP ? () => setHandoffTarget(channel) : undefined}
       onSyncMail={canUpdate && connectedRow && channel.type === ChannelType.MAIL ? () => void syncMail(channel.id) : undefined}
       syncingMail={syncingId === channel.id}
       onDisconnect={canDisconnect && connectedRow ? () => setDisconnectTarget(channel) : undefined}
@@ -466,6 +465,7 @@ function ChannelRow({ row, editing, draftName, onDraftChange, onStartEdit, onSub
         <p className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <span>{getChannelDisplayName(channel.type)}</span>
           {identifier && <><span aria-hidden="true">•</span><span className="truncate font-mono tabular-nums">{identifier}</span></>}
+          {connected && channel.responsible && <><span aria-hidden="true">•</span><span className="truncate">{t("settings.channelsCard.responsible", { name: channel.responsible.name })}</span></>}
           {!connected && <><span aria-hidden="true">•</span><span>{t("chats.disconnectedLabel")}</span></>}
         </p>
       </div>

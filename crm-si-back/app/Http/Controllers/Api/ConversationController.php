@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdReferralResource;
 use App\Jobs\SendBroadcastMessageJob;
 use App\Models\AdReferral;
+use App\Models\Channel;
 use App\Models\Conversation;
 use App\Models\ManualAiDraft;
 use App\Models\Message;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Models\WhatsAppTemplate;
 use App\Rules\TemplateHeaderMediaLinks;
 use App\Services\AiTypingIndicatorService;
+use App\Services\Channels\ChannelAccess;
 use App\Services\ConversationStageService;
 use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
@@ -29,6 +31,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 class ConversationController extends Controller
@@ -446,9 +449,24 @@ class ConversationController extends Controller
     }
 
     /**
+     * Sólo se asigna a quien ve el canal del chat: si no, quedaría a cargo de
+     * una conversación que no puede abrir.
+     *
+     * @param  list<int>  $userIds
+     */
+    private function assertSeeChannel(ChannelAccess $access, Conversation $conversation, array $userIds, string $field): void
+    {
+        $channel = Channel::withoutGlobalScopes()->findOrFail($conversation->channel_id);
+
+        if (array_diff($userIds, $access->viewerIds($channel)) !== []) {
+            throw ValidationException::withMessages([$field => 'Sólo se puede asignar el chat a quien ve su canal.']);
+        }
+    }
+
+    /**
      * Asignar/derivar usuarios a una conversación
      */
-    public function assignUsers(Request $request, $id)
+    public function assignUsers(Request $request, ChannelAccess $access, $id)
     {
         $conversation = Conversation::where('id', $id)->firstOrFail();
         $this->authorize('assign', $conversation);
@@ -457,6 +475,7 @@ class ConversationController extends Controller
             'user_ids' => 'required|array',
             'user_ids.*' => 'exists:users,id',
         ]);
+        $this->assertSeeChannel($access, $conversation, array_map('intval', $request->user_ids), 'user_ids');
         $currentUserId = auth()->id();
 
         // Sincronizar usuarios con pivot data
@@ -482,7 +501,7 @@ class ConversationController extends Controller
     /**
      * Agregar un usuario adicional a la conversación
      */
-    public function addUser(Request $request, $id)
+    public function addUser(Request $request, ChannelAccess $access, $id)
     {
         $conversation = Conversation::where('id', $id)->firstOrFail();
         $this->authorize('assign', $conversation);
@@ -490,6 +509,7 @@ class ConversationController extends Controller
         $request->validate([
             'user_id' => 'required|exists:users,id',
         ]);
+        $this->assertSeeChannel($access, $conversation, [(int) $request->user_id], 'user_id');
         $currentUserId = auth()->id();
 
         $wasAssigned = (int) $conversation->assigned_to === (int) $request->user_id
@@ -727,7 +747,7 @@ class ConversationController extends Controller
         ]);
     }
 
-    public function bulkAssign(Request $request): JsonResponse
+    public function bulkAssign(Request $request, ChannelAccess $access): JsonResponse
     {
         $user = $request->user();
         $tenantId = $user->tenant_id;
@@ -744,7 +764,15 @@ class ConversationController extends Controller
 
         $conversations = Conversation::query()->whereIn('id', $validated['ids'])->get();
 
-        $authorized = $conversations->filter(fn (Conversation $conversation) => $user->can('assign', $conversation));
+        // Los chats de canales que el usuario elegido no ve cuentan como fallidos.
+        $assigneeId = (int) $validated['user_id'];
+        $seesChannel = Channel::withoutGlobalScopes()
+            ->whereKey($conversations->pluck('channel_id')->unique()->values())
+            ->get()
+            ->mapWithKeys(fn (Channel $channel) => [$channel->id => $access->canView($channel, $assigneeId)]);
+
+        [$inSeenChannels, $outsideChannels] = $conversations->partition(fn (Conversation $conversation) => $seesChannel->get($conversation->channel_id, false));
+        $authorized = $inSeenChannels->filter(fn (Conversation $conversation) => $user->can('assign', $conversation));
 
         foreach ($authorized as $conversation) {
             $conversation->update(['assigned_to' => $validated['user_id']]);
@@ -756,6 +784,8 @@ class ConversationController extends Controller
         return response()->json([
             'updated' => $authorized->count(),
             'failed' => count($validated['ids']) - $authorized->count(),
+            // Parte de `failed`: chats de canales que la persona elegida no ve.
+            'outside_channel_access' => $outsideChannels->count(),
             'assigned_to' => $validated['user_id'],
         ]);
     }

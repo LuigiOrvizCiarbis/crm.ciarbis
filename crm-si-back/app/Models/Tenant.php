@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 
 class Tenant extends Model
@@ -82,6 +83,31 @@ class Tenant extends Model
     public function ownerRole(): BelongsTo
     {
         return $this->belongsTo(Role::class, 'owner_role_id');
+    }
+
+    /**
+     * Owner activo del workspace (el más antiguo si hay varios): responsable
+     * por defecto de los canales nuevos.
+     */
+    public function ownerUserId(?int $exceptUserId = null): ?int
+    {
+        if ($this->owner_role_id === null) {
+            return null;
+        }
+
+        $id = DB::table('model_has_roles')
+            ->join('tenant_memberships', function ($join) {
+                $join->on('tenant_memberships.user_id', '=', 'model_has_roles.model_id')
+                    ->on('tenant_memberships.tenant_id', '=', 'model_has_roles.tenant_id');
+            })
+            ->where('model_has_roles.tenant_id', $this->id)
+            ->where('model_has_roles.role_id', $this->owner_role_id)
+            ->where('model_has_roles.model_type', User::class)
+            ->whereNull('tenant_memberships.removed_at')
+            ->when($exceptUserId !== null, fn ($query) => $query->where('model_has_roles.model_id', '!=', $exceptUserId))
+            ->min('model_has_roles.model_id');
+
+        return $id === null ? null : (int) $id;
     }
 
     /**

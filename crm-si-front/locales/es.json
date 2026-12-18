@@ -1380,6 +1380,7 @@
       "result": {
         "success": "{{updated}} conversación(es) actualizadas",
         "partial": "{{updated}} actualizadas, {{failed}} omitidas",
+        "outsideChannelAccess": "{{count}} son de canales que esa persona no ve.",
         "successDelete": "{{deleted}} conversación(es) eliminadas",
         "partialDelete": "{{deleted}} eliminadas, {{failed}} omitidas"
       },
@@ -1510,13 +1511,19 @@
     "conversationRail": {
       "label": "Lista de conversaciones"
     },
+    "channelAccess": {
+      "title": "¿Quién atiende {{name}}?",
+      "description": "Elegí quién ve el canal y su responsable. Si lo dejás para después, queda el owner de la cuenta y lo cambiás en Ajustes › Equipo y permisos.",
+      "whoSees": "Quién ve el canal",
+      "responsibleHint": "Recibe cada chat nuevo del canal y sus derivaciones a humano.",
+      "later": "Más tarde",
+      "saved": "Listo: {{name}} ya tiene responsable"
+    },
     "handoffSettings": {
       "open": "Derivaciones a humano",
       "title": "Derivaciones a humano",
       "description": "Qué pasa en {{name}} cuando un cliente pide hablar con una persona.",
-      "responsible": "Responsable",
-      "noResponsible": "Sin responsable (el dueño del canal)",
-      "responsibleHint": "Recibe la derivación sólo si la conversación no tiene a nadie asignado.",
+      "recipients": "La derivación le llega a quien tiene el chat asignado y al responsable del canal ({{name}}). El responsable se elige en Ajustes › Equipo y permisos.",
       "whatsappAlert": "Avisar por WhatsApp al número del canal",
       "whatsappAlertHint": "SI CRM le manda una alerta a este número, en la app WhatsApp Business.",
       "whatsappAlertUnavailable": "Disponible sólo si el número usa la app WhatsApp Business. Igual vas a recibir el aviso en el CRM.",
@@ -1877,7 +1884,29 @@
     "channels": "Canales",
     "channelsCard": {
       "subtitle": "Renombrá tus canales, prendé o apagá la IA, configurá las derivaciones y revisá la importación de contactos.",
-      "empty": "No hay canales conectados."
+      "empty": "No hay canales conectados.",
+      "responsible": "Responsable: {{name}}"
+    },
+    "channelAccess": {
+      "title": "Permisos por canal",
+      "description": "Tildá qué canales ve cada persona y elegí el responsable de cada canal: recibe cada chat nuevo y sus derivaciones. Owner y Admin ven todos.",
+      "reload": "Recargar permisos por canal",
+      "loadError": "No se pudieron cargar los permisos por canal.",
+      "noChannels": "No hay canales conectados.",
+      "member": "Miembro",
+      "seesAll": "Ve todos los canales",
+      "seesAllHint": "Su rol ya le muestra todos los canales.",
+      "toggle": "{{user}} ve {{channel}}",
+      "responsible": "Responsable",
+      "responsibleHint": "Recibe los chats nuevos",
+      "responsibleOf": "Responsable de {{channel}}",
+      "responsibleLocked": "Es el responsable del canal: elegí otro antes de quitárselo.",
+      "pickResponsible": "Elegí un responsable",
+      "handOverHint": "Cambiar el responsable sólo aplica a los chats nuevos. Si le sacás un canal a alguien, sus chats abiertos ahí pasan al responsable.",
+      "discard": "Descartar",
+      "save": "Guardar cambios",
+      "saved": "Permisos por canal guardados",
+      "saveError": "No se pudieron guardar los permisos por canal"
     },
     "addChannel": "Agregar canal",
     "contactSync": {
@@ -2505,7 +2534,7 @@
       },
       "team": {
         "title": "Equipo y permisos",
-        "description": "Miembros, invitaciones y qué puede hacer cada rol."
+        "description": "Miembros, invitaciones, qué canales ve cada uno y qué puede hacer cada rol."
       },
       "branches": {
         "title": "Sucursales",
@@ -2759,13 +2788,13 @@
       "tags.manage": "Gestionar etiquetas",
       "tags.attach": "Aplicar etiquetas",
       "channels.view_any": "Ver todos los canales",
-      "channels.view_assigned": "Ver canales asignados",
+      "channels.view_assigned": "Ver sus canales tildados",
       "channels.view": "Abrir un canal",
       "channels.create": "Crear canales",
       "channels.update": "Editar canales",
       "channels.delete": "Eliminar canales",
       "channels.disconnect": "Desconectar canales",
-      "channels.manage_users": "Gestionar usuarios del canal",
+      "channels.manage_users": "Gestionar permisos por canal",
       "channels.connect_whatsapp": "Conectar WhatsApp",
       "channels.connect_mail": "Conectar canales de email",
       "ai_config.view": "Ver configuración de IA",
@@ -3287,6 +3316,23 @@
         "label": "ZonaProp: inmobiliaria encontrada",
         "title": "Encontramos tu inmobiliaria en ZonaProp",
         "body": "Entrá para confirmar y traer tus propiedades."
+      },
+      "conversation_created": {
+        "label": "Chats nuevos aunque tengan responsable",
+        "title": "Chat nuevo de {{name}} en {{channel}}",
+        "attachment": "Envió un archivo adjunto"
+      },
+      "channel_responsible_assigned": {
+        "label": "Pasás a ser responsable de un canal",
+        "title": "Ahora sos responsable de {{channel}}",
+        "body": "Los chats nuevos de este canal te llegan a vos.",
+        "bodyBy": "{{actor}} te eligió: los chats nuevos de este canal te llegan a vos."
+      },
+      "channel_chats_handed_over": {
+        "label": "Te pasan chats de un canal",
+        "title": "Te pasaron {{count}} chats de {{channel}}",
+        "titleOne": "Te pasaron 1 chat de {{channel}}",
+        "body": "Eran de alguien que dejó de ver el canal."
       },
       "zonaprop_failed": {
         "label": "ZonaProp: búsqueda sin resultado",

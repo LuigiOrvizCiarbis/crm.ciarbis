@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { connectMailChannel, type MailEncryption } from "@/lib/api/channels"
-import { ChannelError } from "@/lib/channel-error"
+import { ChannelError, dispatchChannelConnected } from "@/lib/channel-error"
 import { useTranslation } from "@/hooks/useTranslation"
 
 interface MailConnectDialogProps {
@@ -78,7 +78,7 @@ export function MailConnectDialog({ open, onOpenChange }: MailConnectDialogProps
     setError(null)
 
     try {
-      await connectMailChannel({
+      const channel = await connectMailChannel({
         email_address: emailAddress.trim(),
         password,
         from_name: fromName.trim() || undefined,
@@ -90,7 +90,7 @@ export function MailConnectDialog({ open, onOpenChange }: MailConnectDialogProps
         smtp_encryption: smtpEncryption,
       })
       handleOpenChange(false)
-      window.dispatchEvent(new Event("channel-connected"))
+      dispatchChannelConnected(channel)
     } catch (err) {
       console.error("Error conectando canal de email:", err)
       // `message` es texto redactado por el backend; `code` se traduce acá.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { ChannelError, ChannelErrorDetail } from "@/lib/channel-error";
+import { ChannelError, ChannelErrorDetail, dispatchChannelConnected } from "@/lib/channel-error";
 
 export interface MessengerPageOption {
   page_id: string;
@@ -67,7 +67,7 @@ export const useMessengerLogin = () => {
       if (data.success) {
         setPageOptions(null);
         setOnboardingToken(null);
-        window.dispatchEvent(new CustomEvent("channel-connected"));
+        dispatchChannelConnected(data.channel);
         return;
       }
 

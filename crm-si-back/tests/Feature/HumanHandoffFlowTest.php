@@ -79,7 +79,7 @@ class HumanHandoffFlowTest extends TestCase
         Queue::fake();
         $current = $this->addMember($this->tenant, 'Member');
         $responsible = $this->addMember($this->tenant, 'Member');
-        $this->conversation->channel->update(['handoff_responsible_user_id' => $responsible->id]);
+        $this->conversation->channel->update(['responsible_user_id' => $responsible->id]);
         $this->conversation->update(['assigned_to' => $current->id, 'ai_autoreply_enabled' => true]);
 
         $handoff = app(HumanHandoffService::class)->create($this->conversation, null, 'customer_requested_human', 'Quiere hablar con ventas.');
@@ -94,14 +94,15 @@ class HumanHandoffFlowTest extends TestCase
     {
         Queue::fake();
         $responsible = $this->addMember($this->tenant, 'Member');
-        $this->conversation->channel->update(['handoff_responsible_user_id' => $responsible->id]);
+        $this->conversation->channel->update(['responsible_user_id' => $responsible->id]);
+        $this->conversation->update(['assigned_to' => null]);
 
         $handoff = app(HumanHandoffService::class)->create($this->conversation);
         $this->assertSame($responsible->id, $handoff->assigned_to);
 
         $handoff->update(['status' => 'resolved']);
-        $this->conversation->update(['assigned_to' => null]);
-        $this->conversation->channel->update(['handoff_responsible_user_id' => null]);
+        $this->conversation->fresh()->update(['assigned_to' => null]);
+        $this->conversation->channel->update(['responsible_user_id' => null]);
 
         $second = app(HumanHandoffService::class)->create($this->conversation->fresh());
         $this->assertSame($this->owner->id, $second->assigned_to);
@@ -487,28 +488,14 @@ class HumanHandoffFlowTest extends TestCase
 
     // --- Configuración del canal ------------------------------------------------
 
-    public function test_channel_handoff_settings_can_be_updated(): void
+    public function test_channel_handoff_alert_can_be_turned_off(): void
     {
-        $agent = $this->addMember($this->tenant, 'Member');
-        $this->conversation->channel->users()->attach($agent->id);
         Sanctum::actingAs($this->owner);
 
         $this->patchJson("/api/channels/{$this->conversation->channel_id}", [
-            'handoff_responsible_user_id' => $agent->id,
             'handoff_whatsapp_alert_enabled' => false,
         ])->assertOk()
-            ->assertJsonPath('data.handoff_responsible_user_id', $agent->id)
             ->assertJsonPath('data.handoff_whatsapp_alert_enabled', false);
-    }
-
-    public function test_channel_responsible_must_belong_to_the_channel(): void
-    {
-        $stranger = $this->addMember($this->tenant, 'Member');
-        Sanctum::actingAs($this->owner);
-
-        $this->patchJson("/api/channels/{$this->conversation->channel_id}", [
-            'handoff_responsible_user_id' => $stranger->id,
-        ])->assertUnprocessable()->assertJsonValidationErrors('handoff_responsible_user_id');
     }
 
     // --- Helpers ----------------------------------------------------------------

@@ -68,6 +68,8 @@ interface ChatQuickBarValue {
 
 interface ChatQuickBarProps {
   chatId: number
+  /** Canal del chat: sólo se puede asignar a quien lo ve. */
+  channelId?: number
   /** Contacto del chat; null en grupos, que no pueden tener oportunidades. */
   contact?: { id: number; name: string } | null
   value: ChatQuickBarValue
@@ -92,6 +94,7 @@ const PILL_FOCUS_RING = "has-[:focus-visible]:border-ring has-[:focus-visible]:r
 
 export function ChatQuickBar({
   chatId,
+  channelId,
   contact = null,
   value,
   team = [],
@@ -163,7 +166,7 @@ export function ChatQuickBar({
     setIsLoadingUsers(true)
     setUsersFailed(false)
     try {
-      const fetchedUsers = await fetchUsers()
+      const fetchedUsers = await fetchUsers({ channelId })
       setUsers(fetchedUsers.map((user) => ({
         id: user.id,
         name: user.name,
@@ -176,12 +179,16 @@ export function ChatQuickBar({
     } finally {
       setIsLoadingUsers(false)
     }
-  }, [])
+  }, [channelId])
 
   useEffect(() => {
     void loadStages()
+  }, [loadStages])
+
+  // Al cambiar de canal cambia a quién se le puede asignar el chat.
+  useEffect(() => {
     void loadUsers()
-  }, [loadStages, loadUsers])
+  }, [loadUsers])
 
   useEffect(() => {
     currentChatIdRef.current = chatId

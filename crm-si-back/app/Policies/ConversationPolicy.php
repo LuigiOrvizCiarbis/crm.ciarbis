@@ -30,7 +30,7 @@ class ConversationPolicy
             return false;
         }
 
-        return $this->isAssigned($user, $conversation);
+        return $user->seesChannel((int) $conversation->channel_id);
     }
 
     public function update(User $user, Conversation $conversation): bool
@@ -64,23 +64,6 @@ class ConversationPolicy
             return false;
         }
 
-        return $user->can('conversations.view_any') || $this->isAssigned($user, $conversation);
-    }
-
-    private function isAssigned(User $user, Conversation $conversation): bool
-    {
-        if ((int) $conversation->assigned_to === (int) $user->id) {
-            return true;
-        }
-
-        if ($conversation->relationLoaded('users')) {
-            if ($conversation->users->contains('id', $user->id)) {
-                return true;
-            }
-        } elseif ($conversation->users()->where('users.id', $user->id)->exists()) {
-            return true;
-        }
-
-        return in_array((int) $conversation->channel_id, $user->accessibleChannelIds(), true);
+        return $user->seesChannel((int) $conversation->channel_id);
     }
 }

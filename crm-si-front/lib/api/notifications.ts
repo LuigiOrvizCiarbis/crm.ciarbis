@@ -6,6 +6,9 @@ export type NotificationType =
   | "message.received"
   | "conversation.assigned"
   | "conversation.unassigned"
+  | "conversation.created"
+  | "channel.responsible_assigned"
+  | "channel.chats_handed_over"
   | "handoff.requested"
   | "task.assigned"
   | "import.completed"
@@ -22,6 +25,9 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "message.received",
   "conversation.assigned",
   "conversation.unassigned",
+  "conversation.created",
+  "channel.responsible_assigned",
+  "channel.chats_handed_over",
   "handoff.requested",
   "task.assigned",
   "import.completed",
@@ -46,6 +52,8 @@ export interface AppNotificationData {
   task_name?: string
   filename?: string | null
   channel_name?: string
+  /** Chats que pasaron al responsable (channel.chats_handed_over). */
+  count?: number
   days_left?: number
   error_message?: string | null
   /** Calificador de IA: de qué etapa a cuál y por qué. */

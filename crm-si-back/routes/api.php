@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\BillingConfigController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\BroadcastCampaignController;
 use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\ChannelPermissionController;
 use App\Http\Controllers\Api\ContactAvatarController;
 use App\Http\Controllers\Api\ContactBlockController;
 use App\Http\Controllers\Api\ContactController;
@@ -721,14 +722,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('message-hotkeys', MessageHotkeyController::class)->except(['show']);
 
     Route::get('channels', [ChannelController::class, 'index']);
+    Route::get('channel-permissions', [ChannelPermissionController::class, 'index']);
+    Route::put('channel-permissions', [ChannelPermissionController::class, 'update']);
     Route::get('channels/{channel}/mail-rules', [MailIntakeController::class, 'rules']);
     Route::post('channels/{channel}/mail-rules', [MailIntakeController::class, 'storeRule']);
     Route::delete('channels/{channel}/mail-rules/{mailChannelRule}', [MailIntakeController::class, 'destroyRule']);
     Route::patch('channels/{id}', [ChannelController::class, 'update']);
-    Route::get('channels/{id}/users', [ChannelController::class, 'users']);
-    Route::post('channels/{id}/users', [ChannelController::class, 'addUser']);
-    Route::delete('channels/{id}/users/{userId}', [ChannelController::class, 'removeUser']);
-    Route::put('channels/{id}/users', [ChannelController::class, 'syncUsers']);
     Route::patch('channels/{id}/branch', [ChannelController::class, 'assignBranch']);
     Route::post('channels/{id}/disconnect', [ChannelController::class, 'disconnect']);
     Route::get('channels/{channel}/groups-eligibility', [WhatsAppGroupController::class, 'eligibility']);

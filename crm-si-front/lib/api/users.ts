@@ -8,9 +8,13 @@ export interface SystemUser {
   role?: UserRole | null
 }
 
-/** Igual que getUsers pero lanza si falla, para las pantallas que distinguen "error" de "lista vacía". */
-export async function fetchUsers(): Promise<SystemUser[]> {
-  const res = await fetch("/api/users", {
+/**
+ * Igual que getUsers pero lanza si falla, para las pantallas que distinguen "error" de "lista vacía".
+ * Con `channelId`, sólo quienes ven ese canal: los únicos a los que se le puede asignar uno de sus chats.
+ */
+export async function fetchUsers({ channelId }: { channelId?: number } = {}): Promise<SystemUser[]> {
+  const query = channelId ? `?channel_id=${channelId}` : ""
+  const res = await fetch(`/api/users${query}`, {
     headers: {
       Accept: "application/json",
     },

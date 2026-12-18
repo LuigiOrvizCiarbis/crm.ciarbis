@@ -185,6 +185,9 @@ class WorkspaceController extends Controller
     private function removeTenantAccess(int $tenantId, int $userId): void
     {
         DB::table('channel_user')->where('user_id', $userId)->whereIn('channel_id', fn ($query) => $query->select('id')->from('channels')->where('tenant_id', $tenantId))->delete();
+        // Un canal nunca queda sin responsable: vuelve al owner de la cuenta.
+        $ownerId = Tenant::query()->find($tenantId)?->ownerUserId(exceptUserId: $userId);
+        DB::table('channels')->where('tenant_id', $tenantId)->where('responsible_user_id', $userId)->update(['responsible_user_id' => $ownerId]);
         DB::table('conversation_user')->where('user_id', $userId)->whereIn('conversation_id', fn ($query) => $query->select('id')->from('conversations')->where('tenant_id', $tenantId))->delete();
         DB::table('conversations')->where('tenant_id', $tenantId)->where('assigned_to', $userId)->whereIn('status', ['open', 'pending'])->update(['assigned_to' => null]);
         DB::table('opportunities')->where('tenant_id', $tenantId)->where('assigned_to', $userId)->where('status', 'open')->update(['assigned_to' => null]);

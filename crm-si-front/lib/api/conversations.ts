@@ -456,6 +456,8 @@ export interface BulkAssignConversationsRequest {
 export interface BulkAssignConversationsResponse {
   updated: number;
   failed: number;
+  /** Parte de `failed`: chats de canales que la persona elegida no ve. */
+  outside_channel_access: number;
   assigned_to: number;
 }
 

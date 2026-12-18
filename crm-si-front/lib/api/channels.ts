@@ -1,7 +1,7 @@
 import { Channel } from "@/data/types";
 import { workspaceHeaders } from "./auth-token";
 import { throwApiError } from "./api-error";
-import { ChannelError } from "@/lib/channel-error";
+import { ChannelError, type ConnectedChannel } from "@/lib/channel-error";
 
 export type MailEncryption = "ssl" | "tls" | "none";
 
@@ -23,7 +23,7 @@ export interface MailConnectPayload {
  * front lo traduce) y Laravel manda `message` (texto ya redactado), salvo el
  * 409 de casilla duplicada que se traduce con clave propia.
  */
-export async function connectMailChannel(payload: MailConnectPayload): Promise<Channel> {
+export async function connectMailChannel(payload: MailConnectPayload): Promise<ConnectedChannel | undefined> {
   let response: Response;
   try {
     response = await fetch("/api/mail-auth", {
@@ -41,7 +41,7 @@ export async function connectMailChannel(payload: MailConnectPayload): Promise<C
   const data = await response.json().catch(() => ({}));
 
   if (response.ok) {
-    return data.data ?? data;
+    return data.channel;
   }
 
   if (response.status === 409) throw new ChannelError({ code: "channelErrorMailAlreadyConnected" });
@@ -106,13 +106,11 @@ export async function getChannels(): Promise<Channel[]> {
 }
 
 export interface ChannelHandoffSettings {
-  handoff_responsible_user_id?: number | null;
-  handoff_whatsapp_alert_enabled?: boolean;
+  handoff_whatsapp_alert_enabled: boolean;
 }
 
 /**
- * Configuración de derivaciones a humano del canal: quién la recibe cuando la
- * conversación no tiene asignado y si se avisa por WhatsApp al número del
+ * Derivaciones a humano del canal: si se avisa por WhatsApp al número del
  * canal (sólo números en la app WhatsApp Business).
  */
 export async function updateChannelHandoffSettings(id: number, settings: ChannelHandoffSettings): Promise<Channel> {

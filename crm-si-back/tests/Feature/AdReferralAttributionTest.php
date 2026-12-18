@@ -15,6 +15,7 @@ use App\Models\InstagramConfig;
 use App\Models\Message;
 use App\Models\MessengerConfig;
 use App\Models\Tenant;
+use App\Models\TenantMembership;
 use App\Models\User;
 use App\Models\WhatsAppConfig;
 use App\Services\Channels\MessengerWebhookSubscriber;
@@ -289,6 +290,9 @@ class AdReferralAttributionTest extends TestCase
         $south = Branch::create(['tenant_id' => $tenantId, 'name' => 'South']);
         $member = User::factory()->create(['tenant_id' => $tenantId, 'branch_id' => $north->id]);
         $member->syncRoles(['Member']);
+        // La sucursal del pedido sale de la membresía (ResolveWorkspaceContext).
+        TenantMembership::query()->where('user_id', $member->id)->update(['branch_id' => $north->id]);
+        $channel->users()->attach($member->id);
 
         $contact = Contact::create(['tenant_id' => $tenantId, 'name' => 'Lead', 'source' => 'whatsapp']);
         $visible = $this->makeBranchConversation($channel, $contact, $north, $member->id);

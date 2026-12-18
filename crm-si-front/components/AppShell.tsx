@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
 import { AppSidebar } from "@/components/AppSidebar"
 import { TrialBanner } from "@/components/TrialBanner"
+import { useChannelSubscriptions } from "@/hooks/useChannelSubscriptions"
 import { useUserNotifications } from "@/hooks/useUserNotifications"
 import { isRouteMatch, routesWithoutAppShell } from "@/lib/routes"
 
@@ -18,6 +19,7 @@ export function AppShell({ children }: AppShellProps) {
   const mainRef = useRef<HTMLElement | null>(null)
 
   useUserNotifications()
+  useChannelSubscriptions()
 
   useEffect(() => {
     if (shouldSkipShell) return

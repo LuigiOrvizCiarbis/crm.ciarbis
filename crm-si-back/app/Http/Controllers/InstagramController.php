@@ -287,6 +287,7 @@ class InstagramController extends Controller
             'success' => true,
             'message' => 'Cuenta de Instagram conectada exitosamente.',
             'warnings' => $warnings,
+            'channel' => $channel->connectionPayload(),
         ], 200);
     }
 

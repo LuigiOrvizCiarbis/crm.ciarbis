@@ -404,6 +404,7 @@ class WhatsAppController extends Controller
                 'success' => true,
                 'message' => 'Cuenta conectada exitosamente',
                 'warnings' => $warnings,
+                'channel' => $channel->connectionPayload(),
             ], 200);
 
         } catch (\InvalidArgumentException $e) {
