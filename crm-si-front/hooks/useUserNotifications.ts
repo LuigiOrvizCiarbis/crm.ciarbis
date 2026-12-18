@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import { getActiveConversationId } from "@/lib/activeConversation"
+import { formatCount } from "@/lib/format-count"
 import { getWorkspaceId } from "@/lib/api/auth-token"
 import type { AppNotification } from "@/lib/api/notifications"
 import { describeNotification, playNotificationSound, showBrowserNotification } from "@/lib/notificationPresentation"
@@ -18,7 +19,7 @@ interface ReadEvent {
   unread_count: number
 }
 
-const TITLE_PREFIX = /^\(\d+\+?\) /
+const TITLE_PREFIX = /^\(\d[\d.,]*\) /
 
 /**
  * Listener global (montado una vez en AppShell) del canal privado del usuario:
@@ -30,7 +31,7 @@ export function useUserNotifications() {
   const activeWorkspaceId = useAuthStore((state) => state.activeWorkspaceId)
   const unreadCount = useNotificationsStore((state) => state.unreadCount)
   const router = useRouter()
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
   const { addToast, removeToast } = useToast()
 
   // Refs para no re-suscribir el canal cuando cambian idioma/router/toasts.
@@ -130,7 +131,7 @@ export function useUserNotifications() {
   useEffect(() => {
     const apply = () => {
       const base = document.title.replace(TITLE_PREFIX, "")
-      const next = unreadCount > 0 ? `(${unreadCount > 99 ? "99+" : unreadCount}) ${base}` : base
+      const next = unreadCount > 0 ? `(${formatCount(unreadCount, language)}) ${base}` : base
       if (document.title !== next) document.title = next
     }
     apply()
@@ -139,5 +140,5 @@ export function useUserNotifications() {
     const observer = new MutationObserver(apply)
     observer.observe(titleElement, { childList: true, characterData: true, subtree: true })
     return () => observer.disconnect()
-  }, [unreadCount])
+  }, [unreadCount, language])
 }

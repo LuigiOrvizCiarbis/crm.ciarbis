@@ -1,6 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
+import { formatCount } from "@/lib/format-count"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
 import { getConversationUnreadCount } from "@/lib/api/conversations"
@@ -43,6 +44,9 @@ const TAB_ACTIVE_CLASS = "bg-primary/10 text-primary"
 const TAB_IDLE_CLASS = "text-muted-foreground hover:text-foreground"
 const TAB_BADGE_CLASS =
   "absolute -top-1.5 left-3 h-5 min-w-5 rounded-full px-1.5 tabular-nums"
+// "Más" es la última pestaña: su badge crece hacia la izquierda para no salirse de la pantalla con miles.
+const LAST_TAB_BADGE_CLASS =
+  "absolute -top-1.5 -right-3 h-5 min-w-5 rounded-full px-1.5 tabular-nums"
 
 const SHEET_ITEM_CLASS =
   "flex h-12 min-w-0 items-center gap-3 rounded-md border px-3 text-sm font-medium outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -51,7 +55,7 @@ const SHEET_ITEM_IDLE_CLASS = "border-border text-foreground hover:bg-accent"
 
 export function MobileBottomNav({ className }: MobileBottomNavProps) {
   const pathname = usePathname()
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false)
   const unreadNotifications = useNotificationsStore((state) => state.unreadCount)
@@ -133,8 +137,6 @@ export function MobileBottomNav({ className }: MobileBottomNavProps) {
     return tasks.filter((task) => task.status !== "hecho" && task.status !== "cancelado").length
   }, [tasks])
 
-  const formatBadgeCount = (count: number) => (count > 99 ? "99+" : String(count))
-
   const isRouteActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`)
 
   const accessibleItems = accessibleNavigationItems(permissions, role)
@@ -188,7 +190,7 @@ export function MobileBottomNav({ className }: MobileBottomNavProps) {
               <item.icon className="size-5" aria-hidden="true" />
               {item.badge ? (
                 <Badge variant="destructive" className={TAB_BADGE_CLASS}>
-                  {formatBadgeCount(item.badge)}
+                  {formatCount(item.badge, language)}
                 </Badge>
               ) : null}
             </span>
@@ -208,8 +210,8 @@ export function MobileBottomNav({ className }: MobileBottomNavProps) {
               <span className="relative">
                 <Menu className="size-5" aria-hidden="true" />
                 {unreadNotifications ? (
-                  <Badge variant="destructive" className={TAB_BADGE_CLASS}>
-                    {formatBadgeCount(unreadNotifications)}
+                  <Badge variant="destructive" className={LAST_TAB_BADGE_CLASS}>
+                    {formatCount(unreadNotifications, language)}
                   </Badge>
                 ) : null}
               </span>
@@ -236,7 +238,7 @@ export function MobileBottomNav({ className }: MobileBottomNavProps) {
                 <span className="truncate">{t("notifications.title")}</span>
                 {unreadNotifications ? (
                   <Badge variant="destructive" className="ml-auto h-5 min-w-5 rounded-full px-1.5 tabular-nums">
-                    {formatBadgeCount(unreadNotifications)}
+                    {formatCount(unreadNotifications, language)}
                   </Badge>
                 ) : null}
               </button>

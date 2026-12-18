@@ -10,6 +10,7 @@ import { AlertCircle, Bot, Check, Loader2, Megaphone, MessageSquare, Users } fro
 import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
+import { formatCount } from "@/lib/format-count"
 import { TagChips } from "@/components/tags/TagChips"
 import { channelChipClass, formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
@@ -200,7 +201,7 @@ const ConversationCard = memo(function ConversationCard({
                     aria-hidden="true"
                     className="h-5 min-w-5 rounded-full px-1.5 text-[10px] font-semibold bg-primary hover:bg-primary text-primary-foreground border-0 tabular-nums"
                   >
-                    {unreadCount > 99 ? "99+" : unreadCount}
+                    {formatCount(unreadCount, language)}
                   </Badge>
                 ) : (
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
