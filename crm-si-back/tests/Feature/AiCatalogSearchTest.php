@@ -9,6 +9,7 @@ use App\Models\ProductField;
 use App\Models\ProductVariant;
 use App\Models\Tenant;
 use App\Services\Ai\CatalogProductSearch;
+use App\Services\Ai\ConversationProducts;
 use App\Services\AiReplyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use ReflectionMethod;
@@ -26,11 +27,11 @@ class AiCatalogSearchTest extends TestCase
         return $messages;
     }
 
-    private function prompt(int $tenantId, array $messages): string
+    private function prompt(int $tenantId, array $messages, ?int $conversationId = null): string
     {
         $method = new ReflectionMethod(AiReplyService::class, 'systemPrompt');
 
-        return $method->invoke(app(AiReplyService::class), new AiConfig(['system_prompt' => 'Asistente de prueba']), $tenantId, 'Petplus', $messages);
+        return $method->invoke(app(AiReplyService::class), new AiConfig(['system_prompt' => 'Asistente de prueba']), $tenantId, 'Petplus', $messages, conversationId: $conversationId);
     }
 
     public function test_finds_a_product_beyond_the_old_alphabetical_limit(): void
@@ -333,6 +334,33 @@ class AiCatalogSearchTest extends TestCase
         ]);
 
         $this->assertStringNotContainsString('Mate Boca', $prompt);
+    }
+
+    /**
+     * Lo que el agente ya mostró o cotizó gana el lugar aunque los mensajes
+     * anteriores llenen el tope con otros productos.
+     */
+    public function test_products_the_agent_used_lead_the_earlier_products_even_with_a_full_list(): void
+    {
+        $tenant = Tenant::create(['name' => 'Taquito']);
+        $body = Product::create(['tenant_id' => $tenant->id, 'name' => 'Body Boca Soy Como Mi Abuelo', 'price' => 23140]);
+        for ($i = 1; $i <= 13; $i++) {
+            Product::create(['tenant_id' => $tenant->id, 'name' => sprintf('Billetera %02d', $i), 'price' => 27300]);
+        }
+        app(ConversationProducts::class)->remember(77, [$body->id]);
+
+        $prompt = $this->prompt($tenant->id, [
+            ['role' => 'user', 'content' => 'Billetera'],
+            ['role' => 'user', 'content' => 'Cotizame a Neuquen'],
+        ], 77);
+
+        $earlier = explode('## Productos de mensajes anteriores', $prompt)[1] ?? '';
+        $this->assertStringStartsWith("- Body Boca Soy Como Mi Abuelo — ID {$body->id}", explode("\n", $earlier, 3)[2] ?? '');
+        $this->assertStringContainsString('Billetera 01', $prompt);
+        $this->assertStringNotContainsString('Body Boca Soy Como Mi Abuelo', $this->prompt($tenant->id, [
+            ['role' => 'user', 'content' => 'Billetera'],
+            ['role' => 'user', 'content' => 'Cotizame a Neuquen'],
+        ], 78));
     }
 
     /**

@@ -17,6 +17,7 @@ use App\Services\Ai\AiToolset;
 use App\Services\Ai\AiToolsetGroup;
 use App\Services\Ai\BotPrompt;
 use App\Services\Ai\CatalogProductSearch;
+use App\Services\Ai\ConversationProducts;
 use App\Services\Ai\InboundAudioTranscriber;
 use App\Services\Ai\ReadOnlyAiToolset;
 use App\Services\Commerce\CommerceToolsetFactory;
@@ -49,6 +50,7 @@ class AiReplyService
         private readonly LangfusePrompts $prompts,
         private readonly InboundAudioTranscriber $audioTranscriber,
         private readonly PhoneLocationResolver $phoneLocations,
+        private readonly ConversationProducts $conversationProducts,
     ) {}
 
     /**
@@ -203,7 +205,7 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation, $config);
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation), conversationId: $conversation->id);
         // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
@@ -251,7 +253,7 @@ class AiReplyService
         // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation, $config);
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation), $conversation->id);
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
@@ -632,7 +634,7 @@ class AiReplyService
     }
 
     /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
-    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null): string
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null, ?int $conversationId = null): string
     {
         $base = $this->basePrompt($config, $tenantId);
         $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
@@ -646,7 +648,7 @@ class AiReplyService
             $this->websiteSection($config),
             $this->adSection($ad),
             $locationRule === null ? '' : str_replace(self::LOCATION_PLACEHOLDER, $location, $locationRule->text),
-            $this->catalogSection($tenantId, $messages, $ad),
+            $this->catalogSection($tenantId, $messages, $ad, $conversationId),
             $toolset?->promptSection() ?? '',
             $voiceNoteRule?->text ?? '',
             $handoffRule?->text ?? '',
@@ -778,7 +780,7 @@ class AiReplyService
      * corre sin Auth: la búsqueda filtra explícitamente por tenant. Si el
      * cliente no nombró nada buscable, se busca por el anuncio por el que entró.
      */
-    private function catalogSection(int $tenantId, array $messages, ?AdReferral $ad = null): string
+    private function catalogSection(int $tenantId, array $messages, ?AdReferral $ad = null, ?int $conversationId = null): string
     {
         $maxProducts = max(1, (int) config('services.ai.catalog_max_products', 12));
         $maxDescription = (int) config('services.ai.catalog_max_description_chars', 300);
@@ -799,7 +801,9 @@ class AiReplyService
             return '';
         }
 
-        $earlier = $this->earlierTurnProducts($tenantId, $messages, $maxProducts, array_map(fn (Product $product) => $product->id, $result['products']), $adText);
+        $shownIds = array_map(fn (Product $product) => $product->id, $result['products']);
+        $earlier = $this->earlierTurnProducts($tenantId, $messages, $maxProducts, $shownIds, $adText);
+        $earlier['products'] = $this->withConversationProducts($tenantId, $conversationId, $earlier['products'], $shownIds, $maxProducts);
         $fields = $result['fields'] ?: $earlier['fields'];
         // Los talles van en el contexto para que el modelo elija variantes reales.
         (new EloquentCollection([...$result['products'], ...$earlier['products']]))->load(['variants' => fn ($query) => $query->withoutGlobalScopes()]);
@@ -889,6 +893,38 @@ class AiReplyService
         }
 
         return ['products' => $this->interleaveTurns($turns, $limit, $excludeIds), 'fields' => $fields];
+    }
+
+    /**
+     * Los productos que el agente ya mostró, cotizó o puso en un formulario van
+     * primero, aunque los últimos mensajes no los nombren: sin esto, ante
+     * "cotizame a Neuquén" el body que había cotizado a CABA ya no estaba en
+     * el prompt y el agente derivaba por no tener su ID.
+     *
+     * @param  list<Product>  $products  los de la búsqueda en mensajes anteriores
+     * @param  list<int>  $excludeIds  los que ya trae la búsqueda del último mensaje
+     * @return list<Product>
+     */
+    private function withConversationProducts(int $tenantId, ?int $conversationId, array $products, array $excludeIds, int $limit): array
+    {
+        $ids = $conversationId === null ? [] : array_values(array_diff($this->conversationProducts->recall($conversationId), $excludeIds));
+        if ($ids === []) {
+            return $products;
+        }
+
+        $used = Product::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true)
+            ->whereIn('id', $ids)
+            ->get()
+            ->keyBy('id');
+
+        $merged = [];
+        foreach ([...array_filter(array_map(fn (int $id) => $used->get($id), $ids)), ...$products] as $product) {
+            $merged[$product->id] ??= $product;
+        }
+
+        return array_slice(array_values($merged), 0, $limit);
     }
 
     /**

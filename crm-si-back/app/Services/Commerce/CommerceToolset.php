@@ -9,6 +9,7 @@ use App\Models\WhatsAppCheckout;
 use App\Models\WooCommerceConfig;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
+use App\Services\Ai\ConversationProducts;
 use App\Services\Observability\Langfuse\LangfuseTracer;
 use App\Services\Observability\Langfuse\TraceReference;
 use App\Services\WooCommerceCatalogWriter;
@@ -65,6 +66,7 @@ class CommerceToolset implements AiToolset
         private readonly WhatsAppProductMessageSender $products,
         private readonly WhatsAppCheckoutService $checkouts,
         private readonly WhatsAppCheckoutPaymentMessage $paymentMessage,
+        private readonly ConversationProducts $conversationProducts,
     ) {}
 
     public function definitions(): array
@@ -250,6 +252,8 @@ class CommerceToolset implements AiToolset
                 ->with(['variants' => fn ($query) => $query->withoutGlobalScopes()->orderBy('id')])
                 ->get()
                 ->keyBy('id');
+            // Aunque las fichas no salgan, el modelo le cuenta estos productos al cliente.
+            $this->conversationProducts->remember($this->conversation->id, array_values(array_filter($productIds, fn (int $id) => $products->has($id))));
 
             // Fichas por producto en orden de preferencia: de cada grupo sale la primera que Meta acepte.
             $groups = [];
@@ -385,6 +389,7 @@ class CommerceToolset implements AiToolset
         }
 
         $this->lastSuccess = self::SEND_CHECKOUT;
+        $this->conversationProducts->remember($this->conversation->id, array_column($items, 'product_id'));
 
         return 'Formulario de compra enviado.';
     }

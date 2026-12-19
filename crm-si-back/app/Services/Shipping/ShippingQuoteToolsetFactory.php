@@ -5,6 +5,7 @@ namespace App\Services\Shipping;
 use App\Models\Conversation;
 use App\Models\Product;
 use App\Models\WooCommerceConfig;
+use App\Services\Ai\ConversationProducts;
 use App\Services\Commerce\WooCommerceCheckoutGateway;
 use App\Services\WooCommerceCatalogWriter;
 
@@ -18,13 +19,14 @@ class ShippingQuoteToolsetFactory
     public function __construct(
         private readonly WooCommerceCheckoutGateway $gateway,
         private readonly QuotedDestinations $destinations,
+        private readonly ConversationProducts $products,
     ) {}
 
     public function forConversation(Conversation $conversation, bool $offersHandoff): ?ShippingQuoteToolset
     {
         $quoter = $this->quoterFor($conversation->tenant_id);
 
-        return $quoter === null ? null : new ShippingQuoteToolset($conversation, $quoter, $this->destinations, $offersHandoff);
+        return $quoter === null ? null : new ShippingQuoteToolset($conversation, $quoter, $this->destinations, $this->products, $offersHandoff);
     }
 
     private function quoterFor(int $tenantId): ?ShippingQuoter

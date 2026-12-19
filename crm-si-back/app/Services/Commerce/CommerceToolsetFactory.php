@@ -5,6 +5,7 @@ namespace App\Services\Commerce;
 use App\Enums\ChannelType;
 use App\Models\Conversation;
 use App\Models\WooCommerceConfig;
+use App\Services\Ai\ConversationProducts;
 
 /**
  * Ofrece las herramientas de venta sólo en WhatsApp, con la compra por
@@ -18,6 +19,7 @@ class CommerceToolsetFactory
         private readonly WhatsAppProductMessageSender $products,
         private readonly WhatsAppCheckoutService $checkouts,
         private readonly WhatsAppCheckoutPaymentMessage $paymentMessage,
+        private readonly ConversationProducts $conversationProducts,
     ) {}
 
     public function forConversation(Conversation $conversation): ?CommerceToolset
@@ -39,6 +41,7 @@ class CommerceToolsetFactory
             $this->products,
             $this->checkouts,
             $this->paymentMessage,
+            $this->conversationProducts,
         );
     }
 }

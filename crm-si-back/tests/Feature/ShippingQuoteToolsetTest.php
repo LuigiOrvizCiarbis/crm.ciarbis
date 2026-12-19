@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiConfig;
 use App\Models\MercadoPagoConfig;
 use App\Models\Product;
 use App\Models\WooCommerceConfig;
+use App\Services\AiReplyService;
 use App\Services\Commerce\WooCommerceCheckoutGateway;
 use App\Services\Shipping\QuotedDestinations;
 use App\Services\Shipping\ShippingQuoteToolset;
@@ -14,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
+use ReflectionMethod;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Feature\Concerns\WhatsAppCheckoutFixtures;
 use Tests\TestCase;
@@ -153,6 +156,33 @@ class ShippingQuoteToolsetTest extends TestCase
             ['postal_code' => '1043', 'state' => 'C', 'city' => 'Palermo'],
             app(QuotedDestinations::class)->recall($this->conversation->id),
         );
+    }
+
+    /**
+     * Caso real: el agente cotizó el body a CABA, la charla siguió con
+     * direcciones y, ante "Cotizame a Neuquen", el body ya no estaba en el
+     * prompt y derivaba al equipo por no tener su ID.
+     */
+    public function test_a_quoted_product_stays_in_the_prompt_after_the_chat_moves_on(): void
+    {
+        $this->quote([]);
+
+        $prompt = (new ReflectionMethod(AiReplyService::class, 'systemPrompt'))->invoke(
+            app(AiReplyService::class),
+            new AiConfig(['system_prompt' => 'Asistente de prueba']),
+            $this->tenant->id,
+            'Taquito',
+            [
+                ['role' => 'user', 'content' => 'Esa dirección es en Bs As'],
+                ['role' => 'user', 'content' => 'A Neuquen es 8300'],
+                ['role' => 'user', 'content' => 'No pueden buscarlo x Bs As ?'],
+                ['role' => 'user', 'content' => 'Cotizame a Neuquen'],
+            ],
+            conversationId: $this->conversation->id,
+        );
+
+        $earlier = explode('## Productos de mensajes anteriores', $prompt)[1] ?? '';
+        $this->assertStringContainsString("Conjunto bebé futbol boca — ID {$this->product->id}", $earlier);
     }
 
     public function test_manual_products_are_rejected_without_using_the_quote_limit(): void

@@ -8,6 +8,7 @@ use App\Models\ProductVariant;
 use App\Models\WhatsAppCheckout;
 use App\Services\Ai\AiTool;
 use App\Services\Ai\AiToolset;
+use App\Services\Ai\ConversationProducts;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -37,6 +38,7 @@ class ShippingQuoteToolset implements AiToolset
         private readonly Conversation $conversation,
         private readonly ShippingQuoter $quoter,
         private readonly QuotedDestinations $destinations,
+        private readonly ConversationProducts $products,
         private readonly bool $offersHandoff,
     ) {}
 
@@ -123,6 +125,7 @@ class ShippingQuoteToolset implements AiToolset
         if (is_string($resolved)) {
             return $resolved;
         }
+        $this->products->remember($this->conversation->id, array_map(fn (array $item) => $item['product']->id, $resolved));
 
         if (! collect($resolved)->contains(fn (array $item) => $item['product']->requires_shipping)) {
             return 'Esos productos no requieren envío.';
