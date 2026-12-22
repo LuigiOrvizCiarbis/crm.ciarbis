@@ -145,6 +145,8 @@ const ConversationCard = memo(function ConversationCard({
   const nameTooltip = isGroup ? `${contactName} · ${contactPhone}` : hasOwnName && contactPhone ? `${contactName} · ${contactPhone}` : undefined
   const hasTags = Boolean(conversation.tags && conversation.tags.length > 0)
 
+  // Leído vs. no leído (como WhatsApp, Telegram o Gmail): la señal principal es la negrita y el
+  // globito con la cantidad, no el color solo (accesibilidad). El fondo apenas tintado es un extra.
   return (
     <Card
       ref={cardRef}
@@ -153,7 +155,7 @@ const ConversationCard = memo(function ConversationCard({
       tabIndex={tabIndex}
       data-conversation-id={conversation.id}
       // Fila densa (3 renglones como máximo): unos 8 chats a la vista en un escritorio de 1080 px.
-      className={`gap-0 ${compact ? 'px-3 py-2' : 'px-3 py-2'} cursor-pointer outline-none hover:bg-accent transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 brand:rounded-none brand:border-0 brand:border-b brand:border-border brand:bg-transparent brand:shadow-none brand:focus-visible:ring-inset ${isSelected ? 'bg-accent border-primary brand:bg-accent' : ''} ${isChecked ? 'bg-primary/5 border-primary/40 brand:bg-primary/5' : ''}`}
+      className={`gap-0 ${compact ? 'px-3 py-2' : 'px-3 py-2'} cursor-pointer outline-none hover:bg-accent transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 brand:rounded-none brand:border-0 brand:border-b brand:border-border brand:bg-transparent brand:shadow-none brand:focus-visible:ring-inset ${isSelected ? 'bg-accent border-primary brand:bg-accent' : ''} ${isChecked ? 'bg-primary/5 border-primary/40 brand:bg-primary/5' : ''} ${isUnread && !isSelected && !isChecked ? 'bg-primary/[0.04] brand:bg-primary/[0.04] dark:bg-primary/[0.08] dark:brand:bg-primary/[0.08]' : ''}`}
       onClick={handleCardClick}
       onKeyDown={handleKeyDown}
       onFocus={() => onFocusOption(conversation.id)}
@@ -188,7 +190,7 @@ const ConversationCard = memo(function ConversationCard({
           <div className="flex h-5 items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <span
-                className={`min-w-0 truncate text-sm leading-5 ${hasOwnName ? '' : 'tabular-nums tracking-tight'} ${isUnread ? 'font-semibold text-foreground' : 'font-medium'}`}
+                className={`min-w-0 truncate text-sm leading-5 ${hasOwnName ? '' : 'tabular-nums tracking-tight'} ${isUnread ? 'font-bold text-foreground' : 'font-normal text-foreground/80'}`}
                 title={nameTooltip}
               >
                 {primaryLabel}
@@ -212,13 +214,13 @@ const ConversationCard = memo(function ConversationCard({
                 />
               )}
             </div>
-            <span className={`shrink-0 text-[11px] tabular-nums ${isUnread ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
+            <span className={`shrink-0 text-[11px] tabular-nums ${isUnread ? 'text-primary font-bold' : 'text-muted-foreground'}`}>
               {formatLastMessageAt(conversation.last_message_at)}
             </span>
           </div>
           {/* Línea 2: vista previa del último mensaje y no leídos. */}
           <div className="flex h-[18px] min-w-0 items-center gap-2">
-            <p className={`flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-[18px] ${isUnread ? 'text-foreground/90 font-medium' : 'text-muted-foreground'}`}>
+            <p className={`flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-[18px] ${isUnread ? 'text-foreground font-semibold' : 'font-normal text-muted-foreground'}`}>
               {/* Pendiente pide que alguien la tome; tomada todavía espera la primera respuesta. */}
               {conversation.humanHandoff && (
                 <span

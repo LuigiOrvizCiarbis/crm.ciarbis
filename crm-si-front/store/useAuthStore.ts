@@ -59,6 +59,8 @@ export interface UserPreferences {
   sidebar_width?: number
   /** Menú lateral contraído en desktop. */
   sidebar_collapsed?: boolean
+  /** Ancho propio de la columna de la lista de chats (px); sin clave, el de fábrica. */
+  chat_list_width?: number
 }
 
 export interface User {

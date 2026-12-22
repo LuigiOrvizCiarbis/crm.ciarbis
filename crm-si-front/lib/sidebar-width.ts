@@ -5,8 +5,8 @@ import type { User } from "@/store/useAuthStore"
  * (SidebarPreferenceController). Orden de resolución:
  * el del usuario → el predeterminado de la empresa → el de fábrica.
  */
-export const SIDEBAR_WIDTH_DEFAULT = 240
-export const SIDEBAR_WIDTH_MIN = 200
+export const SIDEBAR_WIDTH_DEFAULT = 200
+export const SIDEBAR_WIDTH_MIN = 180
 export const SIDEBAR_WIDTH_MAX = 400
 /** Menú contraído: riel con ícono y el nombre chico abajo (estilo BIMS Projects). */
 export const SIDEBAR_WIDTH_COLLAPSED = 84

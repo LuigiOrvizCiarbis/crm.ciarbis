@@ -15,21 +15,29 @@ use Illuminate\Http\Request;
  * - Propio de cada usuario: users.preferences.sidebar_width / sidebar_collapsed. Pisa al
  *   de la empresa; null lo borra y vuelve al predeterminado.
  *
- * Los límites se repiten en el front (lib/sidebar-width.ts).
+ * - Columna de la lista de chats: users.preferences.chat_list_width (propio de cada usuario;
+ *   null vuelve al de fábrica).
+ *
+ * Los límites se repiten en el front (lib/sidebar-width.ts y lib/chat-list-width.ts).
  */
 class SidebarPreferenceController extends Controller
 {
-    public const MIN_WIDTH = 200;
+    public const MIN_WIDTH = 180;
 
     public const MAX_WIDTH = 400;
 
-    public const DEFAULT_WIDTH = 240;
+    public const DEFAULT_WIDTH = 200;
+
+    public const CHAT_LIST_MIN_WIDTH = 300;
+
+    public const CHAT_LIST_MAX_WIDTH = 720;
 
     public function updateUser(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'width' => ['sometimes', 'nullable', 'integer', 'min:'.self::MIN_WIDTH, 'max:'.self::MAX_WIDTH],
             'collapsed' => ['sometimes', 'boolean'],
+            'chat_list_width' => ['sometimes', 'nullable', 'integer', 'min:'.self::CHAT_LIST_MIN_WIDTH, 'max:'.self::CHAT_LIST_MAX_WIDTH],
         ]);
 
         $user = $request->user();
@@ -43,6 +51,13 @@ class SidebarPreferenceController extends Controller
                 unset($preferences['sidebar_width']);
             } else {
                 $preferences['sidebar_width'] = (int) $validated['width'];
+            }
+        }
+        if (array_key_exists('chat_list_width', $validated)) {
+            if ($validated['chat_list_width'] === null) {
+                unset($preferences['chat_list_width']);
+            } else {
+                $preferences['chat_list_width'] = (int) $validated['chat_list_width'];
             }
         }
         if (array_key_exists('collapsed', $validated)) {

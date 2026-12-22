@@ -73,6 +73,24 @@ class SidebarPreferenceTest extends TestCase
         $this->assertArrayNotHasKey('sidebar_width', $this->storedPreferences($member));
     }
 
+    public function test_user_saves_validates_and_resets_chat_list_width(): void
+    {
+        [$member] = $this->userWithRole('Member');
+        Sanctum::actingAs($member);
+
+        $this->putJson('/api/profile/sidebar', ['chat_list_width' => 480])
+            ->assertOk()
+            ->assertJsonPath('data.preferences.chat_list_width', 480);
+        $this->assertSame(480, $this->storedPreferences($member)['chat_list_width']);
+
+        $this->putJson('/api/profile/sidebar', ['chat_list_width' => 299])->assertUnprocessable();
+        $this->putJson('/api/profile/sidebar', ['chat_list_width' => 721])->assertUnprocessable();
+        $this->assertSame(480, $this->storedPreferences($member)['chat_list_width']);
+
+        $this->putJson('/api/profile/sidebar', ['chat_list_width' => null])->assertOk();
+        $this->assertArrayNotHasKey('chat_list_width', $this->storedPreferences($member));
+    }
+
     public function test_saving_preferences_does_not_change_the_users_stored_workspace(): void
     {
         $first = $this->createTenantWithRoles('Primero');
@@ -136,7 +154,7 @@ class SidebarPreferenceTest extends TestCase
         Sanctum::actingAs($owner);
 
         $this->putJson('/api/workspace/sidebar-width', [])->assertUnprocessable();
-        $this->putJson('/api/workspace/sidebar-width', ['width' => 199])->assertUnprocessable();
+        $this->putJson('/api/workspace/sidebar-width', ['width' => 179])->assertUnprocessable();
         $this->putJson('/api/workspace/sidebar-width', ['width' => 401])->assertUnprocessable();
 
         $this->assertNull($tenant->fresh()->sidebar_width);

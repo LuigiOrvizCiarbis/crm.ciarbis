@@ -97,6 +97,8 @@ import { MailMessageInput } from "@/components/chat/MailMessageInput"
 import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
 import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
+import { ChatListResizeHandle } from "@/components/chat/ChatListResizeHandle"
+import { CHAT_LIST_WIDTH_CLASSES, CHAT_LIST_WIDTH_VAR, resolveChatListWidth } from "@/lib/chat-list-width"
 import { ConversationViewTabs } from "@/components/chat/ConversationViewTabs"
 import { useChatAppearanceContext } from "@/store/useChatAppearanceStore"
 import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
@@ -165,8 +167,9 @@ const isServerResolvedView = (view: ConversationView): view is ServerResolvedVie
 /** Cada cuánto se vuelven a pedir Prioritarios/Demorados y sus números: el paso del tiempo no avisa por evento. */
 const SERVER_VIEW_REFRESH_MS = 30_000
 
-/** Ancho de la columna de la lista en escritorio: el mismo con o sin un chat abierto. */
-const LIST_COLUMN_WIDTH = "md:w-[340px] lg:w-[380px] xl:w-[420px] 2xl:w-[460px]"
+/** Ancho de la columna de la lista en escritorio: el mismo con o sin un chat abierto. Se ajusta arrastrando el borde. */
+const LIST_COLUMN_WIDTH = CHAT_LIST_WIDTH_CLASSES
+const LIST_COLUMN_ID = "chat-list-column"
 
 /**
  * Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones.
@@ -2443,6 +2446,10 @@ export default function ChatsPage() {
    * Columna de la lista: la misma con o sin un chat abierto (filtros, vistas,
    * acciones y tarjetas completas con canal y etiquetas).
    */
+  // Ancho propio de la columna de la lista (preferencia del usuario); sin él, el de fábrica por pantalla.
+  const ownListWidth = resolveChatListWidth(user)
+  const listColumnStyle = ownListWidth ? ({ [CHAT_LIST_WIDTH_VAR]: `${ownListWidth}px` } as React.CSSProperties) : undefined
+
   const renderListColumnBody = () => (
     <>
       {renderListHeader()}
@@ -2684,10 +2691,13 @@ export default function ChatsPage() {
       <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
         {selectedConversationId && (
           <aside
+            id={LIST_COLUMN_ID}
             aria-label={t("chats.conversationRail.label")}
-            className={`hidden min-h-0 shrink-0 flex-col overflow-hidden border-r border-border bg-background md:flex ${LIST_COLUMN_WIDTH}`}
+            className={`relative hidden min-h-0 shrink-0 flex-col border-r border-border bg-background md:flex ${LIST_COLUMN_WIDTH}`}
+            style={listColumnStyle}
           >
-            {renderListColumnBody()}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
+            <ChatListResizeHandle targetId={LIST_COLUMN_ID} />
           </aside>
         )}
 
@@ -2699,12 +2709,14 @@ export default function ChatsPage() {
           {!selectedConversationId && (
           <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
-            className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${
-              viewType === "review" ? "" : `md:flex-none md:shrink-0 md:border-r md:border-border ${LIST_COLUMN_WIDTH}`
+            id={viewType === "review" ? undefined : LIST_COLUMN_ID}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+              viewType === "review" ? "overflow-hidden" : `relative md:flex-none md:shrink-0 md:border-r md:border-border ${LIST_COLUMN_WIDTH}`
             }`}
+            style={viewType === "review" ? undefined : listColumnStyle}
           >
-
-          {renderListColumnBody()}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
+          {viewType !== "review" && <ChatListResizeHandle targetId={LIST_COLUMN_ID} />}
           </div>
           {viewType !== "review" && (
             <ChatEmptyPanel

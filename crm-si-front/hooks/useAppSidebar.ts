@@ -43,7 +43,7 @@ export const useSidebarDrawerStore = create<SidebarDrawerState>((set) => ({
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }))
 
-type SidebarPatch = { width?: number | null; collapsed?: boolean }
+type SidebarPatch = { width?: number | null; collapsed?: boolean; chat_list_width?: number | null }
 
 const SAVE_DELAY_MS = 600
 let pendingPatch: SidebarPatch = {}
@@ -63,6 +63,10 @@ export function saveSidebarPreference(patch: SidebarPatch, onError?: (message: s
     else preferences.sidebar_width = patch.width
   }
   if ("collapsed" in patch) preferences.sidebar_collapsed = patch.collapsed
+  if ("chat_list_width" in patch) {
+    if (patch.chat_list_width == null) delete preferences.chat_list_width
+    else preferences.chat_list_width = patch.chat_list_width
+  }
   updateUser({ preferences })
 
   pendingPatch = { ...pendingPatch, ...patch }
