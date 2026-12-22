@@ -621,7 +621,7 @@ function SortableOpportunityCard({
       onKeyDown={(event) => {
         if (event.target === event.currentTarget) onKeyDown?.(event)
       }}
-      className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="select-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <OpportunityCard
         opportunity={opportunity}
