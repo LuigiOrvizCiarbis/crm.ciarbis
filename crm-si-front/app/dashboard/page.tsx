@@ -9,6 +9,10 @@ import { BrandPilot } from "@/components/brand/BrandPilot"
 import { ALL, DEFAULT_PIPELINE, DashboardCompactHeader, type DashboardRange } from "@/components/dashboard-compact-header"
 import { MetricsCards } from "@/components/metrics-cards"
 import { StalledStages } from "@/components/dashboard/StalledStages"
+import { FunnelSection } from "@/components/dashboard/FunnelSection"
+import { TagBreakdown } from "@/components/dashboard/TagBreakdown"
+import { AdBreakdown } from "@/components/dashboard/AdBreakdown"
+import { CustomFieldBreakdown } from "@/components/dashboard/CustomFieldBreakdown"
 import { NewOpportunitiesTrend } from "@/components/dashboard/NewOpportunitiesTrend"
 import { ChannelBreakdown } from "@/components/dashboard/ChannelBreakdown"
 import { BranchComparisonSection, useBranchComparisonVisible } from "@/components/dashboard/BranchComparisonSection"
@@ -129,9 +133,16 @@ export default function Dashboard() {
                   isLoading={isLoading}
                 />
               ),
+              funnel: <FunnelSection funnel={data?.funnel} isLoading={isLoading} />,
               stalled: <StalledStages stages={data?.stages} staleAfterDays={data?.stale_after_days} isLoading={isLoading} />,
               trend: <NewOpportunitiesTrend series={data?.daily_series} isLoading={isLoading} />,
               channels: <ChannelBreakdown channels={data?.omnichannel} isLoading={isLoading} />,
+              tags: <TagBreakdown tags={data?.tags} isLoading={isLoading} />,
+              ads: <AdBreakdown ads={data?.ads} isLoading={isLoading} />,
+              // Sin campos de opción no hay nada que mostrar: la sección no ocupa lugar.
+              ...((isLoading && !data) || (data?.custom_fields?.length ?? 0) > 0
+                ? { "custom-fields": <CustomFieldBreakdown fields={data?.custom_fields} isLoading={isLoading} /> }
+                : {}),
               revenue: (
                 <RevenueSection
                   revenue={data?.revenue}

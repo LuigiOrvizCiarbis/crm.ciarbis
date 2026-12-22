@@ -1,6 +1,6 @@
 import { arrayMove } from "@dnd-kit/sortable"
 
-export type DashboardModuleId = "kpis" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "sellers" | "ai" | "branches"
+export type DashboardModuleId = "kpis" | "funnel" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "sellers" | "ai" | "branches" | "tags" | "ads" | "custom-fields"
 export type DashboardModuleWidth = "full" | "half"
 
 /**
@@ -9,9 +9,13 @@ export type DashboardModuleWidth = "full" | "half"
  */
 export const DASHBOARD_MODULES: readonly { id: DashboardModuleId; width: DashboardModuleWidth; titleKey: string }[] = [
   { id: "kpis", width: "full", titleKey: "dashboard.kpis.title" },
+  { id: "funnel", width: "full", titleKey: "dashboard.funnel.title" },
   { id: "stalled", width: "full", titleKey: "dashboard.stalled.title" },
   { id: "trend", width: "half", titleKey: "dashboard.trend.title" },
   { id: "channels", width: "half", titleKey: "dashboard.channels.title" },
+  { id: "tags", width: "half", titleKey: "dashboard.tags.title" },
+  { id: "ads", width: "half", titleKey: "dashboard.ads.title" },
+  { id: "custom-fields", width: "full", titleKey: "dashboard.customFields.title" },
   { id: "revenue", width: "full", titleKey: "dashboard.revenue.title" },
   { id: "efficiency", width: "full", titleKey: "dashboard.efficiency.title" },
   { id: "sellers", width: "full", titleKey: "dashboard.sellers.title" },

@@ -61,13 +61,24 @@ export function BranchComparisonSection({ filters, selectedBranchId }: BranchCom
 
   const numeric = "tabular-nums"
   const count = (value: number) => value.toLocaleString("es-AR")
+  const totals = {
+    contacts_new: stats.reduce((sum, row) => sum + row.contacts_new, 0),
+    conversations: stats.reduce((sum, row) => sum + row.conversations, 0),
+    opportunities_count: stats.reduce((sum, row) => sum + row.opportunities_count, 0),
+    opportunities_value: stats.reduce((sum, row) => sum + row.opportunities_value, 0),
+    opportunities_won: stats.reduce((sum, row) => sum + row.opportunities_won, 0),
+  }
+  // Cada celda lleva su parte del total de la columna.
+  const share = (value: number, total: number) => (
+    <span className="ml-1.5 text-xs text-muted-foreground">{total > 0 ? Math.round((value / total) * 1000) / 10 : 0}%</span>
+  )
   const columns: DataTableColumn<BranchComparisonRow>[] = [
     { id: "name", header: t("sucursales.fields.name"), rowHeader: true, cell: (row) => row.name },
-    { id: "contacts", header: t("sucursales.dashboard.contacts"), align: "right", className: numeric, cell: (row) => count(row.contacts_new) },
-    { id: "conversations", header: t("sucursales.dashboard.conversations"), align: "right", className: numeric, cell: (row) => count(row.conversations) },
-    { id: "opportunities", header: t("sucursales.dashboard.opportunities"), align: "right", className: numeric, cell: (row) => count(row.opportunities_count) },
-    { id: "value", header: t("sucursales.dashboard.value"), align: "right", className: numeric, cell: (row) => formatCompactCurrency(row.opportunities_value) },
-    { id: "won", header: t("sucursales.dashboard.won"), align: "right", className: numeric, cell: (row) => count(row.opportunities_won) },
+    { id: "contacts", header: t("sucursales.dashboard.contacts"), align: "right", className: numeric, cell: (row) => <>{count(row.contacts_new)}{share(row.contacts_new, totals.contacts_new)}</> },
+    { id: "conversations", header: t("sucursales.dashboard.conversations"), align: "right", className: numeric, cell: (row) => <>{count(row.conversations)}{share(row.conversations, totals.conversations)}</> },
+    { id: "opportunities", header: t("sucursales.dashboard.opportunities"), align: "right", className: numeric, cell: (row) => <>{count(row.opportunities_count)}{share(row.opportunities_count, totals.opportunities_count)}</> },
+    { id: "value", header: t("sucursales.dashboard.value"), align: "right", className: numeric, cell: (row) => <>{formatCompactCurrency(row.opportunities_value)}{share(row.opportunities_value, totals.opportunities_value)}</> },
+    { id: "won", header: t("sucursales.dashboard.won"), align: "right", className: numeric, cell: (row) => <>{count(row.opportunities_won)}{share(row.opportunities_won, totals.opportunities_won)}</> },
   ]
 
   return (

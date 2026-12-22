@@ -334,6 +334,52 @@
       "avgTicket": "Average deal size",
       "vsPrevious": "vs {value} previous period"
     },
+    "funnel": {
+      "title": "Pipeline",
+      "description": "Opportunities in the period at each stage (plus chats with a stage that have no opportunity yet).",
+      "total_one": "{{count}} in the period",
+      "total_other": "{{count}} in the period",
+      "withoutStage": "No stage",
+      "withoutStageHint": "Opportunities nobody assigned a stage to",
+      "withoutPipeline": "No pipeline",
+      "viewStage": "View {{stage}} in Opportunities",
+      "empty": "There were no opportunities in this period."
+    },
+    "tags": {
+      "title": "By tag",
+      "description": "In the selected period. Not affected by the tag filter.",
+      "subjectLabel": "What to count",
+      "subject": {
+        "conversations": "Chats",
+        "opportunities": "Opportunities"
+      },
+      "percentHint": {
+        "conversations": "% of {{total}} chats in the period. A chat with several tags counts in each.",
+        "opportunities": "% of {{total}} opportunities in the period. Counts the tag of the opportunity or its chat."
+      },
+      "empty": {
+        "conversations": "No chat in the period has tags.",
+        "opportunities": "No opportunity in the period has tags."
+      }
+    },
+    "ads": {
+      "title": "By ad",
+      "description": "Chats that came in from a Meta ad in the period.",
+      "total_one": "{{count}} chat",
+      "total_other": "{{count}} chats",
+      "adNumber": "Ad {{id}}",
+      "unknown": "Unidentified ad",
+      "empty": "No chats came in from ads in this period."
+    },
+    "customFields": {
+      "title": "Custom fields",
+      "description": "Contacts in the period (new or with chats in the period) by field value.",
+      "pick": "Field",
+      "empty": "No value",
+      "noContacts": "There were no contacts in this period.",
+      "percentHint": "% of {{total}} contacts in the period.",
+      "percentHintMulti": "% of {{total}} contacts in the period. A contact can have several values: percentages don't add up to 100."
+    },
     "stalled": {
       "title": "Where deals got stuck",
       "description": "Open opportunities with no activity for more than {{days}} days.",
@@ -344,6 +390,7 @@
       "legendActive": "With activity",
       "open_one": "{{count}} open",
       "open_other": "{{count}} open",
+      "openShare": "{{pct}}% of total",
       "stale_one": "{{count}} without movement",
       "stale_other": "{{count}} without movement",
       "viewInPipeline": "View in pipeline",
@@ -356,15 +403,17 @@
     },
     "trend": {
       "title": "New opportunities",
-      "description": "Last 30 days",
-      "total_one": "{{count}} in 30 days",
-      "total_other": "{{count}} in 30 days",
-      "peak": "Peak: {{count}}",
-      "chartLabel": "New opportunities per day over the last 30 days: {{total}} in total, with a peak of {{peak}} in a day.",
+      "description": "In the selected period",
+      "total_one": "{{count}} in the period",
+      "total_other": "{{count}} in the period",
+      "peak": "Peak: {{count}} in a day ({{pct}})",
+      "peakWeek": "Peak: {{count}} in a week ({{pct}})",
+      "weekOf": "Week of {{date}}",
+      "chartLabel": "New opportunities in the selected period: {{total}} in total, with a peak of {{peak}}.",
       "dayHeader": "Day",
       "countHeader": "Opportunities",
       "today": "Today",
-      "empty": "No opportunities were created in the last 30 days."
+      "empty": "No opportunities were created in this period."
     },
     "channels": {
       "title": "Conversations by channel",
