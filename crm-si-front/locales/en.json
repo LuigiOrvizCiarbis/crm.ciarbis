@@ -3426,13 +3426,13 @@
       "subtitle": "Ready-made fields by industry. Add them with one click and edit them like any other: rename, remove or add options.",
       "add": "Add",
       "added": "Added",
-      "addedTitle": "Field \"{label}\" added",
+      "addedTitle": "Field \"{{label}}\" added",
       "alreadyAdded": "That field is already in your CRM",
       "error": "The field could not be added",
       "loadError": "Suggestions could not be loaded",
       "empty": "There are no suggested fields yet.",
       "zoneHint": "City and neighborhood",
-      "fieldsCount": "{count} fields"
+      "fieldsCount": "{{count}} fields"
     },
     "zone": {
       "city": "City",
@@ -3443,7 +3443,7 @@
       "searchNeighborhood": "Search neighborhood…",
       "typeNeighborhood": "Type the neighborhood",
       "noResults": "No results",
-      "useTyped": "Use \"{value}\"",
+      "useTyped": "Use \"{{value}}\"",
       "clear": "Clear"
     },
     "required": "Required",

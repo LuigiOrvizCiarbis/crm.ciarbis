@@ -103,7 +103,8 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
   )
 
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    // Apilados: entra igual en una celda angosta de la tabla y en un diálogo.
+    <div className="grid min-w-56 grid-cols-1 gap-1.5">
       <Popover
         open={cityOpen}
         onOpenChange={(open) => {
@@ -201,7 +202,7 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
         <button
           type="button"
           onClick={() => onChange(null)}
-          className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground sm:col-span-2"
+          className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <XIcon className="size-3" />
           {t("fields.zone.clear")}

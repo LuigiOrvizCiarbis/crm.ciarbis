@@ -3426,13 +3426,13 @@
       "subtitle": "Campos listos por rubro. Sumalos con un clic y después editalos como cualquier otro: renombrar, sacar o sumar opciones.",
       "add": "Agregar",
       "added": "Agregado",
-      "addedTitle": "Campo \"{label}\" agregado",
+      "addedTitle": "Campo \"{{label}}\" agregado",
       "alreadyAdded": "Ese campo ya está en tu CRM",
       "error": "No se pudo agregar el campo",
       "loadError": "No se pudieron cargar los sugeridos",
       "empty": "No hay campos sugeridos todavía.",
       "zoneHint": "Ciudad y barrio",
-      "fieldsCount": "{count} campos"
+      "fieldsCount": "{{count}} campos"
     },
     "zone": {
       "city": "Ciudad",
@@ -3443,7 +3443,7 @@
       "searchNeighborhood": "Buscar barrio…",
       "typeNeighborhood": "Escribí el barrio",
       "noResults": "Sin resultados",
-      "useTyped": "Usar \"{value}\"",
+      "useTyped": "Usar \"{{value}}\"",
       "clear": "Borrar"
     },
     "required": "Obligatorio",
