@@ -216,6 +216,7 @@ export function MessageInput({
     })
   }
   const isImage = selectedKind === "image"
+  const isVideo = selectedKind === "video"
   const isDocument = selectedKind === "document"
 
   useEffect(() => {
@@ -369,6 +370,14 @@ export function MessageInput({
     const problem = attachmentProblem(file, channelType)
     if (problem?.kind === "tooLarge") {
       addToast({ type: "error", title: t("chats.attachmentTooLarge", { mb: problem.maxMb }), description: file.name })
+      return false
+    }
+    if (problem?.kind === "videoFormat") {
+      addToast({ type: "error", title: t("chats.videoFormatUnsupported", { formats: problem.formats }), description: file.name })
+      return false
+    }
+    if (problem?.kind === "videoChannel") {
+      addToast({ type: "error", title: t("chats.videoChannelUnsupported"), description: file.name })
       return false
     }
     if (problem?.kind === "documentChannel") {
@@ -661,6 +670,14 @@ export function MessageInput({
                 width={120}
                 height={120}
                 className="rounded-lg object-cover max-h-[120px] w-auto"
+              />
+            ) : isVideo ? (
+              <video
+                src={mediaPreview}
+                controls
+                preload="metadata"
+                className="max-h-[160px] max-w-[260px] rounded-lg bg-black"
+                aria-label={selectedMedia?.name}
               />
             ) : isDocument ? (
               <div className="flex min-w-[220px] max-w-[320px] items-center gap-2 rounded-lg border border-border bg-background p-2.5">

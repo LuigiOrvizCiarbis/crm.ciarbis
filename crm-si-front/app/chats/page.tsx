@@ -368,6 +368,8 @@ function outgoingPreview(content: string, media?: File): string {
       return "🎵 Audio"
     case "document":
       return `📄 ${content || media.name}`
+    case "video":
+      return `🎥 ${content || "Video"}`
     default:
       return `📷 ${content || "Imagen"}`
   }

@@ -47,7 +47,7 @@ const getMessageGroupKey = (message: Message, currentUserId?: number) =>
   `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
 /** Tipos que el back sabe reenviar (MessageForwarder::FORWARDABLE_TYPES). */
-const FORWARDABLE_TYPES = new Set(["text", "image", "document", "audio", "contacts"])
+const FORWARDABLE_TYPES = new Set(["text", "image", "video", "document", "audio", "contacts"])
 
 interface MessageListProps {
   messages: Message[]

@@ -19,6 +19,7 @@ class Tenant extends Model
         'timezone',
         'navigation_labels',
         'sidebar_width',
+        'chat_list_extra_field',
         'owner_role_id',
         'status',
         'deletion_scheduled_at',

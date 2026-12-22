@@ -714,6 +714,63 @@ class MessengerMessageService
         ]);
     }
 
+    /**
+     * Video (MP4/MOV hasta 25 MB; OutboundVideo lo valida antes). Meta lo descarga
+     * de la URL pública; el pie sale como texto aparte (los adjuntos no llevan texto).
+     */
+    public function sendVideoMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?string $messageTag = null,
+        ?Message $replyTo = null,
+    ): Message {
+        ['page_id' => $pageId, 'recipient_id' => $recipientId, 'token' => $token] =
+            $this->resolveOutboundContext($conversation);
+
+        $externalId = $this->postMessage($pageId, $token, [
+            'recipient' => ['id' => $recipientId],
+            'message' => [
+                'attachment' => [
+                    'type' => 'video',
+                    'payload' => [
+                        'url' => $this->publicMediaUrl($mediaUrl),
+                        'is_reusable' => false,
+                    ],
+                ],
+            ],
+            ...$this->replyToPayload($replyTo),
+        ], $messageTag);
+
+        $video = $this->persistOutbound($conversation, $user, [
+            'content' => '',
+            'message_type' => MessageType::Video,
+            'external_id' => $externalId,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => basename($localMediaPath),
+            'last_content' => '🎥 Video',
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        if ($caption) {
+            try {
+                $this->sendTextMessageFromCRM($conversation, $caption, $user, $messageTag);
+            } catch (MetaApiException|ConnectionException $e) {
+                Log::warning('No se pudo enviar el pie del video por Messenger', [
+                    'conversation_id' => $conversation->id,
+                    'video_message_id' => $video->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $video;
+    }
+
     public function sendAudioMessageFromCRM(
         Conversation $conversation,
         string $localMediaPath,

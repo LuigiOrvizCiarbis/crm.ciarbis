@@ -12,7 +12,7 @@ import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { formatCount } from "@/lib/format-count"
 import { FitTagChips } from "@/components/tags/FitTagChips"
-import { chatListExtraValue } from "@/lib/chats/list-extra-field"
+import { chatListExtraValue, resolveChatListExtraField } from "@/lib/chats/list-extra-field"
 import { useAuthStore } from "@/store/useAuthStore"
 import { formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
@@ -445,7 +445,9 @@ export function ConversationList({
   showChannelLabel = false,
 }: ConversationListProps) {
   const { t } = useTranslation()
-  const extraFieldKey = useAuthStore((state) => state.user?.preferences?.chat_list_extra_field ?? null)
+  const extraFieldKey = useAuthStore((state) =>
+    resolveChatListExtraField(state.user?.preferences?.chat_list_extra_field, state.user?.tenant?.chat_list_extra_field),
+  )
   const resolvedEmptyState: NonNullable<ConversationListProps["emptyState"]> = emptyState ?? {
     title: t("chats.empty.inbox.title"),
     description: t("chats.empty.inbox.description"),

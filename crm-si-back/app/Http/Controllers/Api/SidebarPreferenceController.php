@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\ChatListExtraField;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,7 +18,8 @@ use Illuminate\Http\Request;
  *
  * - Columna de la lista de chats: users.preferences.chat_list_width (propio de cada usuario;
  *   null vuelve al de fábrica) y chat_list_extra_field, el dato del contacto que se ve junto
- *   al nombre (email, phone o la clave de un campo personalizado; null = ninguno).
+ *   al nombre (ver App\Support\ChatListExtraField: el del usuario pisa al de la empresa,
+ *   tenants.chat_list_extra_field, que fija sólo el Owner).
  *
  * Los límites se repiten en el front (lib/sidebar-width.ts y lib/chat-list-width.ts).
  */
@@ -39,8 +41,9 @@ class SidebarPreferenceController extends Controller
             'width' => ['sometimes', 'nullable', 'integer', 'min:'.self::MIN_WIDTH, 'max:'.self::MAX_WIDTH],
             'collapsed' => ['sometimes', 'boolean'],
             'chat_list_width' => ['sometimes', 'nullable', 'integer', 'min:'.self::CHAT_LIST_MIN_WIDTH, 'max:'.self::CHAT_LIST_MAX_WIDTH],
-            // email, phone o la clave de un campo personalizado del contacto.
-            'chat_list_extra_field' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
+            // email, phone, campo fijo o personalizado del contacto; "_none" = ninguno aunque
+            // la empresa tenga uno; null = usar el de la empresa.
+            'chat_list_extra_field' => ['sometimes', 'nullable', ...ChatListExtraField::VALIDATION],
         ]);
 
         $user = $request->user();
@@ -98,5 +101,28 @@ class SidebarPreferenceController extends Controller
         $tenant->update(['sidebar_width' => $validated['width']]);
 
         return response()->json(['data' => ['sidebar_width' => $tenant->sidebar_width]]);
+    }
+
+    /**
+     * Dato junto al nombre en la lista de chats, por defecto para toda la empresa.
+     * Sólo el Owner; null = ninguno por defecto.
+     */
+    public function updateTenantChatListExtraField(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless(
+            $user !== null && $user->isTenantOwner(),
+            403,
+            'Sólo el dueño de la empresa puede elegir el dato por defecto de la lista de chats.',
+        );
+
+        $validated = $request->validate([
+            'chat_list_extra_field' => ['present', 'nullable', ...ChatListExtraField::VALIDATION, 'not_in:'.ChatListExtraField::NONE],
+        ]);
+
+        $tenant = $user->tenant;
+        $tenant->update(['chat_list_extra_field' => $validated['chat_list_extra_field']]);
+
+        return response()->json(['data' => ['chat_list_extra_field' => $tenant->chat_list_extra_field]]);
     }
 }

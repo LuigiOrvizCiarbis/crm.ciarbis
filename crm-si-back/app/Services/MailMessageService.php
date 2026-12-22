@@ -958,6 +958,27 @@ class MailMessageService
         );
     }
 
+    /** Video como archivo adjunto del mail. */
+    public function sendVideoMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user
+    ): Message {
+        return $this->sendAttachmentFromCRM(
+            $conversation,
+            $localMediaPath,
+            $mediaUrl,
+            $mimeType,
+            $caption ?? '',
+            $user,
+            MessageType::Video,
+            '🎥 '.($caption ?: basename($localMediaPath)),
+        );
+    }
+
     public function sendAudioMessageFromCRM(
         Conversation $conversation,
         string $localMediaPath,
