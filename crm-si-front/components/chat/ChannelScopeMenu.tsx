@@ -55,6 +55,20 @@ interface ChannelScopeMenuProps {
   resultCount?: number
   /** Teléfono: acción extra al pie del panel (conectar un canal). */
   footerAction?: ReactNode
+  /**
+   * Opciones que no son canales y se suman a la selección (Contactos: orígenes
+   * manuales). Con alguna elegida, "Todos" deja de estar tildado.
+   */
+  extra?: ScopeMenuExtra
+}
+
+export interface ScopeMenuExtra {
+  section: ReactNode
+  selectedCount: number
+  /** Resumen del botón cuando sólo hay extras elegidos (p. ej. "Referido"). */
+  summary: string
+  /** "Todos" también limpia los extras. */
+  onClear: () => void
 }
 
 /**
@@ -74,6 +88,7 @@ export function ChannelScopeMenu({
   onReconnect,
   resultCount,
   footerAction,
+  extra,
 }: ChannelScopeMenuProps) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
@@ -95,7 +110,11 @@ export function ChannelScopeMenu({
     )
   }
 
-  const summary = scopeSummary(scope, included, t)
+  const extraCount = extra?.selectedCount ?? 0
+  const channelSummary = scopeSummary(scope, included, t)
+  const summary = extraCount === 0 ? channelSummary
+    : scope === null ? extra?.summary ?? channelSummary
+    : `${channelSummary} +${extraCount}`
   const iconTypes = scope === null
     ? []
     : [...new Set(included.map(scopeTypeOf).filter((type): type is ScopeChannelType => type !== null))].slice(0, 3)
@@ -105,11 +124,11 @@ export function ChannelScopeMenu({
       variant={variant === "rail" ? "ghost" : "outline"}
       size="sm"
       onClick={isMobile ? () => setOpen(true) : undefined}
-      aria-label={loadFailed ? t("chats.channelScope.label") : scope === null ? t("chats.channelScope.all") : t("chats.channelScope.triggerLabel", { value: summary })}
+      aria-label={loadFailed ? t("chats.channelScope.label") : scope === null && extraCount === 0 ? t("chats.channelScope.all") : t("chats.channelScope.triggerLabel", { value: summary })}
       className={cn(
         "min-w-0 gap-2 font-medium",
         variant === "rail" ? "h-9 w-full justify-start px-2" : "w-full justify-start bg-transparent md:w-auto md:max-w-[180px]",
-        scope !== null && variant === "bar" && "border-primary/40",
+        (scope !== null || extraCount > 0) && variant === "bar" && "border-primary/40",
         // Teléfono: 44 px para el pulgar.
         "max-md:h-11",
       )}
@@ -147,6 +166,7 @@ export function ChannelScopeMenu({
       onReconnect={onReconnect ? (channel) => { setOpen(false); onReconnect(channel) } : undefined}
       onNavigate={() => setOpen(false)}
       touch={isMobile}
+      extra={extra}
     />
   )
 
@@ -204,6 +224,7 @@ function ScopePanel({
   onReconnect,
   onNavigate,
   touch,
+  extra,
 }: {
   channels: Channel[]
   scope: ChannelScope
@@ -215,6 +236,7 @@ function ScopePanel({
   onReconnect?: (channel: Channel) => void
   onNavigate: () => void
   touch: boolean
+  extra?: ScopeMenuExtra
 }) {
   const { t, language } = useTranslation()
   const [query, setQuery] = useState("")
@@ -263,7 +285,7 @@ function ScopePanel({
     )
   }
 
-  if (channels.length === 0) {
+  if (channels.length === 0 && !extra) {
     return (
       <div className="flex flex-col gap-1 px-4 py-6 text-sm">
         <p className="font-medium">{t("chats.channelScope.noChannels.title")}</p>
@@ -343,12 +365,15 @@ function ScopePanel({
           <button
             type="button"
             role="checkbox"
-            aria-checked={scope === null}
+            aria-checked={scope === null && !extra?.selectedCount}
             data-scope-item
-            onClick={() => onChange(null)}
+            onClick={() => {
+              onChange(null)
+              extra?.onClear()
+            }}
             className={rowClass}
           >
-            <CheckBox state={scope === null ? "on" : "off"} />
+            <CheckBox state={scope === null && !extra?.selectedCount ? "on" : "off"} />
             <Inbox className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="flex-1 font-medium">{t("chats.channelScope.all")}</span>
           </button>
@@ -403,6 +428,8 @@ function ScopePanel({
           <ul>{disconnected.map((channel) => channelRow(channel, false))}</ul>
         </section>
       )}
+
+      {extra && !term && extra.section}
 
       {term && connected.length === 0 && disconnected.length === 0 && (
         <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("chats.channelScope.noMatches")}</p>

@@ -27,6 +27,7 @@ class Tenant extends Model
         'cycle_time_goal_days',
         'revenue_goal_monthly',
         'chat_delay_minutes',
+        'contacts_table_layout',
     ];
 
     protected $casts = [
@@ -41,6 +42,7 @@ class Tenant extends Model
         'revenue_goal_monthly' => 'decimal:2',
         'chat_delay_minutes' => 'integer',
         'sidebar_width' => 'integer',
+        'contacts_table_layout' => 'array',
     ];
 
     protected static function booted(): void
@@ -69,6 +71,8 @@ class Tenant extends Model
             ], PipelineStage::defaultBlueprint()));
 
             ContactPriority::ensureDefaultsFor($tenant->id);
+            ContactField::ensureFixedFor($tenant->id);
+            ContactOrigin::ensureDefaultsFor($tenant->id);
         });
     }
 

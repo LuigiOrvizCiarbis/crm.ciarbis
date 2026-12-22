@@ -41,6 +41,7 @@ import type { Channel } from "@/data/types"
 import { resolveScopeChannelIds, type ChannelScope } from "@/lib/chats/channel-scope"
 import type { OpportunityBoardFilters, OpportunityValueBounds } from "@/lib/api/opportunities"
 import { formatCurrency } from "@/lib/currency"
+import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 
 /** Períodos del filtro de fecha (última actividad), en el orden del menú. */
 export const PIPELINE_PERIODS = [
@@ -69,6 +70,9 @@ export interface PipelineFilters {
   channelScope: ChannelScope
   /** Los ids que resuelve `channelScope` contra los canales visibles ("1,4"); "" = todos. */
   channelIds: string
+  /** Origen del contacto (canal de su primer chat u origen manual); null y [] = todos. */
+  originScope: ChannelScope
+  origins: number[]
   /** Id del vendedor asignado, "none" (sin asignar) o "all". */
   assignee: string
   /** Moneda del valor estimado; el rango sólo se aplica con una moneda elegida. */
@@ -86,6 +90,8 @@ export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
   search: "",
   channelScope: null,
   channelIds: "",
+  originScope: null,
+  origins: [],
   assignee: "all",
   currency: "all",
   valueMin: null,
@@ -99,6 +105,7 @@ export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
 export function countActiveFilters(filters: PipelineFilters): number {
   return [
     filters.channelScope !== null,
+    filters.originScope !== null || filters.origins.length > 0,
     filters.assignee !== "all",
     filters.currency !== "all",
     filters.period !== "all",
@@ -116,6 +123,9 @@ export function toBoardFilters(filters: PipelineFilters, search: string): Opport
   return {
     search,
     channel_ids: filters.channelScope === null ? "" : filters.channelIds || "0",
+    origin_types: filters.originScope?.types.join(",") ?? "",
+    origin_channels: filters.originScope?.channel_ids.join(",") ?? "",
+    origins: filters.origins.join(","),
     assignee: filters.assignee,
     currency: filters.currency,
     value_min: withCurrency && filters.valueMin !== null ? String(filters.valueMin) : "",
@@ -289,6 +299,15 @@ export function PipelineCompactHeader({
                       canManage={false}
                     />
                   </div>
+                </div>
+                <div>
+                  <p className="text-sm font-medium mb-2">{t("contactsPage.table.origin")}</p>
+                  <ContactOriginFilter
+                    className="[&>button]:w-full [&>button]:max-w-none"
+                    scope={filters.originScope}
+                    origins={filters.origins}
+                    onChange={({ originScope, origins }) => onFiltersChange({ ...filters, originScope, origins })}
+                  />
                 </div>
                 {salespeople.length > 0 && (
                   <div>

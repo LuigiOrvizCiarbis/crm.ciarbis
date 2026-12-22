@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
+use Illuminate\Support\Facades\DB;
 use App\Models\Concerns\HasTags;
 use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Builder;
@@ -84,6 +85,20 @@ class Conversation extends Model
             $conversation->assigned_to = Channel::withoutGlobalScopes()
                 ->whereKey($conversation->channel_id)
                 ->value('responsible_user_id');
+        });
+
+        // El origen del contacto es el canal por el que entró su primer chat.
+        static::created(function (Conversation $conversation) {
+            if ($conversation->contact_id === null || $conversation->channel_id === null) {
+                return;
+            }
+
+            // DB::table y no Eloquent: no debe mover updated_at ("Últ. contacto").
+            DB::table('contacts')
+                ->where('id', $conversation->contact_id)
+                ->whereNull('origin_channel_id')
+                ->whereNull('contact_origin_id')
+                ->update(['origin_channel_id' => $conversation->channel_id]);
         });
     }
 

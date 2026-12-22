@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\OpportunityBoard;
 use App\Support\BranchRuleResolver;
+use App\Support\ContactOriginFilter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -340,6 +341,10 @@ class OpportunityController extends Controller
             'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS])],
             'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // Origen del contacto de la oportunidad (canal o manual), igual que en Contactos.
+            'origin_types' => ['sometimes', 'nullable', 'string', 'regex:/^[a-z]+(,[a-z]+)*$/'],
+            'origin_channels' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
+            'origins' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
         ]);
 
         $pipelineId = (int) $validated['pipeline_id'];
@@ -353,6 +358,10 @@ class OpportunityController extends Controller
         }
 
         OpportunityBoard::applyFilters($base, $validated);
+
+        if (ContactOriginFilter::isActive($validated)) {
+            $base->whereHas('contact', fn ($contacts) => ContactOriginFilter::apply($contacts, $validated));
+        }
 
         $stageIds = PipelineStage::where('pipeline_id', $pipelineId)->orderBy('sort_order')->pluck('id');
 

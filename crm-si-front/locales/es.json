@@ -654,9 +654,26 @@
       "contact": "Contacto",
       "phone": "Teléfono",
       "email": "Email",
-      "source": "Fuente",
-      "lastContact": "Último contacto",
+      "source": "Origen",
+      "name": "Nombre",
+      "origin": "Origen",
+      "agent": "Agente",
+      "lastContact": "Últ. contacto",
       "actions": "Acciones"
+    },
+    "columns": {
+      "menu": "Columnas",
+      "noPermission": "Tu rol no permite cambiar el orden ni el ancho de las columnas.",
+      "usingOwn": "Estás usando tu propia vista de columnas.",
+      "usingWorkspace": "Estás usando la vista de columnas del equipo. Si movés o achicás una columna, pasa a ser tu vista.",
+      "saveWorkspace": "Usar esta vista como la del equipo",
+      "backToWorkspace": "Volver a la vista del equipo",
+      "workspaceSaved": "Listo: esta es la vista de columnas del equipo",
+      "saveError": "No se pudo guardar la vista de columnas"
+    },
+    "origin": {
+      "otherOrigins": "Otros orígenes",
+      "count": "{{count}} orígenes"
     },
     "bulk": {
       "editFields": "Editar campos",
@@ -2883,6 +2900,10 @@
         "title": "Campos personalizados",
         "description": "Datos propios para contactos y productos."
       },
+      "contactOrigins": {
+        "title": "Orígenes de contacto",
+        "description": "De dónde llega cada contacto: canales, Manual y los que sumes."
+      },
       "tags": {
         "title": "Etiquetas",
         "description": "Colores y limpieza de las etiquetas del equipo."
@@ -3091,6 +3112,7 @@
       "contacts.delete": "Eliminar contactos",
       "contacts.import": "Importar contactos desde CSV",
       "contacts.view_history": "Ver historial de contacto",
+      "contacts.customize_columns": "Cambiar orden y ancho de columnas de Contactos",
       "contact_fields.view": "Ver campos de contacto",
       "contact_fields.manage": "Gestionar campos de contacto",
       "document_extraction.use": "Extraer datos de documentos",

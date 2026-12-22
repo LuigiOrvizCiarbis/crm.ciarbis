@@ -13,6 +13,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import { ContactsMobileFilters } from "@/components/contacts/ContactsMobileFilters"
+import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
 import { pruneCustomFilters, syncFilterParamsToUrl } from "@/components/filters/customFieldFilters"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
@@ -88,8 +89,9 @@ function ContactosView() {
       <ContactsCompactHeader
         searchQuery={filters.search}
         onSearch={(search) => patchFilters({ search })}
-        sourceFilter={filters.source}
-        onSourceFilter={(source) => patchFilters({ source })}
+        originScope={filters.originScope}
+        origins={filters.origins}
+        onOriginChange={patchFilters}
         tagFilterSlugs={filters.tags}
         onTagFilter={(tags) => patchFilters({ tags })}
         stageFilterKeys={filters.stages}
@@ -135,14 +137,19 @@ function ContactosView() {
             )}
           </div>
           <ContactsMobileFilters
-            sourceFilter={filters.source}
-            onSourceFilter={(source) => patchFilters({ source })}
             audience={filters.audience}
             onAudienceChange={(audience) => patchFilters({ audience })}
             billingAvailable={billingAvailable}
           />
           {isMobile && (
             <>
+              <ContactOriginFilter
+                scope={filters.originScope}
+                origins={filters.origins}
+                onChange={patchFilters}
+                resultCount={listTotal}
+                className="max-w-[9rem] shrink-0"
+              />
               <StageFilterMenu
                 compact
                 selected={filters.stages}
