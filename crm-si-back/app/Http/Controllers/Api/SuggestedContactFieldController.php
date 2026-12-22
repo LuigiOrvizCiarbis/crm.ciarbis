@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ContactFieldType;
 use App\Http\Controllers\Controller;
 use App\Models\ContactField;
 use App\Models\SuggestedContactField;
@@ -26,6 +27,7 @@ class SuggestedContactFieldController extends Controller
         }
 
         $tenantKeys = ContactField::query()->pluck('id', 'key')->all();
+        $fixedFields = ContactField::query()->where('is_system', true)->get()->keyBy('key');
 
         $industries = SuggestedContactField::query()
             ->orderBy('industry_order')
@@ -43,7 +45,9 @@ class SuggestedContactFieldController extends Controller
                     'type' => $s->type->value,
                     'options' => $s->options,
                     'description' => $s->description,
-                    'added_field_id' => $this->addedFieldId($s->key, $tenantKeys),
+                    'added_field_id' => $fixedFields->has($s->key)
+                        ? ($this->missingChoices($s, $fixedFields->get($s->key)) === [] ? $fixedFields->get($s->key)->id : null)
+                        : $this->addedFieldId($s->key, $tenantKeys),
                 ])->values()->all(),
             ])
             ->values()
@@ -59,6 +63,21 @@ class SuggestedContactFieldController extends Controller
         }
 
         $tenantId = (int) $request->user()->tenant_id;
+
+        // Sugerido con la clave de un campo fijo (ej. tipo_cliente): no se crea
+        // otro campo, sus opciones se suman a las del fijo, sin repetir.
+        $fixed = ContactField::query()->where('is_system', true)->where('key', $suggestedContactField->key)->first();
+        if ($fixed !== null) {
+            $missing = $this->missingChoices($suggestedContactField, $fixed);
+            if ($missing !== []) {
+                $fixed->options = [...($fixed->options ?? []), 'choices' => [...($fixed->options['choices'] ?? []), ...$missing]];
+                $fixed->save();
+                ContactField::clearTenantCache($tenantId);
+            }
+
+            return response()->json(['data' => $this->payload($fixed)]);
+        }
+
         $tenantKeys = ContactField::query()->pluck('id', 'key')->all();
 
         $existingId = $this->addedFieldId($suggestedContactField->key, $tenantKeys);
@@ -86,7 +105,13 @@ class SuggestedContactFieldController extends Controller
             return $field;
         });
 
-        return response()->json(['data' => [
+        return response()->json(['data' => $this->payload($field)], 201);
+    }
+
+    /** @return array<string, mixed> */
+    private function payload(ContactField $field): array
+    {
+        return [
             'id' => $field->id,
             'key' => $field->key,
             'label' => $field->label,
@@ -94,9 +119,30 @@ class SuggestedContactFieldController extends Controller
             'options' => $field->options,
             'is_required' => $field->is_required,
             'is_unique' => $field->is_unique,
-            'is_system' => false,
+            'is_system' => (bool) $field->is_system,
             'display_order' => $field->display_order,
-        ]], 201);
+        ];
+    }
+
+    /**
+     * Opciones del sugerido que el campo fijo todavía no tiene (sin distinguir
+     * mayúsculas). Vacío si alguno de los dos no es de opciones.
+     *
+     * @return list<string>
+     */
+    private function missingChoices(SuggestedContactField $suggestion, ContactField $fixed): array
+    {
+        $choices = $suggestion->options['choices'] ?? null;
+        if (! is_array($choices) || ! in_array($fixed->type, [ContactFieldType::Select, ContactFieldType::MultiSelect], true)) {
+            return [];
+        }
+
+        $current = array_map(fn ($choice) => mb_strtolower(trim((string) $choice)), $fixed->options['choices'] ?? []);
+
+        return array_values(array_filter(
+            array_map(fn ($choice) => trim((string) $choice), $choices),
+            fn (string $choice) => $choice !== '' && ! in_array(mb_strtolower($choice), $current, true),
+        ));
     }
 
     /**

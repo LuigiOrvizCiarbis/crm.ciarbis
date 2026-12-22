@@ -5,7 +5,6 @@ namespace App\Models;
 use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
-use Illuminate\Support\Facades\DB;
 use App\Models\Concerns\HasTags;
 use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id

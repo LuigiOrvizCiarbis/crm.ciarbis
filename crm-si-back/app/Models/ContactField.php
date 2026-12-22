@@ -127,6 +127,12 @@ class ContactField extends Model
                 $field->deleted_at = null;
             }
 
+            // Un campo de texto que ya existía toma el selector del fijo (ej. Ciudad); el valor sigue siendo texto.
+            $picker = $definition['options']['picker'] ?? null;
+            if ($picker !== null && $field->type?->value === $definition['type'] && empty($field->options['picker'])) {
+                $field->options = [...($field->options ?? []), 'picker' => $picker];
+            }
+
             $field->is_system = true;
             $field->save();
         }

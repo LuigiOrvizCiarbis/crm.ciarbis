@@ -26,6 +26,8 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
 
         $fields = ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->where('is_system', true)->pluck('key')->all();
         $this->assertEqualsCanonicalizing(ContactFieldRegistry::fixedKeys(), $fields);
+        $city = ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->where('key', 'ciudad')->first();
+        $this->assertSame(['picker' => 'city'], $city->options);
 
         $origins = ContactOrigin::withoutGlobalScopes()->where('tenant_id', $tenant->id)->orderBy('position')->get();
         $this->assertSame(['Manual', 'Referido', 'Calle', 'Evento'], $origins->pluck('name')->all());
@@ -53,7 +55,9 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
         $this->assertTrue($own->is_system);
         $this->assertSame('select', $own->type->value);
         $this->assertSame(['AA', 'C'], $own->options['choices']);
-        $this->assertNull(ContactField::withoutGlobalScopes()->find($deleted->id)->deleted_at, 'el borrado se restaura');
+        $restored = ContactField::withoutGlobalScopes()->find($deleted->id);
+        $this->assertNull($restored->deleted_at, 'el borrado se restaura');
+        $this->assertSame('city', $restored->options['picker'], 'Ciudad usa el selector de ciudades');
         $this->assertSame(1, ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->where('key', 'tipo_cliente')->count());
         $this->assertGreaterThanOrEqual(count(ContactFieldRegistry::fixed()), $other->fresh()->display_order, 'los propios van detrás de los fijos');
         $this->assertSame(['tipo_cliente' => 'AA', 'ciudad' => 'MDP'], $contact->fresh()->custom_data);

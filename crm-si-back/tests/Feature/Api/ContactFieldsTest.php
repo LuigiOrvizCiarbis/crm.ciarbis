@@ -2,15 +2,16 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\ContactFieldType;
 use App\Models\Contact;
 use App\Models\ContactField;
 use App\Models\MediaAsset;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\ContactFieldRegistry;
 use App\Support\PermissionCatalog;
 use App\Support\RoleProvisioner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use App\Enums\ContactFieldType;
 use Illuminate\Http\UploadedFile;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
@@ -343,7 +344,7 @@ class ContactFieldsTest extends TestCase
         ]);
         ContactField::create([
             'tenant_id' => $tenant->id,
-            'key' => 'empresa',
+            'key' => 'razon_social',
             'label' => 'Empresa',
             'type' => 'text',
         ]);
@@ -356,11 +357,11 @@ class ContactFieldsTest extends TestCase
         ]);
 
         $this->putJson("/api/contacts/{$contact->id}", [
-            'custom_data' => ['empresa' => 'ACME'],
+            'custom_data' => ['razon_social' => 'ACME'],
         ])->assertOk()
-            ->assertJsonPath('data.custom_data.empresa', 'ACME');
+            ->assertJsonPath('data.custom_data.razon_social', 'ACME');
 
-        $this->assertSame('ACME', $contact->fresh()->custom_data['empresa']);
+        $this->assertSame('ACME', $contact->fresh()->custom_data['razon_social']);
     }
 
     public function test_update_of_standard_field_only_does_not_enforce_required_custom_field(): void
@@ -440,15 +441,15 @@ class ContactFieldsTest extends TestCase
 
         ContactField::create([
             'tenant_id' => $tenant->id,
-            'key' => 'ciudad',
+            'key' => 'localidad',
             'label' => 'Ciudad',
             'type' => 'text',
         ]);
 
-        Contact::create(['tenant_id' => $tenant->id, 'name' => 'A', 'source' => 'manual', 'custom_data' => ['ciudad' => 'CABA']]);
-        Contact::create(['tenant_id' => $tenant->id, 'name' => 'B', 'source' => 'manual', 'custom_data' => ['ciudad' => 'Rosario']]);
+        Contact::create(['tenant_id' => $tenant->id, 'name' => 'A', 'source' => 'manual', 'custom_data' => ['localidad' => 'CABA']]);
+        Contact::create(['tenant_id' => $tenant->id, 'name' => 'B', 'source' => 'manual', 'custom_data' => ['localidad' => 'Rosario']]);
 
-        $response = $this->getJson('/api/contacts?custom[ciudad]=CABA');
+        $response = $this->getJson('/api/contacts?custom[localidad]=CABA');
 
         $response->assertOk();
         $this->assertCount(1, $response->json('data'));
@@ -489,7 +490,9 @@ class ContactFieldsTest extends TestCase
         Sanctum::actingAs($userB);
         $list = $this->getJson('/api/contact-fields');
         $list->assertOk();
-        $this->assertCount(0, $list->json('data'));
+        // B solo ve sus campos fijos, nunca el de A.
+        $this->assertNotContains('Field A', array_column($list->json('data'), 'label'));
+        $this->assertCount(count(ContactFieldRegistry::fixed()), $list->json('data'));
     }
 
     public function test_owner_can_create_currency_field_with_a_currency(): void

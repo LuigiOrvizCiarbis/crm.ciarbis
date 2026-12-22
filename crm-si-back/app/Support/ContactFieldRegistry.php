@@ -46,7 +46,8 @@ class ContactFieldRegistry
             ['key' => 'rol', 'label' => 'Puesto', 'type' => ContactFieldType::Text->value, 'options' => null],
             ['key' => 'cumpleanos', 'label' => 'Cumpleaños', 'type' => ContactFieldType::Date->value, 'options' => null],
             ['key' => 'direccion', 'label' => 'Dirección', 'type' => ContactFieldType::Text->value, 'options' => null],
-            ['key' => 'ciudad', 'label' => 'Ciudad', 'type' => ContactFieldType::Text->value, 'options' => null],
+            // Se elige de las ciudades de referencia (GET /api/localities) o se escribe a mano.
+            ['key' => 'ciudad', 'label' => 'Ciudad', 'type' => ContactFieldType::Text->value, 'options' => ['picker' => 'city']],
             [
                 'key' => 'tipo_cliente',
                 'label' => 'Tipo de cliente',

@@ -1148,7 +1148,7 @@ export function ContactsList({
 
             // Tipos que despliegan portales (Select/Radix) o múltiples controles no
             // deben cerrarse en blur, porque interactuar con el portal dispara blur.
-            const usesPortal = field.type === "select" || field.type === "multi_select" || field.options?.picker === "zone"
+            const usesPortal = field.type === "select" || field.type === "multi_select" || field.options?.picker === "zone" || field.options?.picker === "city"
             return (
               <div
                 onBlur={(e) => {

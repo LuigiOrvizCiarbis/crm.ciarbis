@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
 /**
  * Ajustes › Orígenes de contacto. Los canales se listan pero no se editan
@@ -91,7 +92,7 @@ class ContactOriginController extends Controller
         abort_unless($request->user()?->can('contact_fields.manage'), 403);
     }
 
-    private function uniqueName(int $tenantId, ?int $ignoreId = null): \Illuminate\Validation\Rules\Unique
+    private function uniqueName(int $tenantId, ?int $ignoreId = null): Unique
     {
         $rule = Rule::unique('contact_origins', 'name')->where('tenant_id', $tenantId);
 

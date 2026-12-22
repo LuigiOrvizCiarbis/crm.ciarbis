@@ -60,15 +60,15 @@ class ContactCustomFieldSortTest extends TestCase
     {
         [$user] = $this->createOwner();
         Sanctum::actingAs($user);
-        $this->createField($user->tenant_id, 'ciudad', ContactFieldType::Text);
+        $this->createField($user->tenant_id, 'localidad', ContactFieldType::Text);
 
-        $cordoba = $this->createContact($user->tenant_id, 'C', ['ciudad' => 'Cordoba']);
-        $bahia = $this->createContact($user->tenant_id, 'B', ['ciudad' => 'Bahia']);
-        $rosario = $this->createContact($user->tenant_id, 'R', ['ciudad' => 'Rosario']);
+        $cordoba = $this->createContact($user->tenant_id, 'C', ['localidad' => 'Cordoba']);
+        $bahia = $this->createContact($user->tenant_id, 'B', ['localidad' => 'Bahia']);
+        $rosario = $this->createContact($user->tenant_id, 'R', ['localidad' => 'Rosario']);
 
         $this->assertSame(
             [$bahia->id, $cordoba->id, $rosario->id],
-            $this->sortedIds('custom:ciudad', 'asc')
+            $this->sortedIds('custom:localidad', 'asc')
         );
     }
 

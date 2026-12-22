@@ -7,6 +7,7 @@ use App\Models\ContactField;
 use App\Models\Locality;
 use App\Models\SuggestedContactField;
 use App\Models\User;
+use App\Support\ContactFieldRegistry;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -88,7 +89,7 @@ class SuggestedContactFieldsTest extends TestCase
     public function a_deleted_suggestion_can_be_added_again_with_a_fresh_key(): void
     {
         $user = $this->admin();
-        $suggestion = SuggestedContactField::where('key', 'tipo_cliente')->firstOrFail();
+        $suggestion = SuggestedContactField::where('key', 'tipo_propiedad')->firstOrFail();
 
         $first = $this->actingAs($user)->postJson("/api/contact-fields/suggested/{$suggestion->id}/apply")->json('data');
         $this->actingAs($user)->deleteJson("/api/contact-fields/{$first['id']}")->assertOk();
@@ -97,9 +98,32 @@ class SuggestedContactFieldsTest extends TestCase
             ->assertCreated()
             ->json('data');
 
-        $this->assertSame('tipo_cliente_2', $second['key']);
+        $this->assertSame('tipo_propiedad_2', $second['key']);
         $this->actingAs($user)->getJson('/api/contact-fields/suggested')
-            ->assertJsonPath('data.0.fields.0.added_field_id', $second['id']);
+            ->assertJsonPath('data.0.fields.1.added_field_id', $second['id']);
+    }
+
+    #[Test]
+    public function a_suggestion_with_a_fixed_field_key_adds_its_choices_to_the_fixed_field(): void
+    {
+        $user = $this->admin();
+        $suggestion = SuggestedContactField::where('key', 'tipo_cliente')->firstOrFail();
+        $fixed = ContactField::withoutGlobalScopes()
+            ->where('tenant_id', $user->tenant_id)->where('key', 'tipo_cliente')->firstOrFail();
+        $this->assertTrue($fixed->is_system);
+
+        $this->actingAs($user)->postJson("/api/contact-fields/suggested/{$suggestion->id}/apply")
+            ->assertOk()
+            ->assertJsonPath('data.id', $fixed->id);
+        // Dos veces no duplica opciones ni crea otro campo.
+        $this->actingAs($user)->postJson("/api/contact-fields/suggested/{$suggestion->id}/apply")->assertOk();
+
+        $choices = $fixed->fresh()->options['choices'];
+        $this->assertSame([...ContactFieldRegistry::fixed()[6]['options']['choices'], ...$suggestion->options['choices']], $choices);
+        $this->assertSame(1, ContactField::withoutGlobalScopes()->where('tenant_id', $user->tenant_id)->where('key', 'like', 'tipo_cliente%')->count());
+
+        $this->actingAs($user)->getJson('/api/contact-fields/suggested')
+            ->assertJsonPath('data.0.fields.0.added_field_id', $fixed->id);
     }
 
     #[Test]
