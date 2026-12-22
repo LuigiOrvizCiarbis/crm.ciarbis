@@ -5,6 +5,8 @@ import { Loader2, Package } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { CurrencyInput } from "@/components/CurrencyInput"
+import { CurrencyToggle } from "@/components/opportunities/CurrencyToggle"
+import { resolveCurrency, type CurrencyCode } from "@/lib/currency"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import { getProducts, type Product } from "@/lib/api/products"
@@ -15,6 +17,8 @@ export interface OpportunityProductValue {
   product_id: number | null
   product_name: string | null
   value: number | string | null
+  /** Moneda del valor; sin ella, pesos. */
+  currency?: CurrencyCode | null
 }
 
 interface OpportunityProductFormProps {
@@ -26,7 +30,7 @@ interface OpportunityProductFormProps {
 
 /**
  * Producto y precio de una oportunidad en un paso: texto libre o un producto
- * del catálogo (si el usuario puede verlo), y el precio en pesos. Elegir un
+ * del catálogo (si el usuario puede verlo), y el precio en AR$ o US$. Elegir un
  * producto con precio lo precarga si el precio todavía está vacío.
  */
 export function OpportunityProductForm({ opportunityId, initial, onSaved, onCancel }: OpportunityProductFormProps) {
@@ -36,6 +40,7 @@ export function OpportunityProductForm({ opportunityId, initial, onSaved, onCanc
   const [name, setName] = useState(initial.product_name ?? "")
   const [productId, setProductId] = useState<number | null>(initial.product_id ?? null)
   const [price, setPrice] = useState<number | null>(initial.value === null || initial.value === "" ? null : Number(initial.value))
+  const [currency, setCurrency] = useState<CurrencyCode>(resolveCurrency(initial.currency))
   const [suggestions, setSuggestions] = useState<Product[]>([])
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -80,8 +85,9 @@ export function OpportunityProductForm({ opportunityId, initial, onSaved, onCanc
         product_id: trimmed ? productId : null,
         product_name: trimmed || null,
         value: price,
+        currency,
       })
-      onSaved({ product_id: saved.product_id ?? null, product_name: saved.product_name ?? null, value: saved.value ?? null })
+      onSaved({ product_id: saved.product_id ?? null, product_name: saved.product_name ?? null, value: saved.value ?? null, currency: resolveCurrency(saved.currency ?? currency) })
       addToast({ type: "success", title: t("oppControl.product.saved") })
     } catch (error) {
       addToast({ type: "error", title: t("oppControl.product.saveError"), description: error instanceof Error ? error.message : undefined })
@@ -154,7 +160,10 @@ export function OpportunityProductForm({ opportunityId, initial, onSaved, onCanc
         <label htmlFor={`${fieldId}-price`} className="text-xs font-medium text-muted-foreground">
           {t("oppControl.product.priceLabel")}
         </label>
-        <CurrencyInput id={`${fieldId}-price`} value={price} currency="ARS" onChange={setPrice} className="h-9" />
+        <div className="flex items-center gap-2">
+          <CurrencyInput id={`${fieldId}-price`} value={price} currency={currency} onChange={setPrice} className="h-9 min-w-0 flex-1" />
+          <CurrencyToggle value={currency} onChange={setCurrency} />
+        </div>
       </div>
       <div className={cn("flex justify-end gap-2 pt-1")}>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={saving}>

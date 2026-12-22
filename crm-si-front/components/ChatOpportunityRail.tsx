@@ -23,6 +23,8 @@ export type ChatOpportunity = {
   id: number
   title: string
   value: number | string | null
+  /** Moneda del valor (AR$ por defecto). */
+  currency?: "ARS" | "USD" | null
   pipeline_id: number
   pipeline_stage_id: number | null
   product_id?: number | null
@@ -38,9 +40,9 @@ export type ChatOpportunity = {
 
 const FALLBACK_STAGE_COLOR = "var(--muted-foreground)"
 
-export const formatOpportunityValue = (value: ChatOpportunity["value"]) => {
+export const formatOpportunityValue = (value: ChatOpportunity["value"], currency?: ChatOpportunity["currency"]) => {
   const amount = Number(value)
-  return amount > 0 ? `$${new Intl.NumberFormat("es-AR").format(Math.round(amount))}` : null
+  return amount > 0 ? `${currency === "USD" ? "US$" : "$"}${new Intl.NumberFormat("es-AR").format(Math.round(amount))}` : null
 }
 
 /** dd/mm/aa, como lo lee el equipo ("desde 17/12/26"). */
@@ -108,7 +110,7 @@ export function ChatOpportunityRail({
   const current = currentIndex >= 0 ? stages[currentIndex] : undefined
   const accent = current?.color ?? FALLBACK_STAGE_COLOR
   const pipelineName = opportunity.pipeline?.name ?? opportunity.title
-  const price = formatOpportunityValue(opportunity.value)
+  const price = formatOpportunityValue(opportunity.value, opportunity.currency)
   const productSummary = [opportunity.product_name, price].filter(Boolean).join(" · ")
   const sinceIso = opportunity.stage_set_at ?? opportunity.created_at ?? null
   const since = sinceIso ? formatShortDate(sinceIso) : null
@@ -260,7 +262,7 @@ export function ChatOpportunityRail({
                 <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("chats.opportunitiesOfChat")}</DropdownMenuLabel>
                 {opportunities.map((item) => {
                   const itemStage = (stagesByPipeline[item.pipeline_id] ?? []).find((stage) => stage.id === item.pipeline_stage_id)
-                  const itemPrice = formatOpportunityValue(item.value)
+                  const itemPrice = formatOpportunityValue(item.value, item.currency)
                   const isShown = item.id === opportunity.id
                   return (
                     <DropdownMenuItem key={item.id} onSelect={() => setSelectedId(item.id)} className="items-start gap-2" aria-current={isShown ? "true" : undefined}>
@@ -334,7 +336,7 @@ export function ChatOpportunityRail({
             <OpportunityProductForm
               key={opportunity.id}
               opportunityId={opportunity.id}
-              initial={{ product_id: opportunity.product_id ?? null, product_name: opportunity.product_name ?? null, value: opportunity.value }}
+              initial={{ product_id: opportunity.product_id ?? null, product_name: opportunity.product_name ?? null, value: opportunity.value, currency: opportunity.currency ?? null }}
               onSaved={(saved) => {
                 onProductSaved(opportunity, saved)
                 setProductOpen(false)

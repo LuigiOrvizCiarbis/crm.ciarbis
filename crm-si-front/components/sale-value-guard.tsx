@@ -16,9 +16,11 @@ import { Input } from "@/components/ui/input"
 import { usePermission } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { PipelineStage } from "@/lib/api/pipeline"
+import { CurrencyToggle } from "@/components/opportunities/CurrencyToggle"
+import type { CurrencyCode } from "@/lib/currency"
 
 /** null = el usuario canceló el movimiento; value ausente = sigue sin valor. */
-export type SaleValueDecision = { value?: number } | null
+export type SaleValueDecision = { value?: number; currency?: CurrencyCode } | null
 
 /**
  * Ganar sin valor manda a Meta una venta de $0 que después no se corrige
@@ -34,7 +36,8 @@ export function needsSaleValue(outcome: PipelineStage["outcome"] | undefined, va
  * componente que lo usa.
  */
 export function useSaleValueGuard(): {
-  confirmSaleValue: (name: string) => Promise<SaleValueDecision>
+  /** Con `currency` el diálogo también deja elegir AR$ o US$ (arranca en esa). */
+  confirmSaleValue: (name: string, currency?: CurrencyCode) => Promise<SaleValueDecision>
   dialog: ReactNode
 } {
   const { t } = useTranslation()
@@ -42,6 +45,8 @@ export function useSaleValueGuard(): {
   const inputId = useId()
   const [subject, setSubject] = useState<string | null>(null)
   const [amount, setAmount] = useState("")
+  // null = quien llama no maneja moneda: el monto queda en la de la oportunidad.
+  const [currency, setCurrency] = useState<CurrencyCode | null>(null)
   const resolveRef = useRef<((decision: SaleValueDecision) => void) | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -54,10 +59,11 @@ export function useSaleValueGuard(): {
   // Executor y no Promise.withResolvers: este último no existe en Safari < 17.4,
   // que siguen usando vendedores en iPhone.
   const confirmSaleValue = useCallback(
-    (name: string) =>
+    (name: string, initialCurrency?: CurrencyCode) =>
       new Promise<SaleValueDecision>((resolve) => {
         resolveRef.current = resolve
         setAmount("")
+        setCurrency(initialCurrency ?? null)
         setSubject(name)
       }),
     []
@@ -86,12 +92,13 @@ export function useSaleValueGuard(): {
             className="space-y-2"
             onSubmit={(event) => {
               event.preventDefault()
-              if (canSave) settle({ value: parsedAmount })
+              if (canSave) settle({ value: parsedAmount, ...(currency ? { currency } : {}) })
             }}
           >
             <label htmlFor={inputId} className="text-sm font-medium">
               {t("pipeline.saleValue.label")}
             </label>
+            <div className="flex items-center gap-2">
             <Input
               id={inputId}
               type="number"
@@ -103,6 +110,8 @@ export function useSaleValueGuard(): {
               onChange={(event) => setAmount(event.target.value)}
               className="tabular-nums"
             />
+            {currency && <CurrencyToggle value={currency} onChange={setCurrency} />}
+            </div>
           </form>
         ) : (
           <p className="text-sm text-muted-foreground">{t("pipeline.saleValue.noPermission")}</p>
@@ -119,7 +128,7 @@ export function useSaleValueGuard(): {
               onClick={(event) => {
                 // El cierre lo maneja settle: sin esto Radix cerraría antes de resolver.
                 event.preventDefault()
-                if (canSave) settle({ value: parsedAmount })
+                if (canSave) settle({ value: parsedAmount, ...(currency ? { currency } : {}) })
               }}
             >
               {t("pipeline.saleValue.save")}
