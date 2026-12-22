@@ -38,6 +38,8 @@ export interface UserTenant {
   navigation_labels?: NavigationLabels | null
   /** Ancho del menú lateral que fijó el Owner/Admin para toda la empresa (px); null = el de fábrica. */
   sidebar_width?: number | null
+  /** Dato junto al nombre en la lista de chats que fijó el Owner para toda la empresa; null = ninguno. */
+  chat_list_extra_field?: string | null
 }
 
 export interface UserRole {
@@ -64,7 +66,10 @@ export interface UserPreferences {
   chat_list_width?: number
   /** Vista y filtros de Tareas del workspace activo; sin clave, lista sin filtros. */
   tasks_view?: StoredTaskView
-  /** Dato del contacto junto al nombre en la lista de chats: email, phone o clave de campo personalizado. */
+  /**
+   * Dato del contacto junto al nombre en la lista de chats: email, phone, clave de campo fijo o
+   * personalizado, o "_none" (ninguno aunque la empresa tenga uno). Sin clave, el de la empresa.
+   */
   chat_list_extra_field?: string
 }
 

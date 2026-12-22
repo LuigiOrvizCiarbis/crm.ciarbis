@@ -39,6 +39,8 @@ class UserResource extends JsonResource
                 'trial_ends_at' => $this->tenant->trial_ends_at,
                 'navigation_labels' => $this->tenant->navigation_labels,
                 'sidebar_width' => $this->tenant->sidebar_width,
+                // Dato junto al nombre en la lista de chats, por defecto de la empresa (lo fija el Owner).
+                'chat_list_extra_field' => $this->tenant->chat_list_extra_field,
                 'plan' => $this->whenLoaded('tenant', fn () => $this->tenant->relationLoaded('plan') && $this->tenant->plan
                     ? [
                         'id' => $this->tenant->plan->id,

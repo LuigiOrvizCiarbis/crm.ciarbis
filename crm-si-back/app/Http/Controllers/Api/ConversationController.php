@@ -21,6 +21,7 @@ use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
 use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\WhatsAppMessageService;
+use App\Support\ChatListExtraField;
 use App\Support\MessageSenderNames;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -199,17 +200,13 @@ class ConversationController extends Controller
     }
 
     /**
-     * Columnas del contacto para la bandeja. custom_data viaja sólo si el usuario
-     * eligió un campo personalizado para ver junto al nombre (Ajustes › Chats).
+     * Columnas del contacto para la bandeja. Suma la columna del campo fijo o custom_data
+     * sólo si hay un dato elegido para ver junto al nombre (el del usuario o, si no eligió,
+     * el predeterminado de la empresa; Ajustes › Lista de chats).
      */
     private function contactColumns(Request $request): string
     {
-        $columns = 'contact:id,name,phone,email,avatar_path,blocked_at,priority_id';
-        $extra = $request->user()?->preferences['chat_list_extra_field'] ?? null;
-
-        return is_string($extra) && $extra !== '' && ! in_array($extra, ['email', 'phone'], true)
-            ? $columns.',custom_data'
-            : $columns;
+        return ChatListExtraField::contactRelation(ChatListExtraField::effective($request->user()));
     }
 
     public function show(Request $request, $id): JsonResponse

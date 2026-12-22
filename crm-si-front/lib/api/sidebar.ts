@@ -35,3 +35,17 @@ export async function updateTenantSidebarWidth(
   if (!response.ok) return { error: extractError(payload, "No se pudo guardar el ancho de la empresa.") }
   return { data: payload?.data?.sidebar_width ?? null }
 }
+
+/** Dato junto al nombre en la lista de chats, por defecto para toda la empresa (sólo Owner). null = ninguno. */
+export async function updateTenantChatListExtraField(
+  field: string | null,
+): Promise<{ data?: string | null; error?: string }> {
+  const response = await fetch("/api/workspace/chat-list-extra-field", {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ chat_list_extra_field: field }),
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) return { error: extractError(payload, "No se pudo guardar el dato de la empresa.") }
+  return { data: payload?.data?.chat_list_extra_field ?? null }
+}

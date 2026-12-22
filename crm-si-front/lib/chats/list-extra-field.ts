@@ -4,10 +4,35 @@ import { formatPhoneNumber } from "@/lib/utils/channelHelpers"
 
 /**
  * Dato del contacto que se ve junto al nombre en la lista de chats (Ajustes ›
- * Lista de chats). Se guarda por usuario en users.preferences.chat_list_extra_field:
- * "email", "phone" o la clave de un campo personalizado del contacto.
+ * Lista de chats): "email", "phone", la clave de un campo fijo del contacto o la de
+ * un campo personalizado.
+ *
+ * - Por defecto de la empresa: tenant.chat_list_extra_field. Lo pone sólo el Owner;
+ *   sin valor, no hay ninguno por defecto.
+ * - Propio de cada usuario: preferences.chat_list_extra_field. Pisa al de la empresa;
+ *   CHAT_LIST_EXTRA_NONE es su "Ninguno" explícito; sin valor, usa el de la empresa.
+ *
+ * La misma resolución está en el back (App\Support\ChatListExtraField).
  */
 export const CHAT_LIST_EXTRA_STANDARD_KEYS = ["email", "phone"] as const
+
+/** "Ninguno" elegido por el usuario aunque la empresa tenga un dato por defecto. */
+export const CHAT_LIST_EXTRA_NONE = "_none"
+
+/**
+ * Campos fijos del contacto que no se ofrecen: el nombre ya está en la fila, mail y
+ * teléfono tienen su opción propia y el origen se ve en el canal del chat.
+ */
+export const CHAT_LIST_EXTRA_HIDDEN_STANDARD_KEYS: ReadonlySet<string> = new Set(["name", "phone", "email", "source"])
+
+/** Dato efectivo: el del usuario si eligió uno (o "Ninguno"); si no, el de la empresa. */
+export function resolveChatListExtraField(
+  own: string | null | undefined,
+  company: string | null | undefined,
+): string | null {
+  if (own) return own === CHAT_LIST_EXTRA_NONE ? null : own
+  return company || null
+}
 
 /** Tipos de campo personalizado que entran en una línea de texto corta. */
 export const CHAT_LIST_EXTRA_FIELD_TYPES: ReadonlySet<ContactFieldType> = new Set<ContactFieldType>([
@@ -48,5 +73,7 @@ export function chatListExtraValue(conversation: Pick<Conversation, "kind" | "co
     // Sin nombre propio el teléfono ya ocupa el lugar del nombre.
     return contact.name?.trim() ? formatPhoneNumber(contact.phone) || null : null
   }
-  return formatCustomValue(contact.custom_data?.[key])
+  // Campo fijo del contacto: el back lo manda como columna propia (no en custom_data).
+  const fixed = key === "custom_data" ? null : formatCustomValue((contact as Record<string, unknown>)[key])
+  return fixed ?? formatCustomValue(contact.custom_data?.[key])
 }
