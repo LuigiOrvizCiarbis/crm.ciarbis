@@ -98,6 +98,7 @@ class OpportunityController extends Controller
             'status' => $validated['status'] ?? 'open',
             'source_type' => $conversation ? 'conversation' : ($validated['source_type'] ?? 'manual'),
             'value' => $validated['value'] ?? null,
+            'currency' => $validated['currency'] ?? Opportunity::DEFAULT_CURRENCY,
             ...$this->productAttributes($validated),
             'notes' => $validated['notes'] ?? null,
             'last_activity_at' => $validated['last_activity_at'] ?? ($conversation?->last_message_at ?? now()),
@@ -199,9 +200,10 @@ class OpportunityController extends Controller
             // Monto cargado al mover a una etapa Ganado: entra en el mismo guardado
             // para que la venta que se informa a Meta ya lo lleve.
             'value' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', Rule::in(Opportunity::CURRENCIES)],
         ]);
 
-        if (array_key_exists('value', $validated)) {
+        if (array_key_exists('value', $validated) || array_key_exists('currency', $validated)) {
             $this->authorize('update', $opportunity);
         }
 
@@ -214,7 +216,7 @@ class OpportunityController extends Controller
         $opportunity->update([
             'pipeline_id' => $pipeline->id,
             'pipeline_stage_id' => $stage->id,
-            ...array_intersect_key($validated, ['value' => true]),
+            ...array_intersect_key($validated, ['value' => true, 'currency' => true]),
         ]);
 
         $opportunity->load(self::EAGER_LOAD);
@@ -255,14 +257,22 @@ class OpportunityController extends Controller
     {
         $this->authorize('viewAny', Opportunity::class);
 
-        $columns = $this->boardFor($request)->columns($request->integer('per_column', 25));
+        $board = $this->boardFor($request);
+        $columns = $board->columns($request->integer('per_column', 25));
 
         return response()->json(['data' => [
             'columns' => $columns,
             'summary' => [
                 'total' => array_sum(array_column($columns, 'total')),
                 'value_sum' => round(array_sum(array_column($columns, 'value_sum')), 2),
+                'value_by_currency' => collect(Opportunity::CURRENCIES)
+                    ->mapWithKeys(fn (string $currency) => [$currency => round(array_sum(array_map(
+                        fn (array $column) => $column['value_by_currency'][$currency] ?? 0,
+                        $columns,
+                    )), 2)])
+                    ->all(),
             ],
+            'value_bounds' => $this->valueBounds($request),
         ]]);
     }
 
@@ -282,6 +292,35 @@ class OpportunityController extends Controller
         return response()->json(['data' => $opportunities]);
     }
 
+    /**
+     * Mínimo y máximo reales del valor por moneda en el embudo (sin los filtros
+     * del encabezado), para que el rango del filtro de valor sea coherente con
+     * lo que hay cargado.
+     *
+     * @return array<string, array{min: float, max: float, count: int}>
+     */
+    private function valueBounds(Request $request): array
+    {
+        $rows = Opportunity::query()
+            ->visibleTo($request->user())
+            ->where('opportunities.pipeline_id', $request->integer('pipeline_id'))
+            ->where('opportunities.status', '!=', 'archived')
+            ->whereNotNull('opportunities.value')
+            ->where('opportunities.value', '>', 0)
+            ->toBase()
+            ->reorder()
+            ->selectRaw('opportunities.currency AS currency, MIN(opportunities.value) AS min_value, MAX(opportunities.value) AS max_value, COUNT(*) AS total')
+            ->groupBy('opportunities.currency')
+            ->get()
+            ->keyBy('currency');
+
+        return collect(Opportunity::CURRENCIES)->mapWithKeys(fn (string $currency) => [$currency => [
+            'min' => (float) ($rows->get($currency)?->min_value ?? 0),
+            'max' => (float) ($rows->get($currency)?->max_value ?? 0),
+            'count' => (int) ($rows->get($currency)?->total ?? 0),
+        ]])->all();
+    }
+
     private function boardFor(Request $request): OpportunityBoard
     {
         $user = $request->user();
@@ -293,7 +332,14 @@ class OpportunityController extends Controller
             'assignee' => ['sometimes', 'string', 'regex:/^(all|none|\d+)$/'],
             'status' => ['sometimes', Rule::in(['all', 'open', 'won', 'lost', 'archived'])],
             'value' => ['sometimes', Rule::in(['all', 'low', 'medium', 'high'])],
-            'period' => ['sometimes', Rule::in(['all', 'today', 'week', 'month'])],
+            // Canales sueltos, como en Chats: "1,4,7". Pisa a `channel`.
+            'channel_ids' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
+            'currency' => ['sometimes', Rule::in(['all', ...Opportunity::CURRENCIES])],
+            'value_min' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS])],
+            'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
 
         $pipelineId = (int) $validated['pipeline_id'];
@@ -329,6 +375,7 @@ class OpportunityController extends Controller
             'status' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['open', 'won', 'lost', 'archived'])],
             'source_type' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['manual', 'conversation'])],
             'value' => ['nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', Rule::in(Opportunity::CURRENCIES)],
             // Producto: del catálogo (product_id) o texto libre (product_name).
             'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId))],
             'product_name' => ['nullable', 'string', 'max:255'],

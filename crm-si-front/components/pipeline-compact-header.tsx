@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
-import { Filter, MessageSquare, Plus, Search, Settings2, Users } from "lucide-react"
+import { useEffect, useId, useState, type ReactNode } from "react"
+import { Filter, Plus, Search, Settings2, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -35,35 +35,96 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import type { Pipeline } from "@/lib/api/pipeline"
 import { getUsers, type SystemUser } from "@/lib/api/users"
 import { HeaderButton, HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
+import { getChannels } from "@/lib/api/channels"
+import type { Channel } from "@/data/types"
+import { resolveScopeChannelIds, type ChannelScope } from "@/lib/chats/channel-scope"
+import type { OpportunityBoardFilters, OpportunityValueBounds } from "@/lib/api/opportunities"
+import { formatCurrency } from "@/lib/currency"
+
+/** Períodos del filtro de fecha (última actividad), en el orden del menú. */
+export const PIPELINE_PERIODS = [
+  "all", "today", "week", "last_week", "month", "last_month", "last_3_months", "last_6_months", "year", "last_year", "custom",
+] as const
+
+export type PipelinePeriod = (typeof PIPELINE_PERIODS)[number]
+
+const PERIOD_LABEL_KEYS: Record<PipelinePeriod, string> = {
+  all: "pipeline.filters.dateAll",
+  today: "pipeline.filters.dateToday",
+  week: "pipeline.filters.dateWeek",
+  last_week: "pipeline.filters.dateLastWeek",
+  month: "pipeline.filters.dateMonth",
+  last_month: "pipeline.filters.dateLastMonth",
+  last_3_months: "pipeline.filters.dateLast3Months",
+  last_6_months: "pipeline.filters.dateLast6Months",
+  year: "pipeline.filters.dateYear",
+  last_year: "pipeline.filters.dateLastYear",
+  custom: "pipeline.filters.dateCustom",
+}
 
 export interface PipelineFilters {
   search: string
-  /** Plataforma de origen (whatsapp, instagram, facebook, manual) o "all". */
-  channel: string
+  /** Canales como en Chats: null = todos; si no, tipos enteros y/o canales sueltos. */
+  channelScope: ChannelScope
+  /** Los ids que resuelve `channelScope` contra los canales visibles ("1,4"); "" = todos. */
+  channelIds: string
   /** Id del vendedor asignado, "none" (sin asignar) o "all". */
   assignee: string
-  status: "all" | "open" | "won" | "lost" | "archived"
-  value: "all" | "low" | "medium" | "high"
+  /** Moneda del valor estimado; el rango sólo se aplica con una moneda elegida. */
+  currency: "all" | "ARS" | "USD"
+  valueMin: number | null
+  valueMax: number | null
   /** Período de la última actividad. */
-  period: "all" | "today" | "week" | "month"
+  period: PipelinePeriod
+  /** Con `period = custom`: AAAA-MM-DD, ambos incluidos. */
+  dateFrom: string
+  dateTo: string
 }
 
 export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
   search: "",
-  channel: "all",
+  channelScope: null,
+  channelIds: "",
   assignee: "all",
-  status: "all",
-  value: "all",
+  currency: "all",
+  valueMin: null,
+  valueMax: null,
   period: "all",
+  dateFrom: "",
+  dateTo: "",
 }
 
 /** Filtros del panel activos (sin contar la búsqueda, que ya está a la vista). */
 export function countActiveFilters(filters: PipelineFilters): number {
-  return (["channel", "assignee", "status", "value", "period"] as const).filter((key) => filters[key] !== "all").length
+  return [
+    filters.channelScope !== null,
+    filters.assignee !== "all",
+    filters.currency !== "all",
+    filters.period !== "all",
+  ].filter(Boolean).length
 }
 
 export function hasActiveFilters(filters: PipelineFilters): boolean {
   return filters.search.trim() !== "" || countActiveFilters(filters) > 0
+}
+
+/** Los filtros como parámetros de la API del tablero. */
+export function toBoardFilters(filters: PipelineFilters, search: string): OpportunityBoardFilters {
+  const withCurrency = filters.currency !== "all"
+  const custom = filters.period === "custom"
+  return {
+    search,
+    channel_ids: filters.channelScope === null ? "" : filters.channelIds || "0",
+    assignee: filters.assignee,
+    currency: filters.currency,
+    value_min: withCurrency && filters.valueMin !== null ? String(filters.valueMin) : "",
+    value_max: withCurrency && filters.valueMax !== null ? String(filters.valueMax) : "",
+    // "Personalizado" sin fechas todavía no filtra.
+    period: custom && !filters.dateFrom && !filters.dateTo ? "all" : filters.period,
+    date_from: custom ? filters.dateFrom : "",
+    date_to: custom ? filters.dateTo : "",
+  }
 }
 
 interface PipelineCompactHeaderProps {
@@ -80,6 +141,8 @@ interface PipelineCompactHeaderProps {
   onStagesDialogOpenChange?: (open: boolean) => void
   /** Botón de la cola de sugerencias de IA del embudo elegido. */
   aiSuggestions?: ReactNode
+  /** Mínimo y máximo reales del valor en el embudo, por moneda (los trae el tablero). */
+  valueBounds?: OpportunityValueBounds | null
 }
 
 const NEW_PIPELINE_VALUE = "__new__"
@@ -96,6 +159,7 @@ export function PipelineCompactHeader({
   stagesDialogOpen,
   onStagesDialogOpenChange,
   aiSuggestions,
+  valueBounds,
 }: PipelineCompactHeaderProps) {
   const { t } = useTranslation()
   const canManageStages = usePermission("pipeline_stages.manage")
@@ -104,6 +168,31 @@ export function PipelineCompactHeader({
   // Sin lista de usuarios (p. ej. sin permiso) no se ofrece el filtro por vendedor.
   const [salespeople, setSalespeople] = useState<SystemUser[]>([])
   const activeCount = countActiveFilters(filters)
+  const fieldId = useId()
+  // Canales visibles para el usuario (el backend ya los recorta por permiso), como en Chats.
+  const [channels, setChannels] = useState<Channel[]>([])
+  const [channelsStatus, setChannelsStatus] = useState<"loading" | "error" | "ready">("loading")
+  const [channelsReloadKey, setChannelsReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    getChannels()
+      .then((items) => {
+        if (cancelled) return
+        setChannels(items)
+        setChannelsStatus("ready")
+      })
+      .catch(() => {
+        if (!cancelled) setChannelsStatus("error")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [channelsReloadKey])
+
+  const setChannelScope = (scope: ChannelScope): void => {
+    onFiltersChange({ ...filters, channelScope: scope, channelIds: (resolveScopeChannelIds(scope, channels) ?? []).join(",") })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -184,15 +273,22 @@ export function PipelineCompactHeader({
               {inHeader && aiSuggestions && <div className="flex flex-wrap items-center gap-2">{aiSuggestions}</div>}
               <div className="space-y-4">
                 <div>
-                  <label htmlFor="pipeline-filter-channel" className="text-sm font-medium mb-2 block">{t("pipeline.filters.channels")}</label>
-                  <Select value={filters.channel} onValueChange={(value) => setFilter("channel", value)}>
-                    <SelectTrigger id="pipeline-filter-channel" className="text-base md:text-sm">
-                      <SelectValue placeholder={t("pipeline.filters.channels")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <ChannelOptions />
-                    </SelectContent>
-                  </Select>
+                  <p className="text-sm font-medium mb-2">{t("pipeline.filters.channels")}</p>
+                  <div id="pipeline-filter-channel" className="[&>button]:w-full [&>button]:max-w-none">
+                    <ChannelScopeMenu
+                      channels={channels}
+                      scope={filters.channelScope}
+                      onChange={setChannelScope}
+                      loading={channelsStatus === "loading"}
+                      loadFailed={channelsStatus === "error"}
+                      onRetry={() => {
+                        setChannelsStatus("loading")
+                        setChannelsReloadKey((key) => key + 1)
+                      }}
+                      variant="bar"
+                      canManage={false}
+                    />
+                  </div>
                 </div>
                 {salespeople.length > 0 && (
                   <div>
@@ -208,48 +304,45 @@ export function PipelineCompactHeader({
                   </div>
                 )}
               </div>
-              <div>
-                <label htmlFor="pipeline-filter-status" className="text-sm font-medium mb-2 block">{t("pipeline.filters.status")}</label>
-                <Select value={filters.status} onValueChange={(value) => setFilter("status", value as PipelineFilters["status"])}>
-                  <SelectTrigger id="pipeline-filter-status" className="text-base md:text-sm">
-                    <SelectValue placeholder={t("pipeline.filters.selectStatus")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t("pipeline.filters.statusAll")}</SelectItem>
-                    <SelectItem value="open">{t("pipeline.filters.statusOpen")}</SelectItem>
-                    <SelectItem value="won">{t("pipeline.filters.statusWon")}</SelectItem>
-                    <SelectItem value="lost">{t("pipeline.filters.statusLost")}</SelectItem>
-                    <SelectItem value="archived">{t("pipeline.filters.statusArchived")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label htmlFor="pipeline-filter-value" className="text-sm font-medium mb-2 block">{t("pipeline.filters.valueRange")}</label>
-                <Select value={filters.value} onValueChange={(value) => setFilter("value", value as PipelineFilters["value"])}>
-                  <SelectTrigger id="pipeline-filter-value" className="text-base md:text-sm">
-                    <SelectValue placeholder={t("pipeline.filters.selectValue")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{t("pipeline.filters.statusAll")}</SelectItem>
-                    <SelectItem value="low">{t("pipeline.filters.valueLow")}</SelectItem>
-                    <SelectItem value="medium">{t("pipeline.filters.valueMid")}</SelectItem>
-                    <SelectItem value="high">{t("pipeline.filters.valueHigh")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <ValueFilter filters={filters} onFiltersChange={onFiltersChange} bounds={valueBounds ?? null} fieldId={fieldId} />
               <div>
                 <label htmlFor="pipeline-filter-date" className="text-sm font-medium mb-2 block">{t("pipeline.filters.date")}</label>
-                <Select value={filters.period} onValueChange={(value) => setFilter("period", value as PipelineFilters["period"])}>
+                <Select value={filters.period} onValueChange={(value) => setFilter("period", value as PipelinePeriod)}>
                   <SelectTrigger id="pipeline-filter-date" className="text-base md:text-sm">
                     <SelectValue placeholder={t("pipeline.filters.datePeriod")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="today">{t("pipeline.filters.dateToday")}</SelectItem>
-                    <SelectItem value="week">{t("pipeline.filters.dateWeek")}</SelectItem>
-                    <SelectItem value="month">{t("pipeline.filters.dateMonth")}</SelectItem>
-                    <SelectItem value="all">{t("pipeline.filters.dateAll")}</SelectItem>
+                    {PIPELINE_PERIODS.map((period) => (
+                      <SelectItem key={period} value={period}>{t(PERIOD_LABEL_KEYS[period])}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
+                {filters.period === "custom" && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor={`${fieldId}-from`} className="text-xs text-muted-foreground">{t("pipeline.filters.dateFrom")}</label>
+                      <Input
+                        id={`${fieldId}-from`}
+                        type="date"
+                        value={filters.dateFrom}
+                        max={filters.dateTo || undefined}
+                        onChange={(event) => setFilter("dateFrom", event.target.value)}
+                        className="h-10 min-w-0 text-base md:h-9 md:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <label htmlFor={`${fieldId}-to`} className="text-xs text-muted-foreground">{t("pipeline.filters.dateTo")}</label>
+                      <Input
+                        id={`${fieldId}-to`}
+                        type="date"
+                        value={filters.dateTo}
+                        min={filters.dateFrom || undefined}
+                        onChange={(event) => setFilter("dateTo", event.target.value)}
+                        className="h-10 min-w-0 text-base md:h-9 md:text-sm"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
               <Button
                 variant="outline"
@@ -314,17 +407,7 @@ export function PipelineCompactHeader({
       </div>
 
       <div className="order-3 flex items-center gap-2 xl:order-none">
-        {/* Canal y vendedor sólo entran en línea con pantalla ancha; si no, viven en el panel de filtros. */}
-        <Select value={filters.channel} onValueChange={(value) => setFilter("channel", value)}>
-          <SelectTrigger className="hidden h-9 w-[140px] 2xl:flex" aria-label={t("pipeline.filters.channels")}>
-            <MessageSquare className="h-4 w-4 mr-2" aria-hidden="true" />
-            <SelectValue placeholder={t("pipeline.filters.channels")} />
-          </SelectTrigger>
-          <SelectContent>
-            <ChannelOptions />
-          </SelectContent>
-        </Select>
-
+        {/* Vendedor sólo entra en línea con pantalla ancha; si no, vive en el panel de filtros (los canales, siempre ahí). */}
         {salespeople.length > 0 && (
           <Select value={filters.assignee} onValueChange={(value) => setFilter("assignee", value)}>
             <SelectTrigger className="hidden h-9 w-[140px] 2xl:flex" aria-label={t("pipeline.filters.salesperson")}>
@@ -374,16 +457,86 @@ export function PipelineCompactHeader({
   )
 }
 
-function ChannelOptions() {
+const CURRENCY_LABEL = { ARS: "AR$", USD: "US$" } as const
+
+/**
+ * Valor estimado: primero la moneda (AR$ y US$ no se comparan) y después un
+ * rango libre, con los mínimos y máximos reales del embudo como referencia.
+ */
+function ValueFilter({
+  filters,
+  onFiltersChange,
+  bounds,
+  fieldId,
+}: {
+  filters: PipelineFilters
+  onFiltersChange: (filters: PipelineFilters) => void
+  bounds: OpportunityValueBounds | null
+  fieldId: string
+}) {
   const { t } = useTranslation()
+  const currency = filters.currency
+  const range = currency !== "all" ? bounds?.[currency] : undefined
+  const parse = (raw: string): number | null => {
+    if (raw.trim() === "") return null
+    const value = Number(raw)
+    return Number.isFinite(value) && value >= 0 ? value : null
+  }
+
   return (
-    <>
-      <SelectItem value="all">{t("pipeline.filters.allChannels")}</SelectItem>
-      <SelectItem value="whatsapp">WhatsApp</SelectItem>
-      <SelectItem value="instagram">Instagram</SelectItem>
-      <SelectItem value="facebook">Facebook</SelectItem>
-      <SelectItem value="manual">{t("pipeline.filters.channelManual")}</SelectItem>
-    </>
+    <div>
+      <label htmlFor={`${fieldId}-currency`} className="text-sm font-medium mb-2 block">{t("pipeline.filters.valueRange")}</label>
+      <Select
+        value={currency}
+        // Cambiar de moneda vacía el rango: los montos de una no valen para la otra.
+        onValueChange={(value) => onFiltersChange({ ...filters, currency: value as PipelineFilters["currency"], valueMin: null, valueMax: null })}
+      >
+        <SelectTrigger id={`${fieldId}-currency`} className="text-base md:text-sm" aria-label={t("pipeline.filters.currency")}>
+          <SelectValue placeholder={t("pipeline.filters.currency")} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{t("pipeline.filters.currencyAll")}</SelectItem>
+          <SelectItem value="ARS">AR$ (pesos)</SelectItem>
+          <SelectItem value="USD">US$ (dólares)</SelectItem>
+        </SelectContent>
+      </Select>
+      {currency === "all" ? (
+        <p className="mt-1.5 text-xs text-muted-foreground">{t("pipeline.filters.valuePickCurrency")}</p>
+      ) : range && range.count > 0 ? (
+        <>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {(["valueMin", "valueMax"] as const).map((key) => (
+              <div key={key} className="min-w-0 space-y-1">
+                <label htmlFor={`${fieldId}-${key}`} className="text-xs text-muted-foreground">
+                  {t(key === "valueMin" ? "pipeline.filters.valueMin" : "pipeline.filters.valueMax")} ({CURRENCY_LABEL[currency]})
+                </label>
+                <Input
+                  id={`${fieldId}-${key}`}
+                  type="number"
+                  inputMode="decimal"
+                  min={Math.floor(range.min)}
+                  max={Math.ceil(range.max)}
+                  step="any"
+                  placeholder={String(Math.round(key === "valueMin" ? range.min : range.max))}
+                  value={filters[key] ?? ""}
+                  onChange={(event) => onFiltersChange({ ...filters, [key]: parse(event.target.value) })}
+                  className="h-10 min-w-0 tabular-nums text-base md:h-9 md:text-sm"
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {t("pipeline.filters.valueBoundsHint", {
+              currency: CURRENCY_LABEL[currency],
+              min: formatCurrency(range.min, currency),
+              max: formatCurrency(range.max, currency),
+            })}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1.5 text-xs text-muted-foreground">{t("pipeline.filters.valueNoData", { currency: CURRENCY_LABEL[currency] })}</p>
+      )}
+    </div>
   )
 }
 
