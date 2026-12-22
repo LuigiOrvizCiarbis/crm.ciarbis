@@ -21,6 +21,8 @@ export interface ContactFieldOptions {
   choice_colors?: Record<string, string>;
   /** Divisa de un campo tipo moneda (ARS | USD). El valor guardado es el importe pelado. */
   currency?: string;
+  /** Campo de texto con selector propio: "zone" = ciudad y después barrio. */
+  picker?: "zone";
   fields?: RepeaterSubfield[];
   min_items?: number;
   max_items?: number;

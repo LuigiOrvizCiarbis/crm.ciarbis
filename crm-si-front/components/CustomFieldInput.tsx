@@ -29,6 +29,7 @@ import type { ContactField } from "@/lib/api/contact-fields"
 import type { ProductField } from "@/lib/api/product-fields"
 import { RepeaterFieldInput } from "@/components/RepeaterFieldInput"
 import { CurrencyInput } from "@/components/CurrencyInput"
+import { ZonePickerInput } from "@/components/ZonePickerInput"
 
 /** Keeps the stored choice value stable while presenting a readable label. */
 export function formatCustomChoice(value: string): string {
@@ -96,6 +97,10 @@ export function CustomFieldInput({ field, value, onChange, disabled, className, 
   const inputNode = useMemo(() => {
     switch (field.type) {
       case "text":
+        // Campo de zona (sugerido "busca zona"): ciudad y después barrio.
+        if (field.options?.picker === "zone") {
+          return <ZonePickerInput id={id} value={value} onChange={onChange} disabled={disabled} autoOpen={autoOpen} onPickerClose={onPickerClose} />
+        }
         return (
           <Input
             id={id}
@@ -238,7 +243,7 @@ export function CustomFieldInput({ field, value, onChange, disabled, className, 
       default:
         return null
     }
-  }, [field.type, field.label, field.options?.currency, value, choices, disabled, id, autoOpen, onPickerClose, compact])
+  }, [field.type, field.label, field.options?.currency, field.options?.picker, value, choices, disabled, id, autoOpen, onPickerClose, compact])
 
   return (
     <div className={`space-y-1 ${className ?? ""}`}>
