@@ -12,6 +12,7 @@ import {
   MapPin,
   MessageSquareText,
   PanelLeft,
+  Rows3,
   Tags,
   Target,
   UsersRound,
@@ -23,6 +24,7 @@ import {
 import { AutomationsSettings } from "@/components/config/AutomationsSettings"
 import { BillingTemplatesCard } from "@/components/config/BillingTemplatesCard"
 import { BusinessVerificationCard } from "@/components/config/BusinessVerificationCard"
+import { ChatListDisplayCard } from "@/components/config/ChatListDisplayCard"
 import { ChannelPermissionsCard } from "@/components/config/ChannelPermissionsCard"
 import { ChatPrioritiesCard } from "@/components/config/ChatPrioritiesCard"
 import { ChannelsCard } from "@/components/config/ChannelsCard"
@@ -151,6 +153,8 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
         id: "messaging",
         pages: [
           { slug: "atajos", key: "shortcuts", icon: Zap, visible: true, render: () => <MessageHotkeysCard /> },
+          // Preferencia de cada usuario: qué dato del contacto ve junto al nombre en la lista.
+          { slug: "lista-de-chats", key: "chatList", icon: Rows3, visible: true, render: () => <ChatListDisplayCard /> },
           // Mismo permiso que las etiquetas: clasifican clientes y las gestiona el admin.
           { slug: "prioridades", key: "chatPriorities", icon: Flag, visible: canManageTags, multiBlock: true, render: () => <ChatPrioritiesCard /> },
           { slug: "automatizaciones", key: "automations", icon: Workflow, visible: canViewAutomations, render: () => <AutomationsSettings /> },

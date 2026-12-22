@@ -16,7 +16,8 @@ use Illuminate\Http\Request;
  *   de la empresa; null lo borra y vuelve al predeterminado.
  *
  * - Columna de la lista de chats: users.preferences.chat_list_width (propio de cada usuario;
- *   null vuelve al de fábrica).
+ *   null vuelve al de fábrica) y chat_list_extra_field, el dato del contacto que se ve junto
+ *   al nombre (email, phone o la clave de un campo personalizado; null = ninguno).
  *
  * Los límites se repiten en el front (lib/sidebar-width.ts y lib/chat-list-width.ts).
  */
@@ -38,6 +39,8 @@ class SidebarPreferenceController extends Controller
             'width' => ['sometimes', 'nullable', 'integer', 'min:'.self::MIN_WIDTH, 'max:'.self::MAX_WIDTH],
             'collapsed' => ['sometimes', 'boolean'],
             'chat_list_width' => ['sometimes', 'nullable', 'integer', 'min:'.self::CHAT_LIST_MIN_WIDTH, 'max:'.self::CHAT_LIST_MAX_WIDTH],
+            // email, phone o la clave de un campo personalizado del contacto.
+            'chat_list_extra_field' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
         ]);
 
         $user = $request->user();
@@ -58,6 +61,13 @@ class SidebarPreferenceController extends Controller
                 unset($preferences['chat_list_width']);
             } else {
                 $preferences['chat_list_width'] = (int) $validated['chat_list_width'];
+            }
+        }
+        if (array_key_exists('chat_list_extra_field', $validated)) {
+            if ($validated['chat_list_extra_field'] === null) {
+                unset($preferences['chat_list_extra_field']);
+            } else {
+                $preferences['chat_list_extra_field'] = $validated['chat_list_extra_field'];
             }
         }
         if (array_key_exists('collapsed', $validated)) {

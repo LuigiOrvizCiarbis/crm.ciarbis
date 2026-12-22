@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\MessageDirection;
+use App\Models\ContactPriority;
 use App\Models\Conversation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +35,7 @@ class ConversationListQuery
             'tags' => 'sometimes|nullable|string',
             'stages' => 'sometimes|string|max:1000',
             'ads' => 'sometimes|string|max:2000',
+            'priorities' => 'sometimes|string|max:1000',
             'term' => 'sometimes|nullable|string|max:100',
             'exclude_term' => 'sometimes|nullable|string|max:100',
         ];
@@ -101,6 +103,10 @@ class ConversationListQuery
         $excludedTerm = trim((string) ($params['exclude_term'] ?? ''));
         if ($excludedTerm !== '') {
             $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
+        }
+
+        if ($this->filled($params, 'priorities') && ! in_array('priorities', $except, true)) {
+            $this->applyPriorityFilter($query, (string) $params['priorities'], $user);
         }
 
         if ($this->filled($params, 'ads') && ! in_array('ads', $except, true)) {
@@ -200,6 +206,29 @@ class ConversationListQuery
                     ))))
             ->orWhereHas('whatsappGroup', fn (Builder $group) => $group->whereRaw($matches('subject'), [$pattern]))
             ->orWhereHas('channel', fn (Builder $channel) => $channel->whereRaw($matches('name'), [$pattern]));
+    }
+
+    /**
+     * `priorities=<id>,<id>`: prioridad del cliente del chat. Un contacto sin
+     * prioridad cuenta como «Baja», así que elegir Baja también trae a esos.
+     * Los grupos no tienen contacto: no entran.
+     */
+    private function applyPriorityFilter(Builder $query, string $priorities, User $user): void
+    {
+        $ids = array_values(array_map('intval', array_filter($this->splitTokens($priorities), 'ctype_digit')));
+        if ($ids === []) {
+            return;
+        }
+
+        $includesLow = ContactPriority::query()
+            ->where('tenant_id', $user->tenant_id)
+            ->whereIn('id', $ids)
+            ->where('system_key', 'baja')
+            ->exists();
+
+        $query->whereHas('contact', fn (Builder $contact) => $contact->where(fn (Builder $inner) => $inner
+            ->whereIn('priority_id', $ids)
+            ->when($includesLow, fn (Builder $low) => $low->orWhereNull('priority_id'))));
     }
 
     /** `ads=any,<ad_id>`: el chat vino de algún anuncio, o de alguno de esos. */

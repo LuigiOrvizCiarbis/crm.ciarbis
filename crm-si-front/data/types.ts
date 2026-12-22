@@ -129,6 +129,8 @@ export interface Conversation {
     /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
     priority_id?: number | null
     priority?: ContactPriority | null
+    /** Campos personalizados: sólo vienen si el usuario eligió uno para ver junto al nombre. */
+    custom_data?: Record<string, unknown> | null
   } | null
   kind?: "direct" | "group"
   group?: WhatsAppGroupSummary
@@ -569,6 +571,8 @@ export interface Message {
   reaction_summary?: MessageReaction[] | null
   reply_to_message_id?: number | null
   reply_to?: MessageReplyPreview | null
+  /** Copia reenviada desde otro chat (Chats › Reenviar). */
+  forwarded_from_message_id?: number | null
 }
 
 export interface MessageReplyPreview {

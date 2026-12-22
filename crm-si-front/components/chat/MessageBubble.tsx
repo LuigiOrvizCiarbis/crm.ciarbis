@@ -5,7 +5,7 @@ import { MessageStatus } from "./MessageStatus"
 import { MessageReactions } from "./MessageReactions"
 import { ReactionPicker } from "./ReactionPicker"
 import { EmojiPicker } from "./EmojiPicker"
-import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp } from "lucide-react"
+import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp, Forward } from "lucide-react"
 import { RatingButton } from "@/components/RatingButton"
 import { AiReasonPicker } from "./AiReasonPicker"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -78,6 +78,9 @@ interface MessageBubbleProps {
   canReact: boolean
   canReply: boolean
   onReply?: (message: Message) => void
+  /** Reenviar a otros chats (Chats › Reenviar). */
+  canForward?: boolean
+  onForward?: (message: Message) => void
   onJumpToMessage?: (messageId: number) => void
   isHighlighted?: boolean
   contactName?: string | null
@@ -119,6 +122,8 @@ export const MessageBubble = memo(function MessageBubble({
   canReact,
   canReply,
   onReply,
+  canForward = false,
+  onForward,
   onJumpToMessage,
   isHighlighted = false,
   contactName,
@@ -180,7 +185,8 @@ export const MessageBubble = memo(function MessageBubble({
   // Un mensaje sin ninguna otra acción (p.ej. imagen inbound sin texto) igual
   // necesita menú/long-press si se puede reaccionar: sin esto en hasActions,
   // esos mensajes se quedan sin forma de abrir el picker.
-  const hasActions = canEdit || canDelete || canTranslate || canReact || canReply
+  const showForward = canForward && !!onForward
+  const hasActions = canEdit || canDelete || canTranslate || canReact || canReply || showForward
 
   // El menú por hover es inalcanzable en touch: ahí las acciones se abren con
   // toque sostenido sobre la burbuja, igual que en WhatsApp.
@@ -233,6 +239,15 @@ export const MessageBubble = memo(function MessageBubble({
           Icon: Reply,
           destructive: false,
           onSelect: () => onReply(msg),
+        }]
+      : []),
+    ...(showForward
+      ? [{
+          key: "forward",
+          label: t("chats.forward.action"),
+          Icon: Forward,
+          destructive: false,
+          onSelect: () => onForward!(msg),
         }]
       : []),
     ...(canTranslate
@@ -309,6 +324,12 @@ export const MessageBubble = memo(function MessageBubble({
                 <DropdownMenuItem onClick={() => onReply(msg)}>
                   <Reply className="h-4 w-4 mr-2" />
                   {t("chats.replyMessage")}
+                </DropdownMenuItem>
+              )}
+              {showForward && (
+                <DropdownMenuItem onClick={() => onForward!(msg)}>
+                  <Forward className="h-4 w-4 mr-2" />
+                  {t("chats.forward.action")}
                 </DropdownMenuItem>
               )}
               {canTranslate && (
@@ -644,6 +665,13 @@ export const MessageBubble = memo(function MessageBubble({
           {isGroupConversation && !isOwn && isFirstOfGroup && msg.sender?.name && (
             <div className={`mb-0.5 text-[11px] font-semibold ${senderInk}`}>
               {msg.sender.name}
+            </div>
+          )}
+
+          {msg.forwarded_from_message_id && !isDeleted && (
+            <div className={`mb-0.5 flex items-center gap-1 text-[11px] italic ${onAccent ? "text-primary-foreground/80" : "text-muted-foreground"}`}>
+              <Forward className="h-3 w-3" aria-hidden="true" />
+              {t("chats.forward.forwarded")}
             </div>
           )}
 

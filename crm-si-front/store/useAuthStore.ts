@@ -64,6 +64,8 @@ export interface UserPreferences {
   chat_list_width?: number
   /** Vista y filtros de Tareas del workspace activo; sin clave, lista sin filtros. */
   tasks_view?: StoredTaskView
+  /** Dato del contacto junto al nombre en la lista de chats: email, phone o clave de campo personalizado. */
+  chat_list_extra_field?: string
 }
 
 export interface User {

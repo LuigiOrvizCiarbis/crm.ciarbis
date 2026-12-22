@@ -965,6 +965,49 @@
     "hidePassword": "Ocultar contraseña"
   },
   "chats": {
+    "forward": {
+      "action": "Reenviar",
+      "title": "Reenviar mensaje",
+      "description": "Elegí uno o varios chats. Cada uno lo recibe por su canal y con sus reglas; los que no pueden recibirlo te dicen por qué.",
+      "preview": "Vas a reenviar",
+      "searchPlaceholder": "Buscar por nombre, teléfono o canal",
+      "searchLabel": "Buscar chats",
+      "listLabel": "Chats para reenviar",
+      "loading": "Cargando chats",
+      "loadError": "No se pudieron cargar los chats.",
+      "retry": "Reintentar",
+      "empty": "Ningún chat coincide con la búsqueda.",
+      "group": "Grupo",
+      "checking": "Revisando si se puede enviar",
+      "cantSend": "No se puede enviar a este chat.",
+      "selectedCount": "{{count}}/{{max}} elegidos",
+      "send": "Reenviar",
+      "sendTo": "Reenviar a {{count}}",
+      "cancel": "Cancelar",
+      "close": "Cerrar",
+      "sent": "Enviado",
+      "sentAll": "Mensaje reenviado a {{count}} chat(s)",
+      "sentSome": "Se reenvió a {{ok}} de {{total}} chats. Mirá en la lista por qué no salieron los otros.",
+      "sentNone": "No se pudo reenviar a ninguno de los chats elegidos. Mirá el motivo en cada uno.",
+      "error": "No se pudo reenviar el mensaje.",
+      "forwarded": "Reenviado",
+      "kind": {
+        "image": "📷 Imagen",
+        "document": "📄 Documento",
+        "audio": "🎤 Audio",
+        "contacts": "👤 Contactos"
+      }
+    },
+    "priorityFilter": {
+      "label": "Prioridad",
+      "title": "Filtrar por prioridad del cliente",
+      "loading": "Cargando prioridades",
+      "loadError": "No se pudieron cargar las prioridades.",
+      "retry": "Reintentar",
+      "empty": "No hay prioridades cargadas.",
+      "lowHint": "incluye sin prioridad",
+      "clear": "Limpiar filtro de prioridad"
+    },
     "appearance": {
       "button": "Apariencia",
       "title": "Apariencia del chat",
@@ -1907,6 +1950,22 @@
     }
   },
   "settings": {
+    "chatList": {
+      "title": "Dato junto al nombre",
+      "description": "Elegí qué dato del contacto querés ver al lado del nombre en la lista de chats. Es tu preferencia: no cambia lo que ven los demás.",
+      "none": "Ninguno",
+      "email": "Mail",
+      "phone": "Teléfono",
+      "loading": "Cargando campos",
+      "previewMessage": "¿Tienen stock del taladro?",
+      "fieldsLoadError": "No se pudieron cargar los campos personalizados: por ahora sólo podés elegir mail o teléfono.",
+      "missing": "El campo que tenías elegido ya no existe en esta empresa. Elegí otro.",
+      "hint": "¿No ves apellido, empresa o puesto? Crealos como campos del contacto y aparecen acá.",
+      "hintLink": "Ir a Campos",
+      "saving": "Guardando…",
+      "saved": "Guardado",
+      "saveError": "No se pudo guardar la preferencia."
+    },
     "title": "Ajustes",
     "page": {
       "description": "Todo lo que define cómo trabaja tu equipo en BIMS. Elegí qué querés ajustar.",
@@ -2832,6 +2891,10 @@
               "title": "Prioridades y demoras",
               "description": "Prioridades de los clientes y cuándo un chat pasa a Demorados."
             },
+      "chatList": {
+        "title": "Lista de chats",
+        "description": "Qué dato del contacto ves junto al nombre."
+      },
       "shortcuts": {
         "title": "Atajos de chat",
         "description": "Respuestas guardadas para escribir menos."

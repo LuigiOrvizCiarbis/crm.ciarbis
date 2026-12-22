@@ -80,6 +80,8 @@ export type ConversationListFilters = {
   stages?: string[];
   /** Ids de anuncio o "any". */
   ads?: string[];
+  /** Ids de prioridad del cliente; elegir Baja incluye a los clientes sin prioridad. */
+  priorities?: string[];
   /** Canales de la bandeja; sin valor, todos los que el usuario puede ver. */
   channelIds?: number[];
   groupsOnly?: boolean;
@@ -91,6 +93,7 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
   if (filters.tags?.length) params.set("tags", filters.tags.join(","));
   if (filters.stages?.length) params.set("stages", filters.stages.join(","));
   if (filters.ads?.length) params.set("ads", filters.ads.join(","));
+  if (filters.priorities?.length) params.set("priorities", filters.priorities.join(","));
   if (filters.channelIds?.length) params.set("channel_ids", filters.channelIds.join(","));
   if (filters.groupsOnly) params.set("groups_only", "1");
   if (filters.term) params.set("term", filters.term);
