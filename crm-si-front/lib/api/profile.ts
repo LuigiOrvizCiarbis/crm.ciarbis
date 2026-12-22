@@ -1,4 +1,5 @@
 import type { User, UserPreferences } from "@/store/useAuthStore"
+import type { StoredTaskView } from "@/lib/types/task-filters"
 
 export interface ProfileUpdateInput {
   name: string
@@ -195,4 +196,20 @@ export async function revokeOtherSessions(): Promise<{ error?: string }> {
   }
 
   return {}
+}
+
+/** Vista de Tareas y sus filtros en el workspace activo. */
+export async function updateTaskViewPreferences(input: StoredTaskView): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/task-view-preferences", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudo guardar la vista de tareas.") }
+  }
+
+  return { data: payload?.data?.preferences }
 }

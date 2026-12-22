@@ -7,6 +7,7 @@ import type { NavigationLabels } from "@/data/navigation"
 import type { WorkspaceSummary } from "@/lib/api/workspaces"
 import type { NotificationPreferences } from "@/lib/api/notifications"
 import type { ChatsChannelsSelection } from "@/lib/api/profile"
+import type { StoredTaskView } from "@/lib/types/task-filters"
 
 /**
  * Identifica al usuario en Sentry para que cada error reportado indique
@@ -61,6 +62,8 @@ export interface UserPreferences {
   sidebar_collapsed?: boolean
   /** Ancho propio de la columna de la lista de chats (px); sin clave, el de fábrica. */
   chat_list_width?: number
+  /** Vista y filtros de Tareas del workspace activo; sin clave, lista sin filtros. */
+  tasks_view?: StoredTaskView
 }
 
 export interface User {

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\NotificationType;
+use App\Enums\TaskStatus;
+use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -137,6 +139,45 @@ class ProfileController extends Controller
             $preferences['dashboard_order'] = array_values($validated['order']);
         }
         $user->forceFill(['preferences' => $preferences])->save();
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
+    /**
+     * Vista de Tareas (lista, kanban, gantt o calendario) y sus filtros, por
+     * workspace: los responsables filtrados son usuarios de ese workspace.
+     */
+    public function updateTaskViewPreferences(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'view' => ['required', 'string', 'in:lista,kanban,gantt,calendario'],
+            'filters' => ['present', 'array'],
+            'filters.status' => ['present', 'array', 'max:20'],
+            'filters.status.*' => ['string', Rule::enum(TaskStatus::class)],
+            'filters.types' => ['present', 'array', 'max:20'],
+            'filters.types.*' => ['string', Rule::enum(TaskType::class)],
+            'filters.assignee_ids' => ['present', 'array', 'max:200'],
+            'filters.assignee_ids.*' => ['integer', 'min:1'],
+            'filters.deadline' => ['nullable', 'string', 'in:overdue,today,this-week,next-7-days,no-date'],
+        ]);
+
+        // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
+        // para este pedido, y save() lo escribiría como workspace legado del usuario.
+        $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
+        $preferences = $stored->preferences ?? [];
+        $preferences[User::TASKS_VIEW_BY_WORKSPACE][$user->tenant_id] = [
+            'view' => $validated['view'],
+            'filters' => [
+                'status' => array_values($validated['filters']['status']),
+                'types' => array_values($validated['filters']['types']),
+                'assignee_ids' => array_values(array_map('intval', $validated['filters']['assignee_ids'])),
+                'deadline' => $validated['filters']['deadline'] ?? null,
+            ],
+        ];
+        $stored->forceFill(['preferences' => $preferences])->save();
+        $user->setAttribute('preferences', $preferences);
 
         return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
     }

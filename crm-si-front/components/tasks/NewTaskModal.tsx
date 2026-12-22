@@ -111,6 +111,7 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
   const [opportunities, setOpportunities] = useState<any[]>([])
   const [conversations, setConversations] = useState<any[]>([])
   const [deadline, setDeadline] = useState<Date>()
+  const [startDate, setStartDate] = useState<Date>()
   const [description, setDescription] = useState("")
   const [checklistItems, setChecklistItems] = useState<string[]>([])
   const [newChecklistItem, setNewChecklistItem] = useState("")
@@ -214,7 +215,12 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
     const isMeeting = type === "reunion"
 
     if (!isMeeting && !deadline) {
-      addToast({ type: "error", title: "La fecha y hora son requeridas" })
+      addToast({ type: "error", title: "El vencimiento es obligatorio" })
+      return
+    }
+
+    if (!isMeeting && startDate && deadline && startDate > deadline) {
+      addToast({ type: "error", title: "La fecha de inicio no puede ser posterior al vencimiento" })
       return
     }
 
@@ -252,6 +258,7 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
       type,
       assigned_to: assigneeId === "none" ? null : Number(assigneeId),
       deadline: isMeeting ? meetingStartInstant!.toISOString() : deadline!.toISOString(),
+      start_date: !isMeeting && startDate ? startDate.toISOString() : null,
       description: description.trim(),
       checklist: checklistItems.map((item, idx) => ({
         id: `check-${Date.now()}-${idx}`,
@@ -297,6 +304,7 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
     setType("seguimiento")
     setAssigneeId("none")
     setDeadline(undefined)
+    setStartDate(undefined)
     setDescription("")
     setChecklistItems([])
     setNewChecklistItem("")
@@ -438,8 +446,24 @@ export function NewTaskModal({ open, onOpenChange, onCreateTask, prefilledData }
 
             {type !== "reunion" && (
               <div className="space-y-2">
+                <Label htmlFor="new-task-start">Inicio (opcional)</Label>
+                <div className="relative">
+                  <CalendarIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="new-task-start"
+                    type="datetime-local"
+                    value={startDate ? format(startDate, "yyyy-MM-dd'T'HH:mm") : ""}
+                    onChange={(event) => setStartDate(event.target.value ? new Date(event.target.value) : undefined)}
+                    className="h-10 pl-10"
+                  />
+                </div>
+              </div>
+            )}
+
+            {type !== "reunion" && (
+              <div className="space-y-2">
                 <Label htmlFor="new-task-deadline">
-                  Fecha y hora <span className="text-destructive">*</span>
+                  Vencimiento <span className="text-destructive">*</span>
                 </Label>
                 <div className="relative">
                   <CalendarIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

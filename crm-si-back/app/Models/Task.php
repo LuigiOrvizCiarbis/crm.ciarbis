@@ -29,6 +29,7 @@ class Task extends Model
         'priority',
         'type',
         'deadline',
+        'start_date',
         'description',
         'reminders',
         'recurrence',
@@ -56,6 +57,7 @@ class Task extends Model
             'priority' => TaskPriority::class,
             'type' => TaskType::class,
             'deadline' => 'datetime',
+            'start_date' => 'datetime',
             'reminders' => 'array',
             'depends_on' => 'array',
             'checklist' => 'array',
@@ -73,12 +75,18 @@ class Task extends Model
     }
 
     /**
-     * `starts_at`, `ends_at` y `deadline` son columnas timestamp sin zona
+     * `starts_at`, `ends_at`, `deadline` y `start_date` son columnas timestamp sin zona
      * horaria. Los ISO enviados por el frontend representan instantes UTC, por
      * lo que antes de persistirlos hay que convertirlos a la hora de pared de
      * la aplicación. De lo contrario, 20:00Z se guarda como 20:00 local: el CRM
      * lo muestra tres horas después y Google Calendar lo recibe corrido.
      */
+    /** Inicio planificado de la tarea (barra del Gantt); mismo tratamiento de zona que `deadline`. */
+    public function setStartDateAttribute(mixed $value): void
+    {
+        $this->attributes['start_date'] = $this->appWallClock($value);
+    }
+
     public function setStartsAtAttribute(mixed $value): void
     {
         $this->attributes['starts_at'] = $this->appWallClock($value);

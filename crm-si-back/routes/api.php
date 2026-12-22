@@ -516,6 +516,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile/dashboard-order', [ProfileController::class, 'updateDashboardOrder']);
     Route::put('profile/chats-channels', [ProfileController::class, 'updateChatsChannels']);
     Route::put('profile/sidebar', [SidebarPreferenceController::class, 'updateUser']);
+    Route::put('profile/task-view-preferences', [ProfileController::class, 'updateTaskViewPreferences']);
 
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
