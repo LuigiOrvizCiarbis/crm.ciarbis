@@ -15,6 +15,7 @@ use App\Services\ConversationReplyState;
 use App\Support\RoleProvisioner;
 use Database\Seeders\Staging\Catalog;
 use Database\Seeders\Staging\ConversationScript;
+use Database\Seeders\Staging\MetricsDemo;
 use Database\Seeders\Staging\Timeline;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Bus;
@@ -40,7 +41,8 @@ use Spatie\Permission\PermissionRegistrar;
  *   php artisan db:seed --class=ProductionSeeder --force   # una vez, base nueva
  *   php artisan db:seed --class=StagingSeeder --force
  *
- * Re-ejecución: si el tenant de staging ya existe no hace nada. Con
+ * Re-ejecución: si el tenant de staging ya existe sólo suma la demo de
+ * Métricas (Staging\MetricsDemo, idempotente) y no toca nada más. Con
  * STAGING_SEED_RESET=true borra SOLO ese tenant (y sus usuarios) y lo vuelve a
  * crear igual (RNG con semilla fija). Nunca corre con APP_ENV=production.
  *
@@ -113,7 +115,10 @@ class StagingSeeder extends Seeder
         $existing = $this->findExistingTenant();
         if ($existing !== null) {
             if (! filter_var(env('STAGING_SEED_RESET', false), FILTER_VALIDATE_BOOL)) {
-                $this->command?->warn("StagingSeeder: el tenant de staging ya existe (id {$existing->id}). No se toca nada.");
+                // La demo de Métricas es idempotente: se suma también a un staging ya sembrado.
+                $demo = MetricsDemo::seed((int) $existing->id, $this->now);
+                $this->command?->info('StagingSeeder: demo de Métricas → '.collect($demo)->map(fn ($v, $k) => "{$k}={$v}")->implode(', '));
+                $this->command?->warn("StagingSeeder: el tenant de staging ya existe (id {$existing->id}). El resto no se toca.");
                 $this->command?->warn('Para regenerarlo: STAGING_SEED_RESET=true php artisan db:seed --class=StagingSeeder --force');
                 $this->printCredentials();
 
@@ -141,6 +146,8 @@ class StagingSeeder extends Seeder
         $this->answerStaleWaits($liveIds);
         app(ConversationReplyState::class)->recomputeAll($this->tenantId);
         $this->reportReplyTabs();
+        // Campos custom, anuncios y oportunidades sin etapa para ver Métricas completo.
+        $this->counts += MetricsDemo::seed($this->tenantId, $this->now);
 
         $this->command?->info(sprintf('StagingSeeder listo en %.1f s.', microtime(true) - $started));
         $this->command?->table(['Entidad', 'Filas'], collect($this->counts)->map(fn ($v, $k) => [$k, $v])->values()->all());
