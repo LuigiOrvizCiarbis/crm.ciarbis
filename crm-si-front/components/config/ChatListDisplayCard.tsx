@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Check, Loader2, Rows3 } from "lucide-react"
 
@@ -68,19 +68,26 @@ export function ChatListDisplayCard() {
   const selected = options.find((option) => option.value === value)
 
   // Se guarda al toque (sin el debounce del ancho del menú): si la persona sale enseguida de la página, no se pierde.
-  const choose = async (next: string) => {
+  // Los guardados van en fila: dos clics seguidos no pueden llegar al back en otro orden.
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const lastChoice = useRef(0)
+  const choose = (next: string) => {
     const previous = current
     const chosen = next === NONE ? null : next
+    const choice = ++lastChoice.current
     applyLocally(chosen)
     setStatus("saving")
-    const result = await updateSidebarPreference({ chat_list_extra_field: chosen })
-    if (result.error) {
-      applyLocally(previous)
-      setStatus("idle")
-      addToast({ type: "error", title: t("settings.chatList.saveError"), description: result.error })
-      return
-    }
-    setStatus("saved")
+    saveQueue.current = saveQueue.current.then(async () => {
+      const result = await updateSidebarPreference({ chat_list_extra_field: chosen })
+      if (choice !== lastChoice.current) return
+      if (result.error) {
+        applyLocally(previous)
+        setStatus("idle")
+        addToast({ type: "error", title: t("settings.chatList.saveError"), description: result.error })
+        return
+      }
+      setStatus("saved")
+    })
   }
 
   return (
@@ -111,7 +118,7 @@ export function ChatListDisplayCard() {
             {t("settings.chatList.loading")}
           </div>
         ) : (
-          <RadioGroup value={missing ? NONE : value} onValueChange={(next) => void choose(next)} aria-label={t("settings.chatList.title")} className="grid gap-2 sm:grid-cols-2">
+          <RadioGroup value={missing ? NONE : value} onValueChange={choose} aria-label={t("settings.chatList.title")} className="grid gap-2 sm:grid-cols-2">
             {options.map((option) => (
               <Label
                 key={option.value}
