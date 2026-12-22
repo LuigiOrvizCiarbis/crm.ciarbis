@@ -66,13 +66,18 @@ class ProfileTest extends TestCase
                 'deadline' => 'this-week',
             ],
         ])->assertOk()
-            ->assertJsonPath("data.preferences.tasks_view.{$tenant->id}.view", 'kanban')
-            ->assertJsonPath("data.preferences.tasks_view.{$tenant->id}.filters.status", ['nuevo', 'en-curso'])
+            ->assertJsonPath('data.preferences.tasks_view.view', 'kanban')
+            ->assertJsonPath('data.preferences.tasks_view.filters.status', ['nuevo', 'en-curso'])
             ->assertJsonPath('data.preferences.locale', 'en');
 
         $stored = $member->fresh()->preferences;
-        $this->assertSame([$member->id], $stored['tasks_view'][$tenant->id]['filters']['assignee_ids']);
-        $this->assertSame('this-week', $stored['tasks_view'][$tenant->id]['filters']['deadline']);
+        $this->assertSame([$member->id], $stored[User::TASKS_VIEW_BY_WORKSPACE][$tenant->id]['filters']['assignee_ids']);
+        $this->assertSame('this-week', $stored[User::TASKS_VIEW_BY_WORKSPACE][$tenant->id]['filters']['deadline']);
+
+        // Al recargar, el front la lee de /api/user (UserResource): tiene que llegar como objeto.
+        $this->getJson('/api/user')->assertOk()
+            ->assertJsonPath('user.preferences.tasks_view.view', 'kanban')
+            ->assertJsonPath('user.preferences.tasks_view.filters.deadline', 'this-week');
     }
 
     public function test_task_view_preferences_reject_unknown_status(): void

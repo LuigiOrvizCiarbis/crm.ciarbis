@@ -167,7 +167,7 @@ class ProfileController extends Controller
         // para este pedido, y save() lo escribiría como workspace legado del usuario.
         $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
         $preferences = $stored->preferences ?? [];
-        $preferences['tasks_view'][(string) $user->tenant_id] = [
+        $preferences[User::TASKS_VIEW_BY_WORKSPACE][$user->tenant_id] = [
             'view' => $validated['view'],
             'filters' => [
                 'status' => array_values($validated['filters']['status']),

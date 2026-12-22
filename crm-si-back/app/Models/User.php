@@ -51,6 +51,13 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public const CHATS_CHANNELS_BY_WORKSPACE = 'chats_channels_by_workspace';
 
+    /**
+     * Vista y filtros de Tareas, uno por workspace: `{ "<tenant_id>": { view, filters } }`.
+     * Hacia el front sale sólo el del workspace activo, como `tasks_view` (un mapa con
+     * claves numéricas lo renumera JsonResource y el front no lo encontraría).
+     */
+    public const TASKS_VIEW_BY_WORKSPACE = 'tasks_view_by_workspace';
+
     protected $fillable = [
         'name',
         'email',
@@ -105,12 +112,14 @@ class User extends Authenticatable implements MustVerifyEmail
         $stored = $this->preferences ?? [];
         // tenant_id es el workspace de este pedido (ResolveWorkspaceContext lo fija en memoria).
         $chatsChannels = $stored[self::CHATS_CHANNELS_BY_WORKSPACE][$this->tenant_id] ?? null;
-        unset($stored[self::CHATS_CHANNELS_BY_WORKSPACE]);
+        $tasksView = $stored[self::TASKS_VIEW_BY_WORKSPACE][$this->tenant_id] ?? null;
+        unset($stored[self::CHATS_CHANNELS_BY_WORKSPACE], $stored[self::TASKS_VIEW_BY_WORKSPACE]);
 
         return array_merge(
             self::DEFAULT_PREFERENCES,
             $stored,
             $chatsChannels !== null ? ['chats_channels' => $chatsChannels] : [],
+            $tasksView !== null ? ['tasks_view' => $tasksView] : [],
             ['notifications' => $this->notificationPreferences()],
         );
     }

@@ -62,7 +62,8 @@ export interface UserPreferences {
   sidebar_collapsed?: boolean
   /** Ancho propio de la columna de la lista de chats (px); sin clave, el de fábrica. */
   chat_list_width?: number
-  tasks_view?: Record<string, StoredTaskView>
+  /** Vista y filtros de Tareas del workspace activo; sin clave, lista sin filtros. */
+  tasks_view?: StoredTaskView
 }
 
 export interface User {

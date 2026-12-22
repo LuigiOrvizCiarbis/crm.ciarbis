@@ -89,7 +89,7 @@ export default function TareasPage() {
   const isMobile = useIsMobile()
 
   // La vista y los filtros se guardan por usuario y workspace
-  // (users.preferences.tasks_view), así sobreviven a recargar o cambiar de sección.
+  // (el back manda sólo la del workspace activo en preferences.tasks_view), así sobreviven a recargar o cambiar de sección.
   const user = useAuthStore((state) => state.user)
   const updateUser = useAuthStore((state) => state.updateUser)
   const tenantKey = user?.tenant_id != null ? String(user.tenant_id) : null
@@ -100,7 +100,7 @@ export default function TareasPage() {
     if (!tenantKey || hydratedTenantRef.current === tenantKey) return
     hydratedTenantRef.current = tenantKey
 
-    const stored = user?.preferences?.tasks_view?.[tenantKey]
+    const stored = user?.preferences?.tasks_view
     if (!stored) {
       lastSavedRef.current = JSON.stringify(toStoredTaskView("lista", EMPTY_FILTERS))
       return
