@@ -374,6 +374,9 @@ export default function ChatsPage() {
   const currentUserId = user?.id
   const isAdmin = (permissions ?? []).includes("conversations.view_any")
   const canSendMessage = (permissions ?? []).includes("conversations.send_message")
+  // Sin permiso para listar canales (p. ej. Member), /api/channels da 403: no se pide y el menú
+  // "Canales" se arma con los canales de los chats que ya puede ver. No abre acceso nuevo.
+  const canListChannels = (permissions ?? []).some((p) => p === "channels.view_any" || p === "channels.view_assigned")
   const canUpdateChannels = (permissions ?? []).includes("channels.update")
   const canDisconnectChannels = (permissions ?? []).includes("channels.disconnect")
   const canCreateGroups = (permissions ?? []).includes("whatsapp_groups.create")
@@ -1175,6 +1178,11 @@ export default function ChatsPage() {
   // Channels and the first lightweight cursor page are independent.
   useEffect(() => {
     let cancelled = false;
+    if (!canListChannels) {
+      setChannelsLoadFailed(false)
+      setIsChannelsLoading(false)
+      return
+    }
     (async () => {
       setIsChannelsLoading(true)
       setChannelsLoadFailed(false)
@@ -1194,7 +1202,24 @@ export default function ChatsPage() {
       setIsChannelsLoading(false)
     })()
     return () => { cancelled = true }
-  }, [channelsReloadKey])
+  }, [channelsReloadKey, canListChannels])
+
+  // Sin permiso para listar canales: los canales salen de los chats cargados (se acumulan al paginar).
+  useEffect(() => {
+    if (canListChannels) return
+    setChannels((previous) => {
+      const byId = new Map(previous.map((channel) => [channel.id, channel]))
+      let changed = false
+      for (const conversation of conversations) {
+        const channel = conversation.channel
+        if (channel && !byId.has(channel.id)) {
+          byId.set(channel.id, channel)
+          changed = true
+        }
+      }
+      return changed ? [...byId.values()].sort((a, b) => a.name.localeCompare(b.name)) : previous
+    })
+  }, [conversations, canListChannels])
 
   // Channel connection events
   useEffect(() => {
