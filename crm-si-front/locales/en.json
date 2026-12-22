@@ -900,6 +900,49 @@
     "hidePassword": "Hide password"
   },
   "chats": {
+    "forward": {
+      "action": "Forward",
+      "title": "Forward message",
+      "description": "Pick one or more chats. Each one gets it through its own channel and rules; the ones that can't receive it tell you why.",
+      "preview": "You are forwarding",
+      "searchPlaceholder": "Search by name, phone or channel",
+      "searchLabel": "Search chats",
+      "listLabel": "Chats to forward to",
+      "loading": "Loading chats",
+      "loadError": "Chats could not be loaded.",
+      "retry": "Retry",
+      "empty": "No chat matches your search.",
+      "group": "Group",
+      "checking": "Checking whether it can be sent",
+      "cantSend": "This chat can't receive it.",
+      "selectedCount": "{{count}}/{{max}} selected",
+      "send": "Forward",
+      "sendTo": "Forward to {{count}}",
+      "cancel": "Cancel",
+      "close": "Close",
+      "sent": "Sent",
+      "sentAll": "Message forwarded to {{count}} chat(s)",
+      "sentSome": "Forwarded to {{ok}} of {{total}} chats. Check the list to see why the others failed.",
+      "sentNone": "It could not be forwarded to any of the selected chats. Check the reason on each one.",
+      "error": "The message could not be forwarded.",
+      "forwarded": "Forwarded",
+      "kind": {
+        "image": "📷 Image",
+        "document": "📄 Document",
+        "audio": "🎤 Audio",
+        "contacts": "👤 Contacts"
+      }
+    },
+    "priorityFilter": {
+      "label": "Priority",
+      "title": "Filter by customer priority",
+      "loading": "Loading priorities",
+      "loadError": "Priorities could not be loaded.",
+      "retry": "Retry",
+      "empty": "There are no priorities yet.",
+      "lowHint": "includes no priority",
+      "clear": "Clear priority filter"
+    },
     "appearance": {
       "button": "Appearance",
       "title": "Chat appearance",
@@ -1842,6 +1885,22 @@
     }
   },
   "settings": {
+    "chatList": {
+      "title": "Detail next to the name",
+      "description": "Choose which contact detail you see next to the name in the chat list. It is your own preference: it does not change what others see.",
+      "none": "None",
+      "email": "Email",
+      "phone": "Phone",
+      "loading": "Loading fields",
+      "previewMessage": "Do you have the drill in stock?",
+      "fieldsLoadError": "Custom fields could not be loaded: for now you can only pick email or phone.",
+      "missing": "The field you had picked no longer exists in this workspace. Pick another one.",
+      "hint": "Don't see last name, company or job title? Create them as contact fields and they show up here.",
+      "hintLink": "Go to Fields",
+      "saving": "Saving…",
+      "saved": "Saved",
+      "saveError": "The preference could not be saved."
+    },
     "title": "Settings",
     "page": {
       "description": "Everything that shapes how your team works in BIMS. Pick what you want to adjust.",
@@ -2767,6 +2826,10 @@
               "title": "Priorities and delays",
               "description": "Client priorities and when a chat moves to Delayed."
             },
+      "chatList": {
+        "title": "Chat list",
+        "description": "Which contact detail you see next to the name."
+      },
       "shortcuts": {
         "title": "Chat shortcuts",
         "description": "Saved replies so you type less."

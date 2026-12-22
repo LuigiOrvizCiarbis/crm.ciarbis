@@ -10,7 +10,7 @@ function extractError(payload: unknown, fallback: string): string {
 
 /** Preferencias propias del menú lateral. width null = volver al predeterminado de la empresa. */
 export async function updateSidebarPreference(
-  input: { width?: number | null; collapsed?: boolean; chat_list_width?: number | null },
+  input: { width?: number | null; collapsed?: boolean; chat_list_width?: number | null; chat_list_extra_field?: string | null },
 ): Promise<{ data?: UserPreferences; error?: string }> {
   const response = await fetch("/api/profile/sidebar", {
     method: "PUT",

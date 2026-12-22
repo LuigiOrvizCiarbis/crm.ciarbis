@@ -75,6 +75,10 @@ const BulkStageDialog = dynamic(
   () => import("@/components/opportunities/BulkStageDialog").then(m => m.BulkStageDialog),
   { loading: () => null }
 )
+const ForwardMessageDialog = dynamic(
+  () => import("@/components/chat/ForwardMessageDialog").then(m => m.ForwardMessageDialog),
+  { loading: () => null }
+)
 const BroadcastDialog = dynamic(
   () => import("@/components/chat/BroadcastDialog").then(m => m.BroadcastDialog),
   { loading: () => null }
@@ -119,6 +123,8 @@ import { normalizeScope, resolveScopeChannelIds, scopeTypeOf, type ScopeChannelT
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilterMenu"
 import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
+import { PriorityFilterMenu, matchesPriorityFilter } from "@/components/chat/PriorityFilterMenu"
+import { useContactPriorities } from "@/hooks/useContactPriorities"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useSSEMessages, type MessageStatusUpdate, type MessageReactionUpdate, type HumanHandoffUpdate } from "@/hooks/useSSEMessages"
 import { useTenantEvent } from "@/hooks/useTenantEvent"
@@ -446,6 +452,9 @@ export default function ChatsPage() {
   const [tagFilterSlugs, setTagFilterSlugs] = useState<string[]>([])
   const [stageFilter, setStageFilter] = useState<string[]>([])
   const [adFilter, setAdFilter] = useState<string[]>([])
+  // Prioridad del cliente (ids); sin prioridad cuenta como Baja.
+  const [priorityFilter, setPriorityFilter] = useState<string[]>([])
+  const { priorities: contactPriorities } = useContactPriorities()
   const [viewType, setViewType] = useState<ConversationView>("inbox")
   const [mailReviewCount, setMailReviewCount] = useState(0)
   const [searchQuery, setSearchQuery] = useState("")
@@ -713,8 +722,8 @@ export default function ChatsPage() {
 
   // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
   const listFilters = useMemo<ConversationListFilters>(
-    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch }),
-    [tagFilterSlugs, stageFilter, adFilter, listChannelIds, groupsOnly, settledSearch],
+    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, priorities: priorityFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch }),
+    [tagFilterSlugs, stageFilter, adFilter, priorityFilter, listChannelIds, groupsOnly, settledSearch],
   )
   const listFiltersRef = useRef(listFilters)
   const viewTypeRef = useRef(viewType)
@@ -1225,17 +1234,19 @@ export default function ChatsPage() {
 
 
   const tagFilteredConversations = useMemo(() => {
-    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0) return conversations
+    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0 && priorityFilter.length === 0) return conversations
 
     const selected = new Set(tagFilterSlugs)
     const stages = new Set(stageFilter)
     const ads = new Set(adFilter)
+    const priorityKeys = new Set(priorityFilter)
     return conversations.filter((conversation) => (
       (selected.size === 0 || conversation.tags?.some((tag) => selected.has(tag.slug)))
       && matchesStageFilter(conversation, stages)
       && matchesAdFilter(conversation, ads)
+      && matchesPriorityFilter(conversation, priorityKeys, contactPriorities)
     ))
-  }, [conversations, tagFilterSlugs, stageFilter, adFilter])
+  }, [conversations, tagFilterSlugs, stageFilter, adFilter, priorityFilter, contactPriorities])
 
   const conversationViewCounts = {
     inbox: chatCounts?.views.inbox ?? null,
@@ -1683,6 +1694,10 @@ export default function ChatsPage() {
     setEditingMessage(null);
     setMessage("");
   }, []);
+
+  // Chats › Reenviar: mensaje elegido para mandar a otros chats.
+  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
+  const handleForwardMessage = useCallback((msg: Message) => setForwardingMessage(msg), []);
 
   const handleReplyMessage = useCallback((msg: Message) => {
     if (editingMessage) setMessage("");
@@ -2651,6 +2666,7 @@ export default function ChatsPage() {
           label={t("chats.tagsLabel")}
           align="start"
         />
+        <PriorityFilterMenu selected={priorityFilter} onChange={setPriorityFilter} />
         <StageFilterMenu
           selected={stageFilter}
           onChange={setStageFilter}
@@ -2886,7 +2902,7 @@ export default function ChatsPage() {
             emptyState={
               searchQuery
                 ? { title: t("chats.noSearchResults"), description: t("chats.noSearchResultsDesc") }
-                : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0
+                : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0 || priorityFilter.length > 0
                 ? {
                     title: t("chats.noSearchResults"),
                     description: t("chats.noFilterMatchesDesc"),
@@ -2897,6 +2913,7 @@ export default function ChatsPage() {
                         setStageFilter([])
                         setGroupsOnly(false)
                         setAdFilter([])
+                        setPriorityFilter([])
                       },
                     },
                   }
@@ -3094,6 +3111,7 @@ export default function ChatsPage() {
                   onExplainAiRating={handleExplainAiRating}
                   pendingAiRatingIds={pendingAiRatingIds}
                   onReplyMessage={handleReplyMessage}
+                  onForwardMessage={handleForwardMessage}
                   contactName={activeConversation.contact?.name}
                   onSaveContact={handleSaveSharedContact}
                   onRetrySend={handleRetrySend}
@@ -3313,6 +3331,14 @@ export default function ChatsPage() {
           onSuccess={handleBulkApplied}
         />
       ) : null}
+
+      {/* key: con otro mensaje el diálogo arranca de cero (búsqueda, elegidos y resultados). */}
+      <ForwardMessageDialog
+        key={forwardingMessage?.id ?? "none"}
+        message={forwardingMessage}
+        sourceConversationId={selectedConversationId ?? null}
+        onOpenChange={(open) => { if (!open) setForwardingMessage(null) }}
+      />
 
       <BroadcastDialog
         open={broadcastOpen}

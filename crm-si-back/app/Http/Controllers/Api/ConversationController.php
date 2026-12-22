@@ -48,7 +48,7 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+                $this->contactColumns($request),
                 'contact.priority',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
                 'channel:id,name,type,status,instagram_config_id,messenger_config_id',
@@ -198,11 +198,25 @@ class ConversationController extends Controller
         ]);
     }
 
+    /**
+     * Columnas del contacto para la bandeja. custom_data viaja sólo si el usuario
+     * eligió un campo personalizado para ver junto al nombre (Ajustes › Chats).
+     */
+    private function contactColumns(Request $request): string
+    {
+        $columns = 'contact:id,name,phone,email,avatar_path,blocked_at,priority_id';
+        $extra = $request->user()?->preferences['chat_list_extra_field'] ?? null;
+
+        return is_string($extra) && $extra !== '' && ! in_array($extra, ['email', 'phone'], true)
+            ? $columns.',custom_data'
+            : $columns;
+    }
+
     public function show(Request $request, $id): JsonResponse
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+            $this->contactColumns($request),
             'contact.priority',
             'channel:id,name,type,status,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',

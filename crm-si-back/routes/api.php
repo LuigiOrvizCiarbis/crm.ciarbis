@@ -54,6 +54,7 @@ use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MessageHotkeyController;
 use App\Http\Controllers\Api\MessageMediaController;
 use App\Http\Controllers\Api\MessageReactionController;
+use App\Http\Controllers\Api\MessageForwardController;
 use App\Http\Controllers\Api\MessageTranslationController;
 use App\Http\Controllers\Api\NavigationLabelController;
 use App\Http\Controllers\Api\SidebarPreferenceController;
@@ -723,6 +724,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('messages/{message}', [MessageController::class, 'destroy']);
     Route::post('messages/{message}/translation', [MessageTranslationController::class, 'store']);
     Route::post('messages/{message}/reaction', [MessageReactionController::class, 'store']);
+    Route::post('messages/{message}/forward/check', [MessageForwardController::class, 'check']);
+    Route::post('messages/{message}/forward', [MessageForwardController::class, 'store'])->middleware('throttle:30,1');
     Route::put('messages/{message}/ai-feedback', MessageAiFeedbackController::class);
     Route::put('messages/{message}/ai-intervention-reason', MessageAiInterventionReasonController::class);
     Route::get('messages/{message}/media', [MessageMediaController::class, 'show']);

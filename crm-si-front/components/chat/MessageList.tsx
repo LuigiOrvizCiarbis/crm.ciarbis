@@ -46,6 +46,9 @@ const nextFrame = () =>
 const getMessageGroupKey = (message: Message, currentUserId?: number) =>
   `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
+/** Tipos que el back sabe reenviar (MessageForwarder::FORWARDABLE_TYPES). */
+const FORWARDABLE_TYPES = new Set(["text", "image", "document", "audio", "contacts"])
+
 interface MessageListProps {
   messages: Message[]
   onLoadMore: () => Promise<void>
@@ -63,6 +66,8 @@ interface MessageListProps {
   /** Mensajes con una calificación en vuelo: sus botones quedan deshabilitados. */
   pendingAiRatingIds?: ReadonlySet<number>
   onReplyMessage?: (message: Message) => void
+  /** Chats › Reenviar: abre el selector de chats para este mensaje. */
+  onForwardMessage?: (message: Message) => void
   /** Nombre del contacto, para el autor de las citas entrantes. */
   contactName?: string | null
   onSaveContact?: (message: Message, index: number) => void
@@ -198,6 +203,7 @@ export const MessageList = memo(function MessageList({
   onExplainAiRating,
   pendingAiRatingIds,
   onReplyMessage,
+  onForwardMessage,
   contactName,
   onSaveContact,
   onRetrySend,
@@ -501,8 +507,17 @@ export const MessageList = memo(function MessageList({
     !!msg.external_id &&
     !!canSendMessage
 
+  /** Reenviar: mensajes ya guardados (no optimistas ni fallidos) de un tipo que se puede copiar. */
+  const canForward = (msg: Message) =>
+    typeof msg.id === "number" &&
+    !msg.deleted_at &&
+    !msg.failed_at &&
+    !msg.mail_parent_message_id &&
+    FORWARDABLE_TYPES.has(msg.message_type ?? "text") &&
+    !!canSendMessage
+
   const hasActions = (msg: Message) =>
-    canEdit(msg) || canDelete(msg) || canTranslate(msg) || canReact(msg) || canReply(msg)
+    canEdit(msg) || canDelete(msg) || canTranslate(msg) || canReact(msg) || canReply(msg) || (canForward(msg) && !!onForwardMessage)
 
   const handleTranslate = useCallback(async (msg: Message) => {
     const key = String(msg.id)
@@ -747,6 +762,8 @@ export const MessageList = memo(function MessageList({
                   canReact={canReact(msg) && !!onReactMessage}
                   canReply={canReply(msg) && !!onReplyMessage}
                   onReply={onReplyMessage}
+                  canForward={canForward(msg) && !!onForwardMessage}
+                  onForward={onForwardMessage}
                   onJumpToMessage={handleJumpToMessage}
                   isHighlighted={highlightedMessageId === msg.id}
                   contactName={contactName}

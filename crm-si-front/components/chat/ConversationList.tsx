@@ -11,7 +11,9 @@ import { Conversation, Channel } from "@/data/types"
 import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { formatCount } from "@/lib/format-count"
-import { TagChips } from "@/components/tags/TagChips"
+import { FitTagChips } from "@/components/tags/FitTagChips"
+import { chatListExtraValue } from "@/lib/chats/list-extra-field"
+import { useAuthStore } from "@/store/useAuthStore"
 import { formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
 /** Tono de la pill de canal: verde WhatsApp, magenta Instagram, azul Facebook/Messenger, ámbar mail, pizarra el resto. */
@@ -25,13 +27,13 @@ const CHANNEL_PILL_FALLBACK =
   "border-slate-500/40 bg-slate-500/10 text-slate-700 dark:border-slate-400/35 dark:bg-slate-400/10 dark:text-slate-300"
 
 /** Canal del chat como pill con ícono, borde de 1px y tinte del color del tipo de canal. */
-function ChannelPill({ channel, withIdentifier = false }: { channel: Channel; withIdentifier?: boolean }) {
+function ChannelPill({ channel, withIdentifier = false, narrow = false }: { channel: Channel; withIdentifier?: boolean; narrow?: boolean }) {
   const type = channelTypeToFilterType(channel.type)
   // Si la lista mezcla canales, el número o la cuenta del canal (getChannelLabel, de main) distingue dos canales con el mismo nombre.
   const label = withIdentifier ? getChannelLabel(channel) : { short: channel.name, full: channel.name }
   return (
     <span
-      className={`inline-flex h-5 max-w-[10rem] min-w-0 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium ${CHANNEL_PILL_TONE[type] ?? CHANNEL_PILL_FALLBACK}`}
+      className={`inline-flex h-5 ${narrow ? 'max-w-[7.5rem]' : 'max-w-[10rem]'} min-w-0 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium ${CHANNEL_PILL_TONE[type] ?? CHANNEL_PILL_FALLBACK}`}
       title={label.full}
     >
       <PlatformIcon type={type} className="size-3 shrink-0" aria-hidden="true" />
@@ -56,6 +58,8 @@ interface ConversationCardProps {
   compact?: boolean
   /** La vista mezcla canales: el chip dice a qué canal (y número) entró el chat. */
   showChannelLabel?: boolean
+  /** Dato del contacto que el usuario eligió ver junto al nombre (Ajustes › Lista de chats). */
+  extraFieldKey?: string | null
 }
 
 const ConversationCard = memo(function ConversationCard({
@@ -71,6 +75,7 @@ const ConversationCard = memo(function ConversationCard({
   onToggleSelect,
   compact = false,
   showChannelLabel = false,
+  extraFieldKey = null,
 }: ConversationCardProps) {
   const { t, language } = useTranslation()
   const cardRef = useRef<HTMLDivElement>(null)
@@ -150,6 +155,7 @@ const ConversationCard = memo(function ConversationCard({
   const primaryLabel = hasOwnName ? contactName : contactPhone || contactName
   const nameTooltip = isGroup ? `${contactName} · ${contactPhone}` : hasOwnName && contactPhone ? `${contactName} · ${contactPhone}` : undefined
   const hasTags = Boolean(conversation.tags && conversation.tags.length > 0)
+  const extraValue = chatListExtraValue(conversation, extraFieldKey)
 
   // Leído vs. no leído (como WhatsApp, Telegram o Gmail): la señal principal es la negrita y el
   // globito con la cantidad, no el color solo (accesibilidad). El fondo apenas tintado es un extra.
@@ -201,6 +207,12 @@ const ConversationCard = memo(function ConversationCard({
               >
                 {primaryLabel}
               </span>
+              {/* El dato extra se achica antes que el nombre. */}
+              {extraValue && (
+                <span className="min-w-0 shrink-[3] truncate text-xs leading-5 text-muted-foreground" title={extraValue}>
+                  · {extraValue}
+                </span>
+              )}
               {aiOn && (
                 <Bot className="size-3.5 shrink-0 text-ai" role="img" aria-label={t("chats.list.aiOn")}>
                   <title>{t("chats.list.aiOn")}</title>
@@ -255,13 +267,11 @@ const ConversationCard = memo(function ConversationCard({
               )
             )}
           </div>
-          {/* Línea 3: canal y etiquetas en un solo renglón chico. */}
+          {/* Línea 3: canal y etiquetas; entran las que caben y el resto va en «+N». */}
           {(channel || hasTags) && (
             <div className="mt-1 flex h-5 min-w-0 items-center gap-1 overflow-hidden">
-              {channel && <ChannelPill channel={channel} withIdentifier={showChannelLabel} />}
-              {hasTags && (
-                <TagChips tags={conversation.tags} maxVisible={2} size="sm" className="min-w-0 flex-nowrap gap-1 overflow-hidden" />
-              )}
+              {channel && <ChannelPill channel={channel} withIdentifier={showChannelLabel} narrow={hasTags} />}
+              {hasTags && <FitTagChips tags={conversation.tags ?? []} />}
             </div>
           )}
         </div>
@@ -282,6 +292,7 @@ interface ConversationListboxProps {
   onToggleSelect?: (conversationId: number) => void
   compact: boolean
   showChannelLabel: boolean
+  extraFieldKey?: string | null
   className: string
 }
 
@@ -303,6 +314,7 @@ function ConversationListbox({
   onToggleSelect,
   compact,
   showChannelLabel,
+  extraFieldKey = null,
   className,
 }: ConversationListboxProps) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -373,6 +385,7 @@ function ConversationListbox({
           onToggleSelect={onToggleSelect}
           compact={compact}
           showChannelLabel={showChannelLabel}
+          extraFieldKey={extraFieldKey}
         />
         )
       })}
@@ -432,6 +445,7 @@ export function ConversationList({
   showChannelLabel = false,
 }: ConversationListProps) {
   const { t } = useTranslation()
+  const extraFieldKey = useAuthStore((state) => state.user?.preferences?.chat_list_extra_field ?? null)
   const resolvedEmptyState: NonNullable<ConversationListProps["emptyState"]> = emptyState ?? {
     title: t("chats.empty.inbox.title"),
     description: t("chats.empty.inbox.description"),
@@ -532,6 +546,7 @@ export function ConversationList({
         onToggleSelect={onToggleSelect}
         compact={compact}
         showChannelLabel={showChannelLabel}
+        extraFieldKey={extraFieldKey}
         className={`${compact ? 'space-y-1' : 'space-y-1.5'} brand:space-y-0`}
       />
       {hasMore && (
@@ -556,6 +571,7 @@ export function ConversationList({
             onConversationClick={onConversationClick}
             compact={compact}
             showChannelLabel={showChannelLabel}
+            extraFieldKey={extraFieldKey}
             className="space-y-2 brand:space-y-0"
           />
         </div>

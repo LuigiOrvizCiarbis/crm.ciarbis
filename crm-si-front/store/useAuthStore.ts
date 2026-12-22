@@ -61,6 +61,8 @@ export interface UserPreferences {
   sidebar_collapsed?: boolean
   /** Ancho propio de la columna de la lista de chats (px); sin clave, el de fábrica. */
   chat_list_width?: number
+  /** Dato del contacto junto al nombre en la lista de chats: email, phone o clave de campo personalizado. */
+  chat_list_extra_field?: string
 }
 
 export interface User {
