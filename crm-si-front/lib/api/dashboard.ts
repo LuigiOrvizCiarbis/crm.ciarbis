@@ -137,11 +137,67 @@ export interface DashboardAiImpact {
   };
 }
 
+/** Cantidad y su porcentaje (1 decimal) sobre el total de su gráfico. */
+export interface DashboardShare {
+  count: number;
+  percent: number;
+}
+
+/** Embudo del período: oportunidades con actividad en el rango + chats con etapa sin oportunidad. */
+export interface DashboardFunnelGroup {
+  /** null: oportunidades sin embudo (sólo con "Todos los embudos"). */
+  pipeline_id: number | null;
+  pipeline_name: string | null;
+  total: number;
+  stages: Array<DashboardShare & { id: number; name: string; outcome: string | null }>;
+  without_stage: DashboardShare;
+}
+
+export interface DashboardTagRow extends DashboardShare {
+  tag_id: number;
+  name: string;
+  color: string | null;
+}
+
+/** Un registro con varias etiquetas suma en cada una: el % es sobre `total`, no sobre la suma. */
+export interface DashboardTags {
+  conversations: { total: number; rows: DashboardTagRow[] };
+  opportunities: { total: number; rows: DashboardTagRow[] };
+}
+
+export interface DashboardAdRow extends DashboardShare {
+  ad_id: string | null;
+  headline: string | null;
+  platform: string | null;
+  source_type: string | null;
+}
+
+export interface DashboardAds {
+  /** Chats distintos que entraron por un anuncio en el período. */
+  total: number;
+  rows: DashboardAdRow[];
+}
+
+/** Campo personalizado de opción: contactos del período por valor. */
+export interface DashboardCustomField {
+  id: number;
+  key: string;
+  label: string;
+  type: "select" | "multi_select";
+  total: number;
+  rows: Array<DashboardShare & { value: string }>;
+  empty: DashboardShare;
+}
+
 export interface DashboardMetrics {
   /** Embudo filtrado; null cuando se pidieron todos. */
   pipeline: { id: number; name: string; is_default: boolean } | null;
   stages: DashboardStage[];
   stale_after_days: number;
+  funnel: DashboardFunnelGroup[];
+  tags: DashboardTags;
+  ads: DashboardAds;
+  custom_fields: DashboardCustomField[];
   kpis: DashboardKpis;
   previous: DashboardKpis;
   trends: Record<keyof DashboardKpis, number>;

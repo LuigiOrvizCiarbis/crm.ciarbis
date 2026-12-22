@@ -21,6 +21,7 @@ use App\Models\Scopes\BranchScope;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Services\Dashboard\AiImpactReport;
+use App\Services\Dashboard\BreakdownReport;
 use App\Services\Dashboard\RevenueReport;
 use App\Services\Dashboard\SellerReport;
 use App\Support\DashboardScope;
@@ -33,11 +34,9 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 
 class DashboardController extends Controller
 {
-    private const DAILY_SERIES_DAYS = 30;
-
     public const STALE_AFTER_DAYS = 14;
 
-    public function metrics(DashboardMetricsRequest $request, AiImpactReport $aiImpact, RevenueReport $revenue): JsonResponse
+    public function metrics(DashboardMetricsRequest $request, AiImpactReport $aiImpact, RevenueReport $revenue, BreakdownReport $breakdown): JsonResponse
     {
         $user = $request->user();
         abort_unless($user->can('analytics.view'), 403);
@@ -62,10 +61,15 @@ class DashboardController extends Controller
             ] : null,
             'stages' => $this->stageBreakdown($stages, $scope),
             'stale_after_days' => self::STALE_AFTER_DAYS,
+            // Embudo, etiquetas, anuncios y campos custom: responden a todos los filtros, fecha incluida.
+            'funnel' => $breakdown->funnel($stages, $rangeStart, $rangeEnd, $scope),
+            'tags' => $breakdown->tags($rangeStart, $rangeEnd, $scope),
+            'ads' => $breakdown->ads($rangeStart, $rangeEnd, $scope),
+            'custom_fields' => $breakdown->customFields($user->tenant_id, $rangeStart, $rangeEnd, $scope),
             'kpis' => $kpis,
             'previous' => $previous,
             'trends' => $this->trends($kpis, $previous),
-            'daily_series' => $this->dailySeries($stages, $scope),
+            'daily_series' => $this->dailySeries($stages, $scope, $rangeStart, $rangeEnd),
             'omnichannel' => $this->omnichannel($rangeStart, $rangeEnd, $scope->withoutCanal()),
             'efficiency' => $this->efficiency($user->tenant, $rangeStart, $rangeEnd, $previousStart, $previousEnd, $scope, $responses['user']),
             // La IA atiende sin vendedor: el bloque mira todo el equipo, así que sólo lo ve quien puede verlo.
@@ -404,12 +408,16 @@ class DashboardController extends Controller
      * @param  Collection<int, PipelineStage>  $stages
      * @return array<int, array<string, mixed>>
      */
-    private function dailySeries(Collection $stages, DashboardScope $scope): array
+    private function dailySeries(Collection $stages, DashboardScope $scope, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $stagesById = $stages->keyBy('id');
 
-        $start = CarbonImmutable::now()->subDays(self::DAILY_SERIES_DAYS - 1)->startOfDay();
-        $end = CarbonImmutable::now()->endOfDay();
+        // Días del período elegido hasta hoy: los futuros quedarían siempre en cero.
+        $start = $from->startOfDay();
+        $end = $to->min(CarbonImmutable::now()->endOfDay())->endOfDay();
+        if ($end->lessThan($start)) {
+            $end = $start->endOfDay();
+        }
 
         $base = $scope->opportunities(Opportunity::query()->whereBetween('created_at', [$start, $end]));
 

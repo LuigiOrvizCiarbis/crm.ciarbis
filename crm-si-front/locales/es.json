@@ -334,6 +334,52 @@
       "avgTicket": "Ticket promedio",
       "vsPrevious": "vs {value} período anterior"
     },
+    "funnel": {
+      "title": "Embudo",
+      "description": "Oportunidades del período en cada etapa (más los chats con etapa que todavía no tienen oportunidad).",
+      "total_one": "{{count}} en el período",
+      "total_other": "{{count}} en el período",
+      "withoutStage": "Sin etapa",
+      "withoutStageHint": "Oportunidades a las que nadie les asignó una etapa",
+      "withoutPipeline": "Sin embudo",
+      "viewStage": "Ver {{stage}} en Oportunidades",
+      "empty": "No hubo oportunidades en este período."
+    },
+    "tags": {
+      "title": "Por etiqueta",
+      "description": "En el período elegido. No depende del filtro de etiqueta.",
+      "subjectLabel": "Qué contar",
+      "subject": {
+        "conversations": "Chats",
+        "opportunities": "Oportunidades"
+      },
+      "percentHint": {
+        "conversations": "% sobre {{total}} chats del período. Un chat con varias etiquetas suma en cada una.",
+        "opportunities": "% sobre {{total}} oportunidades del período. Cuenta la etiqueta de la oportunidad o de su chat."
+      },
+      "empty": {
+        "conversations": "Ningún chat del período tiene etiquetas.",
+        "opportunities": "Ninguna oportunidad del período tiene etiquetas."
+      }
+    },
+    "ads": {
+      "title": "Por anuncio",
+      "description": "Chats que entraron desde un anuncio de Meta en el período.",
+      "total_one": "{{count}} chat",
+      "total_other": "{{count}} chats",
+      "adNumber": "Anuncio {{id}}",
+      "unknown": "Anuncio sin identificar",
+      "empty": "No entraron chats desde anuncios en este período."
+    },
+    "customFields": {
+      "title": "Campos personalizados",
+      "description": "Contactos del período (nuevos o con chats en el período) según el valor del campo.",
+      "pick": "Campo",
+      "empty": "Sin valor",
+      "noContacts": "No hubo contactos en este período.",
+      "percentHint": "% sobre {{total}} contactos del período.",
+      "percentHintMulti": "% sobre {{total}} contactos del período. Un contacto puede tener varios valores: los % no suman 100."
+    },
     "stalled": {
       "title": "Dónde se trabó",
       "description": "Oportunidades abiertas sin actividad hace más de {{days}} días.",
@@ -344,6 +390,7 @@
       "legendActive": "Con actividad",
       "open_one": "{{count}} abierta",
       "open_other": "{{count}} abiertas",
+      "openShare": "{{pct}}% del total",
       "stale_one": "{{count}} sin movimiento",
       "stale_other": "{{count}} sin movimiento",
       "viewInPipeline": "Ver en el embudo",
@@ -356,15 +403,17 @@
     },
     "trend": {
       "title": "Oportunidades nuevas",
-      "description": "Últimos 30 días",
-      "total_one": "{{count}} en 30 días",
-      "total_other": "{{count}} en 30 días",
-      "peak": "Máximo: {{count}}",
-      "chartLabel": "Oportunidades nuevas por día en los últimos 30 días: {{total}} en total, con un máximo de {{peak}} en un día.",
+      "description": "En el período elegido",
+      "total_one": "{{count}} en el período",
+      "total_other": "{{count}} en el período",
+      "peak": "Máximo: {{count}} en un día ({{pct}})",
+      "peakWeek": "Máximo: {{count}} en una semana ({{pct}})",
+      "weekOf": "Semana del {{date}}",
+      "chartLabel": "Oportunidades nuevas en el período elegido: {{total}} en total, con un máximo de {{peak}}.",
       "dayHeader": "Día",
       "countHeader": "Oportunidades",
       "today": "Hoy",
-      "empty": "No se crearon oportunidades en los últimos 30 días."
+      "empty": "No se crearon oportunidades en este período."
     },
     "channels": {
       "title": "Conversaciones por canal",
