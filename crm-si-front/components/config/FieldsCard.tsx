@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
+import { SuggestedFieldsSection } from "@/components/config/SuggestedFieldsSection"
 import {
   Dialog,
   DialogContent,
@@ -399,6 +400,15 @@ export function FieldsCard() {
             </SortableContext>
           </DndContext>
         )}
+
+        {selectedEntity === "contacts" ? (
+          <SuggestedFieldsSection
+            fields={contactsStore.fields}
+            canManage={canManage}
+            onAdded={() => contactsStore.fetch(true)}
+            onEdit={openEdit}
+          />
+        ) : null}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>

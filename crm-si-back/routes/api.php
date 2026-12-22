@@ -601,6 +601,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('contact-fields/{contact_field}', [ContactFieldController::class, 'destroy']);
     Route::post('contact-fields/reorder', [ContactFieldController::class, 'reorder']);
     Route::post('contact-fields/apply-preset', [ContactFieldController::class, 'applyPreset']);
+    // Campos sugeridos por rubro (Ajustes › Campos › Sugeridos).
+    Route::get('contact-fields/suggested', [\App\Http\Controllers\Api\SuggestedContactFieldController::class, 'index']);
+    Route::post('contact-fields/suggested/{suggestedContactField}/apply', [\App\Http\Controllers\Api\SuggestedContactFieldController::class, 'apply']);
+    // Ciudades y barrios de referencia (selector de zona, campo "ciudad").
+    Route::get('localities', [\App\Http\Controllers\Api\LocalityController::class, 'index']);
+    Route::get('localities/{locality}/neighborhoods', [\App\Http\Controllers\Api\LocalityController::class, 'neighborhoods']);
 
     // Config de IA por tenant (proveedor + API key BYOK).
     Route::get('ai-config', [AiConfigController::class, 'show']);
