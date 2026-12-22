@@ -4,7 +4,7 @@ import type React from "react"
 import { saveSidebarPreference } from "@/hooks/useAppSidebar"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
-import { CHAT_LIST_WIDTH_MAX, CHAT_LIST_WIDTH_MIN, CHAT_LIST_WIDTH_VAR, clampChatListWidth } from "@/lib/chat-list-width"
+import { CHAT_LIST_WIDTH_DEFAULT, CHAT_LIST_WIDTH_MAX, CHAT_LIST_WIDTH_MIN, CHAT_LIST_WIDTH_VAR, clampChatListWidth } from "@/lib/chat-list-width"
 import { showWidthLabel } from "@/lib/resize-width-label"
 
 const KEYBOARD_STEP = 16
@@ -83,7 +83,7 @@ export function ChatListResizeHandle({ targetId, width }: { targetId: string; wi
       aria-valuemax={CHAT_LIST_WIDTH_MAX}
       aria-valuenow={widthNow}
       tabIndex={0}
-      title={t("shell.chatListResizeHint", { width: CHAT_LIST_WIDTH_MIN })}
+      title={t("shell.chatListResizeHint", { width: width ?? CHAT_LIST_WIDTH_DEFAULT })}
       onPointerEnter={(event) => {
         event.currentTarget.title = t("shell.chatListResizeHint", { width: Math.round(currentWidth()) })
       }}
