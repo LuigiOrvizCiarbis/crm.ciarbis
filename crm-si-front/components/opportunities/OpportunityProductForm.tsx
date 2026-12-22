@@ -50,9 +50,9 @@ export function OpportunityProductForm({ opportunityId, initial, onSaved, onCanc
     }
     let cancelled = false
     const timer = setTimeout(() => {
-      getProducts({ search: term, is_active: true })
-        .then((items) => {
-          if (!cancelled) setSuggestions(items.slice(0, 6))
+      getProducts(new URLSearchParams({ search: term, is_active: "1" }))
+        .then(({ products }) => {
+          if (!cancelled) setSuggestions(products.slice(0, 6))
         })
         .catch(() => {
           catalogUnavailable.current = true

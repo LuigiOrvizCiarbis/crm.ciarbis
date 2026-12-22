@@ -842,10 +842,6 @@ export default function ChatsPage() {
       // Si falla, queda lo último que se supo; el próximo ciclo reintenta.
     }
   }, [])
-  const viewTypeRef = useRef(viewType)
-  useEffect(() => {
-    viewTypeRef.current = viewType
-  }, [viewType])
   // En esas pestañas, el paso del tiempo cambia quién está: lista y números cada 30 s.
   useEffect(() => {
     if (!listReady || !isServerResolvedView(viewType)) return

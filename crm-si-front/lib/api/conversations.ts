@@ -100,12 +100,10 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
   perPage?: number;
-  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. */
+  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. Prioritarios y Demorados dependen de la hora: sólo el backend las resuelve. */
   view?: ConversationView;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
-  /** Vista del backend; Prioritarios y Demorados dependen de la hora, sólo el backend las resuelve. */
-  view?: "priority" | "delayed";
   filters?: ConversationListFilters;
 } = {}): Promise<ConversationsCursorPage> {
   const params = new URLSearchParams({
@@ -117,7 +115,6 @@ export async function getConversationsCursorPage(options: {
   if (options.cursor) params.set("cursor", options.cursor);
   if (options.view) params.set("view", options.view);
   if (options.awaitingHuman) params.set("awaiting_human", "1");
-  if (options.view) params.set("view", options.view);
   setListFilters(params, options.filters);
 
   const query = params.toString();

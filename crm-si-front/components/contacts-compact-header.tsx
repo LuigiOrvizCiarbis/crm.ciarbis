@@ -274,6 +274,7 @@ export function ContactsCompactHeader({
             triggerClassName="h-8"
           />
           <CustomFieldFilterMenu
+            triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
             fields={contactFields}
             value={customFilters}
             onChange={(value) => onCustomFilters?.(value)}
