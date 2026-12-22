@@ -1446,6 +1446,30 @@ class WhatsAppController extends Controller
      * (p. ej. template de documento sin filename) quedaba invisible y el mensaje
      * seguía figurando como enviado en el CRM.
      */
+    /**
+     * Guarda el objeto `pricing` que Meta manda en los estados (sent/delivered/read):
+     * si el mensaje se cobra y en qué categoría. Llega repetido en cada estado;
+     * sólo se escribe cuando cambia. Lo usa Métricas › Mensajes y costos.
+     */
+    private function recordPricing(Message $message, mixed $pricing): void
+    {
+        if (! is_array($pricing) || ! array_key_exists('billable', $pricing)) {
+            return;
+        }
+
+        $values = [
+            'pricing_billable' => (bool) $pricing['billable'],
+            'pricing_category' => isset($pricing['category']) ? mb_substr(strtolower((string) $pricing['category']), 0, 40) : null,
+            'pricing_model' => isset($pricing['pricing_model']) ? mb_substr((string) $pricing['pricing_model'], 0, 20) : null,
+            'pricing_type' => isset($pricing['type']) ? mb_substr((string) $pricing['type'], 0, 40) : null,
+        ];
+
+        $message->forceFill($values);
+        if ($message->isDirty(array_keys($values))) {
+            $message->saveQuietly();
+        }
+    }
+
     private function processStatusUpdates(array $statuses, ?string $phoneNumberId): void
     {
         if (! $phoneNumberId) {
@@ -1485,7 +1509,9 @@ class WhatsAppController extends Controller
 
             $changed = false;
 
-            $invoiceEvent = InvoiceEvent::withoutGlobalScope(TenantScope::class)
+            $this->recordPricing($message, $status['pricing'] ?? null);
+
+            $invoiceEvent =InvoiceEvent::withoutGlobalScope(TenantScope::class)
                 ->where('tenant_id', $message->tenant_id)
                 ->where('type', 'message_accepted')
                 ->where('details->external_id', $wamid)->latest('id')->first();

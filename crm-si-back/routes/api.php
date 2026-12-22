@@ -49,6 +49,7 @@ use App\Http\Controllers\Api\MercadoLibreConnectionController;
 use App\Http\Controllers\Api\MercadoPagoConfigController;
 use App\Http\Controllers\Api\MercadoPagoWebhookController;
 use App\Http\Controllers\Api\MessageAiFeedbackController;
+use App\Http\Controllers\Api\MessageCostController;
 use App\Http\Controllers\Api\MessageAiInterventionReasonController;
 use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MessageHotkeyController;
@@ -471,6 +472,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('dashboard/branches', [DashboardController::class, 'branches']);
     Route::get('dashboard/sellers', [DashboardController::class, 'sellers']);
     Route::get('dashboard/broadcasts', [DashboardController::class, 'broadcasts']);
+    Route::get('dashboard/message-costs', [MessageCostController::class, 'index']);
+    Route::get('message-rates', [MessageCostController::class, 'rates']);
+    Route::put('message-rates', [MessageCostController::class, 'updateRates']);
 
     // Prioridades del cliente (pestaña Prioritarios) y minutos de Demorados.
     Route::get('contact-priorities', [ContactPriorityController::class, 'index']);

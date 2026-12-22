@@ -1,4 +1,27 @@
 {
+  "reportPeriods": {
+    "label": "Periods",
+    "monthNav": "Browse by month",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "from": "From",
+    "to": "To",
+    "options": {
+      "hoy": "Today",
+      "ayer": "Yesterday",
+      "esta-semana": "This week",
+      "semana-pasada": "Last week",
+      "quincena": "Fortnight",
+      "este-mes": "This month",
+      "mes-pasado": "Last month",
+      "ultimos-3-meses": "Last 3 months",
+      "ultimos-6-meses": "Last 6 months",
+      "este-ano": "This year",
+      "ano-pasado": "Last year",
+      "historico": "All time",
+      "personalizado": "Custom"
+    }
+  },
   "calendarAvailability": {
     "entry": "Block my calendar",
     "title": "Block my calendar",
@@ -294,6 +317,43 @@
     "file": "File"
   },
   "dashboard": {
+    "messageCosts": {
+      "title": "Messages and costs",
+      "description": "Messages sent per agent and per number or channel, with what Meta charges.",
+      "descriptionOwn": "Your sent messages and your broadcasts, with what Meta charges.",
+      "kind": {
+        "individual": "Individual messages",
+        "broadcast": "Broadcast"
+      },
+      "agent": {
+        "automatic": "AI and automations",
+        "phone": "From the phone"
+      },
+      "columns": {
+        "detail": "Detail",
+        "messages": "Messages",
+        "cost": "Cost"
+      },
+      "messagesShort": "{{count}} msgs",
+      "messagesShortOne": "1 msg",
+      "notBilled": "No cost",
+      "estimated": "estimated",
+      "partlyEstimated": "includes {{amount}} estimated",
+      "totals": {
+        "individual": "Individual total",
+        "broadcast": "Broadcast total",
+        "total": "Total"
+      },
+      "empty": "No messages sent in this period.",
+      "loadError": "Messages and costs could not be loaded.",
+      "legend": {
+        "billing": "Meta charges template messages sent outside the 24-hour window, by category (marketing, utility, authentication) and the contact's country. Messages inside the 24-hour window are free. Instagram, Facebook and other channels don't charge per message.",
+        "estimated": "“estimated”: Meta hasn't reported yet whether that message is billed (or it predates when we started storing it); it's computed with the rate table. The rest uses what Meta reports for each message.",
+        "editRates": "Edit rates per country in Settings"
+      },
+      "backToMetrics": "Back to Metrics",
+      "goToBroadcasts": "Go to Broadcasts"
+    },
     "title": "Metrics",
     "filters": {
       "branch": "Branch",
@@ -1950,6 +2010,26 @@
     }
   },
   "settings": {
+    "messageRates": {
+      "title": "WhatsApp message rates",
+      "description": "US$ per template message, by contact country and category. Metrics › Messages and costs uses them to price billed messages and to estimate what Meta hasn't reported yet.",
+      "usingDefaults": "You're using the reference table (approximate Meta prices, July 2025). Check it against your Meta account's current rates and save.",
+      "country": "Country (ISO)",
+      "otherCountries": "Rest of the world",
+      "categories": {
+        "marketing": "Marketing",
+        "utility": "Utility",
+        "authentication": "Authentication"
+      },
+      "actions": "Actions",
+      "remove": "Remove {{country}}",
+      "add": "Add country",
+      "save": "Save rates",
+      "saved": "Rates saved",
+      "saveError": "Rates could not be saved",
+      "loadError": "Rates could not be loaded.",
+      "hint": "Two-letter country code (AR, UY, MX…). Countries not listed use “Rest of the world”. Service messages, inside the 24-hour window, are free."
+    },
     "chatList": {
       "title": "Detail next to the name",
       "description": "Choose which contact detail you see next to the name in the chat list. It is your own preference: it does not change what others see.",
@@ -2855,6 +2935,10 @@
       }
     },
     "pages": {
+      "messageRates": {
+        "title": "Message rates",
+        "description": "WhatsApp cost per country and category for Messages and costs."
+      },
       "workspace": {
         "title": "Workspace",
         "description": "Workspace name, leaving or deactivating it."

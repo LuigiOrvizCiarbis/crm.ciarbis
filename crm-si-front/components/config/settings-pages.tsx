@@ -6,6 +6,7 @@ import {
   Blocks,
   Building2,
   ClipboardList,
+  Coins,
   Filter,
   Flag,
   ListPlus,
@@ -32,6 +33,7 @@ import { DashboardGoalsCard } from "@/components/config/DashboardGoalsCard"
 import { FieldsCard } from "@/components/config/FieldsCard"
 import { IntegrationsSection } from "@/components/config/integrations/IntegrationsSection"
 import { MessageHotkeysCard } from "@/components/config/MessageHotkeysCard"
+import { MessageRatesCard } from "@/components/config/MessageRatesCard"
 import { NavigationLabelsCard } from "@/components/config/NavigationLabelsCard"
 import { PipelineStagesCard } from "@/components/config/PipelineStagesCard"
 import { MembersCard, RolesCard } from "@/components/config/RolesCard"
@@ -145,6 +147,7 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
         pages: [
           { slug: "embudos", key: "pipelines", icon: Filter, visible: canViewPipeline, render: () => <PipelineStagesCard /> },
           { slug: "metas", key: "goals", icon: Target, visible: canManageGoals, render: () => <DashboardGoalsCard /> },
+          { slug: "tarifas-mensajes", key: "messageRates", icon: Coins, visible: canManageGoals, render: () => <MessageRatesCard /> },
           { slug: "campos", key: "fields", icon: ListPlus, visible: canViewFields, render: () => <FieldsCard /> },
           { slug: "etiquetas", key: "tags", icon: Tags, visible: canManageTags, render: () => <TagsCard /> },
         ],

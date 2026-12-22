@@ -49,6 +49,11 @@ class Message extends Model
         'reply_to_message_id',
         'ai_trace_id',
         'ai_observation_id',
+        'template_category',
+        'pricing_billable',
+        'pricing_category',
+        'pricing_model',
+        'pricing_type',
     ];
 
     /**
@@ -81,6 +86,7 @@ class Message extends Model
         'sender_type' => SenderType::class,
         'direction' => MessageDirection::class,
         'sent_from_native_app' => 'boolean',
+        'pricing_billable' => 'boolean',
         'message_type' => MessageType::class,
         'contacts' => 'array',
         'interactive' => 'array',
@@ -97,9 +103,10 @@ class Message extends Model
 
     /**
      * Los ids de Langfuse no salen al front ni a los broadcasts: alcanza con
-     * saber si el mensaje se puede calificar (ai_traced).
+     * saber si el mensaje se puede calificar (ai_traced). Los datos de
+     * facturación de Meta tampoco: los usa Métricas › Mensajes y costos.
      */
-    protected $hidden = ['ai_trace_id', 'ai_observation_id'];
+    protected $hidden = ['ai_trace_id', 'ai_observation_id', 'template_category', 'pricing_billable', 'pricing_category', 'pricing_model', 'pricing_type'];
 
     public function getMediaFullUrlAttribute(): ?string
     {
