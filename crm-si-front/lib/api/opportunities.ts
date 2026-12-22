@@ -10,6 +10,9 @@ export interface OpportunityPayload {
   status?: "open" | "won" | "lost" | "archived"
   source_type?: "manual" | "conversation"
   value?: number | null
+  /** Producto del catálogo; con texto libre va sólo product_name. */
+  product_id?: number | null
+  product_name?: string | null
   notes?: string | null
 }
 
@@ -171,6 +174,21 @@ export async function updateOpportunityStage(opportunityId: number, stageId: num
   }
 
   return payload.data;
+}
+
+/** Producto y precio de la oportunidad (PUT parcial: sólo lo que se manda cambia). */
+export async function updateOpportunityProduct(
+  opportunityId: number,
+  body: { product_id: number | null; product_name: string | null; value: number | null },
+) {
+  const response = await fetch(`/api/opportunities/${opportunityId}`, {
+    method: "PUT",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) throwApiError(response.status, payload, "Error al guardar producto y precio")
+  return payload.data as { id: number; product_id: number | null; product_name: string | null; value: number | string | null }
 }
 
 export async function deleteOpportunity(opportunityId: number): Promise<void> {

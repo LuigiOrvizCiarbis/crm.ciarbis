@@ -23,6 +23,7 @@ class Task extends Model
         'conversation_id',
         'opportunity_id',
         'assigned_to',
+        'created_by',
         'name',
         'status',
         'priority',
@@ -138,6 +139,12 @@ class Task extends Model
     public function assignedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /** Quién la agendó (puede no ser el responsable). */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function calendarSync(): HasOne

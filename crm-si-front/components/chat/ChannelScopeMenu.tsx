@@ -105,10 +105,10 @@ export function ChannelScopeMenu({
       variant={variant === "rail" ? "ghost" : "outline"}
       size="sm"
       onClick={isMobile ? () => setOpen(true) : undefined}
-      aria-label={t("chats.channelScope.triggerLabel", { value: loadFailed ? t("chats.channelScope.label") : summary })}
+      aria-label={loadFailed ? t("chats.channelScope.label") : scope === null ? t("chats.channelScope.all") : t("chats.channelScope.triggerLabel", { value: summary })}
       className={cn(
         "min-w-0 gap-2 font-medium",
-        variant === "rail" ? "h-9 w-full justify-start px-2" : "w-full justify-start bg-transparent md:w-auto md:max-w-[300px]",
+        variant === "rail" ? "h-9 w-full justify-start px-2" : "w-full justify-start bg-transparent md:w-auto md:max-w-[180px]",
         scope !== null && variant === "bar" && "border-primary/40",
         // Teléfono: 44 px para el pulgar.
         "max-md:h-11",
@@ -183,7 +183,8 @@ export function ChannelScopeMenu({
 }
 
 function scopeSummary(scope: ChannelScope, included: Channel[], t: (key: string, params?: Record<string, string | number>) => string): string {
-  if (scope === null) return t("chats.channelScope.all")
+  // Sin recorte el botón dice sólo "Canales": así entra en una línea con Etiquetas, Etapas y Anuncios.
+  if (scope === null) return t("chats.channelScope.label")
   if (scope.channel_ids.length === 0 && scope.types.length === 1) {
     return t("chats.channelScope.allOfType", { type: TYPE_LABEL[scope.types[0]] })
   }

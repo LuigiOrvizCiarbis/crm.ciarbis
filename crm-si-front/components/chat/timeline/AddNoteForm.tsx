@@ -11,9 +11,14 @@ interface AddNoteFormProps {
   contactId?: number
   conversationId?: number
   onCreated: () => void
+  /** "call" registra una llamada: misma nota, con su propio tipo en el historial. */
+  kind?: "note" | "call"
+  placeholder?: string
+  submitLabel?: string
+  autoFocus?: boolean
 }
 
-export function AddNoteForm({ contactId, conversationId, onCreated }: AddNoteFormProps) {
+export function AddNoteForm({ contactId, conversationId, onCreated, kind = "note", placeholder, submitLabel, autoFocus }: AddNoteFormProps) {
   const { t } = useTranslation()
   const [body, setBody] = useState("")
   const [isSaving, setIsSaving] = useState(false)
@@ -30,6 +35,7 @@ export function AddNoteForm({ contactId, conversationId, onCreated }: AddNoteFor
         body: trimmed,
         contact_id: contactId ?? null,
         conversation_id: conversationId ?? null,
+        ...(kind === "call" ? { kind } : {}),
       })
       setBody("")
       onCreated()
@@ -45,7 +51,9 @@ export function AddNoteForm({ contactId, conversationId, onCreated }: AddNoteFor
       <Textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
-        placeholder={t("timeline.notePlaceholder")}
+        placeholder={placeholder ?? t("timeline.notePlaceholder")}
+        aria-label={placeholder ?? t("timeline.notePlaceholder")}
+        autoFocus={autoFocus}
         rows={3}
         maxLength={5000}
         disabled={isSaving}
@@ -54,7 +62,7 @@ export function AddNoteForm({ contactId, conversationId, onCreated }: AddNoteFor
       <div className="flex justify-end">
         <Button size="sm" onClick={handleSubmit} disabled={isSaving || !body.trim()}>
           {isSaving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-          {t("timeline.saveNote")}
+          {submitLabel ?? t("timeline.saveNote")}
         </Button>
       </div>
     </div>

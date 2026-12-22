@@ -11,6 +11,8 @@ export interface TimelineBaseEvent {
 export interface TimelineNoteEvent extends TimelineBaseEvent {
   type: "note"
   body: string
+  /** "call": llamada registrada. */
+  kind: "note" | "call"
   author: string | null
 }
 
@@ -21,6 +23,8 @@ export interface TimelineTaskEvent extends TimelineBaseEvent {
   status: string | null
   deadline: string | null
   assignee: string | null
+  /** Quién la agendó; null en tareas de antes de registrarlo. */
+  author: string | null
 }
 
 export interface TimelineMessageEvent extends TimelineBaseEvent {
@@ -35,6 +39,14 @@ export interface TimelineStageEvent extends TimelineBaseEvent {
   title: string
   stage: string | null
   status: string | null
+  /** "created": alta en el embudo; "changed": cambio de etapa (de → a). */
+  action: "created" | "changed"
+  pipeline: string | null
+  fromStage: string | null
+  toStage: string | null
+  author: string | null
+  /** user | ai | ai_accepted | system */
+  source: string | null
 }
 
 export type TimelineEvent =
@@ -48,7 +60,7 @@ function normalizeEvent(raw: any): TimelineEvent {
 
   switch (raw.type) {
     case "note":
-      return { ...base, type: "note", body: raw.body, author: raw.author ?? null }
+      return { ...base, type: "note", body: raw.body, kind: raw.kind === "call" ? "call" : "note", author: raw.author ?? null }
     case "task":
       return {
         ...base,
@@ -58,6 +70,7 @@ function normalizeEvent(raw: any): TimelineEvent {
         status: raw.status ?? null,
         deadline: raw.deadline ?? null,
         assignee: raw.assignee ?? null,
+        author: raw.author ?? null,
       }
     case "message":
       return {
@@ -75,6 +88,12 @@ function normalizeEvent(raw: any): TimelineEvent {
         title: raw.title ?? "",
         stage: raw.stage ?? null,
         status: raw.status ?? null,
+        action: raw.action === "changed" ? "changed" : "created",
+        pipeline: raw.pipeline ?? null,
+        fromStage: raw.from_stage ?? null,
+        toStage: raw.to_stage ?? raw.stage ?? null,
+        author: raw.author ?? null,
+        source: raw.source ?? null,
       }
   }
 }

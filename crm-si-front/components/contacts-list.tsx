@@ -10,16 +10,13 @@ import { ContactAvatar } from "@/components/contact-avatar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3 } from "lucide-react"
+import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3, StickyNote, UserRound, CalendarDays, KanbanSquare } from "lucide-react"
 import { contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, type ContactFilters } from "./contacts/contactFilters"
 import { ContactStagePicker } from "./contacts/ContactStagePicker"
-import { ContactOpportunitiesSection } from "./contacts/ContactOpportunitiesSection"
 import { matchesStageKeys, type OpportunitiesUpdate } from "./contacts/useContactOpportunityActions"
 import { useStageNames } from "@/hooks/usePipelineCatalog"
 import { cn } from "@/lib/utils"
@@ -27,9 +24,12 @@ import { ActiveFiltersBar } from "./contacts/ActiveFiltersBar"
 import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
 import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
-import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
-import { useBlockContact } from "./contacts/BlockContactDialog"
-import { ContactAvatarActions } from "@/components/contact-avatar-actions"
+import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { ContactProfileDrawer } from "./contacts/profile/ContactProfileDrawer"
+import { AgendaMenu } from "./chat/AgendaMenu"
+import { AddNoteForm } from "./chat/timeline/AddNoteForm"
+import { ContactPipelineDialog } from "./contact-pipeline-dialog"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import type { Tag } from "@/lib/api/tags"
@@ -65,10 +65,6 @@ const ExtractDocumentDialog = dynamic(
 )
 const DocumentViewerSheet = dynamic(
   () => import("./contacts/DocumentViewerSheet").then((module) => module.DocumentViewerSheet),
-  { ssr: false },
-)
-const NewTaskModal = dynamic(
-  () => import("./tasks/NewTaskModal").then((module) => module.NewTaskModal),
   { ssr: false },
 )
 
@@ -132,7 +128,8 @@ const DEFAULT_COLUMNS: Column[] = [
   { id: "tags", labelKey: "Etiquetas", width: "210px", minWidth: "180px" },
   { id: "stage", labelKey: "contactsPage.stage.column", width: "200px", minWidth: "160px" },
   { id: "lastContact", labelKey: "contactsPage.table.lastContact", width: "150px", minWidth: "130px" },
-  { id: "actions", labelKey: "contactsPage.table.actions", width: "150px", minWidth: "130px" },
+  // Fija a la derecha (sticky) y siempre última: no se arrastra ni se redimensiona.
+  { id: "actions", labelKey: "contactsPage.table.actions", width: "300px", minWidth: "300px" },
 ]
 
 const COLUMN_MAX_WIDTH = "560px"
@@ -181,7 +178,9 @@ function loadColumnOrder(workspaceId: number | null): Column[] {
       })
       .filter((c): c is Column => Boolean(c))
     const missing = DEFAULT_COLUMNS.filter((c) => !ordered.find((o) => o.id === c.id))
-    return [...ordered, ...missing]
+    // "Acciones" va siempre al final (columna fija a la derecha), aunque un orden viejo la haya movido.
+    const all = [...ordered, ...missing]
+    return [...all.filter((c) => c.id !== "actions"), ...all.filter((c) => c.id === "actions")]
   } catch {
     return DEFAULT_COLUMNS
   }
@@ -282,15 +281,15 @@ export function ContactsList({
   const [viewerOpen, setViewerOpen] = useState(false)
 
   const [profileOpen, setProfileOpen] = useState(false)
-  const [profileContact, setProfileContact] = useState<Contact | null>(null)
+  const [profileContactId, setProfileContactId] = useState<number | null>(null)
+  // Acciones de la fila: nota rápida (popover) y agregar al embudo (diálogo).
+  const [noteContactId, setNoteContactId] = useState<number | null>(null)
+  const [pipelineContact, setPipelineContact] = useState<Contact | null>(null)
 
   // Extracción de datos desde un PDF. Vive acá y no en el panel de perfil
   // porque ese es de sólo lectura y no recarga el contacto al confirmar.
   const [extractionContact, setExtractionContact] = useState<Contact | null>(null)
 
-  const [deleteContact, setDeleteContact] = useState<Contact | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const [taskContact, setTaskContact] = useState<Contact | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkFieldsOpen, setBulkFieldsOpen] = useState(false)
@@ -301,7 +300,6 @@ export function ContactsList({
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
-  const profileResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const requestControllerRef = useRef<AbortController | null>(null)
   const contactsRef = useRef(contacts)
 
@@ -407,7 +405,8 @@ export function ContactsList({
   const { save: saveAutosave } = useAutosave<{ id: number; updates: ContactUpdate; rollback: Partial<Contact> }>({
     onSave: async ({ id, updates }) => {
       const updated = await updateContact(id, updates)
-      setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)))
+      // La edición no cambia las conversaciones: se conservan las que ya muestra la fila.
+      setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated, conversations: c.conversations } : c)))
     },
     onError: ({ id, rollback }) => {
       setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...rollback } : c)))
@@ -523,12 +522,6 @@ export function ContactsList({
     }
   }, [fetchContacts])
 
-  useEffect(() => {
-    return () => {
-      if (profileResetRef.current) clearTimeout(profileResetRef.current)
-    }
-  }, [])
-
   // Listen to compact header events
   useEffect(() => {
     const handleNewContact = () => setDialogOpen(true)
@@ -616,41 +609,15 @@ export function ContactsList({
     setDialogOpen(true)
   }
 
+  /** "Ver perfil": el mismo panel ancho que desde el chat. */
   const openProfileSheet = (contact: Contact) => {
-    if (profileResetRef.current) clearTimeout(profileResetRef.current)
-    setProfileContact(contact)
-    requestAnimationFrame(() => setProfileOpen(true))
-  }
-
-  const handleProfileOpenChange = (open: boolean) => {
-    setProfileOpen(open)
-    if (!open) {
-      if (profileResetRef.current) clearTimeout(profileResetRef.current)
-      profileResetRef.current = setTimeout(() => setProfileContact(null), 300)
-    }
+    setProfileContactId(contact.id)
+    setProfileOpen(true)
   }
 
   const openContactConversation = (contact: Contact) => {
     const conversationId = contact.conversations?.[0]?.id
     if (conversationId) router.push(`/chats?chat=${conversationId}`)
-  }
-
-  const handleDeleteContact = async () => {
-    if (!deleteContact) return
-    setDeleting(true)
-    try {
-      const response = await fetch(`/api/contacts/${deleteContact.id}`, {
-        method: "DELETE",
-        headers: workspaceHeaders(),
-      })
-      if (!response.ok) throw new Error(String(response.status))
-      setDeleteContact(null)
-      refreshAfterChange()
-    } catch {
-      addToast({ type: "error", title: "No se pudo eliminar el contacto", description: "Intentá de nuevo en unos segundos." })
-    } finally {
-      setDeleting(false)
-    }
   }
 
   const handleBulkDelete = async () => {
@@ -691,27 +658,17 @@ export function ContactsList({
 
   const updateContactTags = (contactId: number, tags: Tag[]): void => {
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, tags } : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? { ...prev, tags } : prev))
   }
 
   const updateContactOpportunities = (contactId: number, update: OpportunitiesUpdate): void => {
     const apply = <T extends Contact>(contact: T): T => ({ ...contact, opportunities: update(contact.opportunities ?? []) })
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? apply(contact) : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? apply(prev) : prev))
   }
 
-  const updateContactAvatar = (contactId: number, avatar: ContactAvatarPayload): void => {
-    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, ...avatar } : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? { ...prev, ...avatar } : prev))
+  /** Bloqueo hecho desde el perfil: la fila muestra el badge sin recargar. */
+  const updateContactBlocked = (contactId: number, blockedAt: string | null): void => {
+    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, blocked_at: blockedAt } : contact)))
   }
-
-  const { toggleBlock, canBlock, pending: blockPending, dialog: blockDialog } = useBlockContact({
-    onChanged: (updated) => {
-      const blockedAt = updated.blocked_at ?? null
-      setContacts((prev) => prev.map((contact) => (contact.id === updated.id ? { ...contact, blocked_at: blockedAt } : contact)))
-      setProfileContact((prev) => (prev?.id === updated.id ? { ...prev, blocked_at: blockedAt } : prev))
-    },
-  })
 
   const filteredContacts = contacts
   const isInitialLoading = loading && contacts.length === 0 && !error
@@ -862,68 +819,87 @@ export function ContactsList({
         const telHref = contact.phone ? `tel:${contact.phone.replace(/[^\d+]/g, "")}` : undefined
         const mailHref = contact.email ? `mailto:${contact.email}` : undefined
         const conversationId = contact.conversations?.[0]?.id
+        // Íconos con tooltip, siempre en el mismo orden: nota | chat | mail | llamar | perfil | agenda | embudo.
+        const iconButton = "h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+        const withTip = (label: string, node: React.ReactNode) => (
+          <Tooltip>
+            <TooltipTrigger asChild>{node}</TooltipTrigger>
+            <TooltipContent side="top">{label}</TooltipContent>
+          </Tooltip>
+        )
         return (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              asChild={!!telHref}
-              variant="ghost"
-              size="sm"
-              disabled={!telHref}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={contact.phone || "Sin teléfono"}
-              aria-label={telHref ? `Llamar a ${contact.name}` : "Sin teléfono"}
-            >
-              {telHref ? <a href={telHref}><Phone className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Phone className="w-3.5 h-3.5" aria-hidden="true" />}
-            </Button>
-            <Button
-              asChild={!!mailHref}
-              variant="ghost"
-              size="sm"
-              disabled={!mailHref}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={contact.email || "Sin email"}
-              aria-label={mailHref ? `Escribir a ${contact.name}` : "Sin email"}
-            >
-              {mailHref ? <a href={mailHref} aria-label={`Escribir a ${contact.name}`}><Mail className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!conversationId}
-              onClick={() => conversationId && router.push(`/chats?chat=${conversationId}`)}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={conversationId ? "Abrir conversación" : "Sin conversación"}
-              aria-label={conversationId ? `Abrir conversación con ${contact.name}` : "Sin conversación"}
-            >
-              <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            </Button>
+          <div className="flex items-center justify-end gap-0.5" role="group" aria-label={`Acciones para ${contact.name}`}>
+            <Popover open={noteContactId === contact.id} onOpenChange={(open) => setNoteContactId(open ? contact.id : null)}>
+              {withTip("Agregar nota", (
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="sm" className={iconButton} aria-label={`Agregar nota a ${contact.name}`}>
+                    <StickyNote className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+              ))}
+              <PopoverContent align="end" className="w-80">
+                <p className="mb-2 text-sm font-medium">Nota para {contact.name}</p>
+                <AddNoteForm
+                  contactId={contact.id}
+                  autoFocus
+                  onCreated={() => {
+                    setNoteContactId(null)
+                    addToast({ type: "success", title: "Nota agregada", description: contact.name })
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            {withTip(conversationId ? "Ir al chat" : "Sin conversación", (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!conversationId}
+                onClick={() => conversationId && router.push(`/chats?chat=${conversationId}`)}
+                className={iconButton}
+                aria-label={conversationId ? `Ir al chat con ${contact.name}` : "Sin conversación"}
+              >
+                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            {withTip(contact.email ? `Enviar mail a ${contact.email}` : "Sin email", (
+              <Button asChild={!!mailHref} variant="ghost" size="sm" disabled={!mailHref} className={iconButton} aria-label={mailHref ? `Enviar mail a ${contact.name}` : "Sin email"}>
+                {mailHref ? <a href={mailHref}><Mail className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
+              </Button>
+            ))}
+            {withTip(contact.phone ? `Llamar al ${contact.phone}` : "Sin teléfono", (
+              <Button asChild={!!telHref} variant="ghost" size="sm" disabled={!telHref} className={iconButton} aria-label={telHref ? `Llamar a ${contact.name}` : "Sin teléfono"}>
+                {telHref ? <a href={telHref}><Phone className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Phone className="w-3.5 h-3.5" aria-hidden="true" />}
+              </Button>
+            ))}
+            {withTip("Ver perfil", (
+              <Button variant="ghost" size="sm" className={iconButton} onClick={() => openProfileSheet(contact)} aria-label={`Ver perfil de ${contact.name}`}>
+                <UserRound className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            <AgendaMenu
+              relation={{ type: "contact", id: contact.id, label: contact.name }}
+              trigger={
+                <Button variant="ghost" size="sm" className={iconButton} title="Agenda: tarea, reunión o turno" aria-label={`Agenda para ${contact.name}`}>
+                  <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                </Button>
+              }
+            />
+            {canBulkStage && withTip("Agregar a pipeline", (
+              <Button variant="ghost" size="sm" className={iconButton} onClick={() => setPipelineContact(contact)} aria-label={`Agregar a ${contact.name} a un pipeline`}>
+                <KanbanSquare className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            {/* Editar y extraer datos quedan en "⋯". Bloquear y eliminar viven sólo en el perfil. */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground" aria-label={`Acciones para ${contact.name}`}>
+                <Button variant="ghost" size="sm" className={iconButton} aria-label={`Más acciones para ${contact.name}`}>
                   <MoreVertical className="w-3.5 h-3.5" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => openProfileSheet(contact)}>Ver perfil</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => openEditDialog(contact)}>Editar</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setExtractionContact(contact)}>
                   Extraer datos de un PDF
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setTaskContact(contact)}>Crear tarea</DropdownMenuItem>
-                {canBlock && (
-                  <DropdownMenuItem
-                    className={contact.blocked_at ? undefined : "text-destructive focus:text-destructive"}
-                    disabled={blockPending}
-                    onSelect={() => toggleBlock(contact)}
-                  >
-                    {contact.blocked_at ? "Desbloquear" : "Bloquear"}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleteContact(contact)}
-                >
-                  Eliminar
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1076,11 +1052,19 @@ export function ContactsList({
       sortable: columnSortField !== null,
       // "Último contacto" ordena por updated_at: lo útil primero es lo más reciente.
       defaultSortDirection: columnSortField === "updated_at" ? "desc" : "asc",
-      draggable: true,
+      draggable: column.id !== "actions",
+      resizable: column.id !== "actions",
       width: column.width,
       minWidth: column.minWidth,
       maxWidth: COLUMN_MAX_WIDTH,
       align: column.id === "actions" ? "right" : undefined,
+      // Acciones pegadas a la derecha al desplazar la tabla en horizontal (con el fondo de la fila).
+      ...(column.id === "actions"
+        ? {
+            className: "sticky right-0 z-[1] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)] group-hover/row:bg-muted group-data-[state=selected]/row:bg-muted",
+            headerClassName: "sticky right-0 z-[2] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)]",
+          }
+        : {}),
     }
   })
 
@@ -1428,9 +1412,13 @@ export function ContactsList({
               !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
             )}
             reorderable
-            onColumnOrderChange={(orderedIds) => setColumns((current) => orderedIds
-              .map((id) => current.find((column) => column.id === id))
-              .filter((column): column is Column => Boolean(column)))}
+            onColumnOrderChange={(orderedIds) => setColumns((current) => {
+              const ordered = orderedIds
+                .map((id) => current.find((column) => column.id === id))
+                .filter((column): column is Column => Boolean(column))
+              // "Acciones" no se mueve: queda última y fija a la derecha.
+              return [...ordered.filter((column) => column.id !== "actions"), ...ordered.filter((column) => column.id === "actions")]
+            })}
             onColumnResize={(columnId, width) => setColumns((current) => current.map((column) => (
               column.id === columnId ? { ...column, width: `${width}px` } : column
             )))}
@@ -1552,153 +1540,30 @@ export function ContactsList({
         </DialogContent>
       </Dialog>
 
-      {/* Sheet Ver Perfil */}
-      <Sheet open={profileOpen} onOpenChange={handleProfileOpenChange}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>Perfil del contacto</SheetTitle>
-          </SheetHeader>
-          {profileContact && (
-            <div className="mt-6 space-y-6">
-              <div className="flex items-center gap-4">
-                <ContactAvatar
-                  contactId={profileContact.id}
-                  name={profileContact.name}
-                  imageUrl={profileContact.avatar_url}
-                  className="w-16 h-16"
-                  fallbackClassName="text-xl font-bold"
-                />
-                <div>
-                  <h3 className="text-lg font-semibold">{profileContact.name}</h3>
-                  {profileContact.blocked_at && (
-                    <Badge variant="destructive" className="mr-1.5">Bloqueado</Badge>
-                  )}
-                  <Badge className={channelChipClass(profileContact.source)} variant="outline">
-                    {sourceLabels[profileContact.source] || profileContact.source}
-                  </Badge>
-                </div>
-              </div>
-              <ContactAvatarActions
-                contactId={profileContact.id}
-                avatarUrl={profileContact.avatar_url}
-                avatarSource={profileContact.avatar_source}
-                onChange={(avatar) => updateContactAvatar(profileContact.id, avatar)}
-              />
-              <Separator />
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <Phone className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Teléfono</p>
-                    <p className="text-sm">{profileContact.phone || "No registrado"}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Mail className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Email</p>
-                    <p className="text-sm">{profileContact.email || "No registrado"}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Hash className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">ID</p>
-                    <p className="text-sm">{profileContact.id}</p>
-                  </div>
-                </div>
-                <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-                  <p className="text-xs text-muted-foreground">Etiquetas</p>
-                  <TagPicker
-                    target="contact"
-                    targetId={profileContact.id}
-                    value={profileContact.tags || []}
-                    onChange={(tags) => updateContactTags(profileContact.id, tags)}
-                    buttonLabel="Gestionar etiquetas"
-                  />
-                </div>
-                <ContactOpportunitiesSection
-                  key={profileContact.id}
-                  contact={profileContact}
-                  opportunities={profileContact.opportunities ?? []}
-                  onChange={(update) => updateContactOpportunities(profileContact.id, update)}
-                  onSaved={onContactsChanged}
-                />
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Creado</p>
-                    <p className="text-sm">{format(new Date(profileContact.created_at), "dd/MM/yyyy HH:mm", { locale: es })}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Última actualización</p>
-                    <p className="text-sm">{format(new Date(profileContact.updated_at), "dd/MM/yyyy HH:mm", { locale: es })}</p>
-                  </div>
-                </div>
-              </div>
-              {profileContact.conversations && profileContact.conversations.length > 0 && (
-                <>
-                  <Separator />
-                  <div>
-                    <h4 className="text-sm font-medium mb-3">Última conversación</h4>
-                    <div className="rounded-lg border p-3">
-                      <p className="text-xs text-muted-foreground mb-1">
-                        {format(new Date(profileContact.conversations[0].last_message_at), "dd/MM/yyyy HH:mm", { locale: es })}
-                      </p>
-                      <p className="text-sm">{profileContact.conversations[0].last_message_content}</p>
-                    </div>
-                  </div>
-                </>
-              )}
-              <Separator />
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => {
-                  setProfileOpen(false)
-                  setTimeout(() => openEditDialog(profileContact), 300)
-                }}>Editar</Button>
-                {canBlock && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={cn("flex-1", !profileContact.blocked_at && "text-destructive hover:text-destructive")}
-                    disabled={blockPending}
-                    onClick={() => toggleBlock(profileContact)}
-                  >
-                    {blockPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                    {profileContact.blocked_at ? "Desbloquear" : "Bloquear"}
-                  </Button>
-                )}
-                <Button variant="destructive" size="sm" className="flex-1" onClick={() => {
-                  setProfileOpen(false)
-                  setTimeout(() => setDeleteContact(profileContact), 300)
-                }}>Eliminar</Button>
-              </div>
-            </div>
-          )}
-        </SheetContent>
-      </Sheet>
+      {/* Perfil del contacto: el mismo panel ancho que desde Chats (bloquear/eliminar viven ahí). */}
+      <ContactProfileDrawer
+        contactId={profileContactId}
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        onBlockedChange={updateContactBlocked}
+        onDeleted={() => {
+          setProfileOpen(false)
+          refreshAfterChange()
+        }}
+        onChanged={refreshAfterChange}
+      />
 
-      {taskContact ? (
-        <NewTaskModal
-          key={taskContact.id}
-          open
-          onOpenChange={(open) => {
-            if (!open) setTaskContact(null)
-          }}
-          // El modal ya crea la tarea contra la API y muestra el toast "Tarea creada".
-          onCreateTask={() => setTaskContact(null)}
-          prefilledData={{
-            name: `Seguimiento: ${taskContact.name}`,
-            relationType: "contact",
-            relationId: String(taskContact.id),
-            relationLabel: taskContact.name,
-            lockRelation: true,
-          }}
-        />
-      ) : null}
+      <ContactPipelineDialog
+        contact={pipelineContact}
+        open={pipelineContact !== null}
+        onOpenChange={(open) => {
+          if (!open) setPipelineContact(null)
+        }}
+        onSaved={() => {
+          setPipelineContact(null)
+          refreshAfterChange()
+        }}
+      />
 
       {/* Dialog Importar CSV */}
       {importOpen ? (
@@ -1738,35 +1603,6 @@ export function ContactsList({
         </AlertDialogContent>
       </AlertDialog>
 
-      {blockDialog}
-
-      {/* AlertDialog Eliminar */}
-      <AlertDialog open={!!deleteContact} onOpenChange={(open) => { if (!open && !deleting) setDeleteContact(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Eliminar contacto</AlertDialogTitle>
-            <AlertDialogDescription>
-              ¿Estás seguro de que querés eliminar a{" "}
-              <span className="font-medium text-foreground">{deleteContact?.name}</span>? Esta acción no se puede deshacer.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(event) => {
-                // Mantiene el diálogo abierto hasta que termine el borrado.
-                event.preventDefault()
-                void handleDeleteContact()
-              }}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Eliminar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

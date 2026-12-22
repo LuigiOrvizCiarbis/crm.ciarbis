@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ArrowDownToLine, Building2, Check, ChevronDown, CircleAlert, Clock3, FileCheck2, FileText, MessageCircle, Plus, RefreshCw, Repeat2, Search, Settings2, X } from "lucide-react"
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -368,17 +369,28 @@ export default function InvoicesPage() {
   return <SidebarLayout>
     <main className="min-h-full">
       <div className="mx-auto max-w-7xl space-y-7 px-4 py-7 md:px-8 md:py-10">
-        <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div className="max-w-2xl space-y-2">
-            <div className="flex items-center gap-2 text-sm font-medium text-primary"><span className="grid size-8 place-items-center rounded-xl bg-primary/10"><FileText className="size-4" /></span>Gestión de cobros</div>
-            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Facturas</h1>
-            <p className="text-sm text-muted-foreground md:text-base">Enviá solicitudes de pago y seguí cada saldo desde el CRM.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {canConfigure && <Button variant="outline" onClick={() => { setSettingsFormError(""); setShowSettings((shown) => !shown) }}><Settings2 className="mr-2 size-4" /> Configurar</Button>}
-            {canManage && <Button onClick={() => { setContactPickerSearch(""); setShowCreate(true) }}><Plus className="mr-2 size-4" /> Nuevo cobro</Button>}
-          </div>
-        </header>
+        {/* Desde tablet, título y acciones van en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title="Facturas"
+          description="Enviá solicitudes de pago y seguí cada saldo desde el CRM."
+          actions={<>
+            {canConfigure && <Button variant="outline" size="sm" className="h-8" aria-label="Configurar" title="Configurar" onClick={() => { setSettingsFormError(""); setShowSettings((shown) => !shown) }}><Settings2 className="size-4" /><span className="max-lg:hidden">Configurar</span></Button>}
+            {canManage && <Button size="sm" className="h-8" onClick={() => { setContactPickerSearch(""); setShowCreate(true) }}><Plus className="size-4" /> Nuevo cobro</Button>}
+          </>}
+          mobile={
+            <header className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+              <div className="max-w-2xl space-y-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-primary"><span className="grid size-8 place-items-center rounded-xl bg-primary/10"><FileText className="size-4" /></span>Gestión de cobros</div>
+                <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Facturas</h1>
+                <p className="text-sm text-muted-foreground md:text-base">Enviá solicitudes de pago y seguí cada saldo desde el CRM.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canConfigure && <Button variant="outline" onClick={() => { setSettingsFormError(""); setShowSettings((shown) => !shown) }}><Settings2 className="mr-2 size-4" /> Configurar</Button>}
+                {canManage && <Button onClick={() => { setContactPickerSearch(""); setShowCreate(true) }}><Plus className="mr-2 size-4" /> Nuevo cobro</Button>}
+              </div>
+            </header>
+          }
+        />
 
         {settings && !settings.enabled && <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm"><CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" /><div><p className="font-medium">Configurá WhatsApp para habilitar los envíos automáticos</p><p className="mt-1 text-muted-foreground">Podés guardar borradores ahora; la emisión queda deshabilitada hasta elegir plantillas aprobadas.</p></div></div>}
 

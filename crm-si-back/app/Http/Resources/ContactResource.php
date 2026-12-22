@@ -32,6 +32,10 @@ class ContactResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
             'tags' => $this->whenLoaded('tags'),
+            'priority_id' => $this->priority_id,
+            'priority' => $this->whenLoaded('priority'),
+            // Puntaje del lead del chat más reciente (0-100); null sin chat o sin puntaje.
+            'lead_score' => $latestConversation?->lead_score,
             'pipeline_stage' => $this->when(
                 $latestConversation && $latestConversation->relationLoaded('pipelineStage') && $latestConversation->pipelineStage,
                 fn () => [
@@ -60,6 +64,9 @@ class ContactResource extends JsonResource
                 'conversation_id' => $opportunity->conversation_id,
                 'status' => $opportunity->status,
                 'value' => $opportunity->value !== null ? (float) $opportunity->value : null,
+                'product_id' => $opportunity->product_id,
+                'product_name' => $opportunity->product_name,
+                'stage_set_at' => $opportunity->stage_set_at?->toIso8601String(),
                 'created_at' => $opportunity->created_at?->toIso8601String(),
                 'updated_at' => $opportunity->updated_at?->toIso8601String(),
                 'pipeline_stage' => $opportunity->pipelineStage ? [

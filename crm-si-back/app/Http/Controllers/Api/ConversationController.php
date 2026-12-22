@@ -48,7 +48,8 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,email,avatar_path,blocked_at',
+                'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+                'contact.priority',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
                 'channel:id,name,type,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
@@ -167,6 +168,8 @@ class ConversationController extends Controller
                 'ad_referral' => $this->adReferralPayload($conversation),
                 'ad_ids' => $conversation->adReferrals->pluck('ad_id')->filter()->unique()->values(),
                 'contact_language' => $conversation->contact_language,
+                'awaiting_reply_since' => $conversation->awaiting_reply_since,
+                'last_replied_at' => $conversation->last_replied_at,
                 'created_at' => $conversation->created_at,
                 'updated_at' => $conversation->updated_at,
                 // El detalle carga sus mensajes desde show(); traerlos para
@@ -199,7 +202,8 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path,blocked_at',
+            'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
+            'contact.priority',
             'channel:id,name,type,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',
@@ -299,7 +303,7 @@ class ConversationController extends Controller
         return response()->json(['data' => [
             'stages' => $this->stageCounts($this->filteredConversations($request, except: 'stages'), $request->user()),
             'ads' => $this->adCounts($this->filteredConversations($request, except: 'ads')),
-            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view')),
+            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view'), $request),
             'channels' => $this->channelCounts($request),
         ]]);
     }
@@ -369,12 +373,12 @@ class ConversationController extends Controller
     }
 
     /** @return array<string, int> Chats de cada vista de la bandeja. */
-    private function viewCounts(Builder $conversations): array
+    private function viewCounts(Builder $conversations, Request $request): array
     {
-        return collect(['inbox', 'unread', 'waiting', 'archived'])
-            ->mapWithKeys(function (string $view) use ($conversations) {
+        return collect(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived'])
+            ->mapWithKeys(function (string $view) use ($conversations, $request) {
                 $query = clone $conversations;
-                $this->listQuery->applyViewFilter($query, $view);
+                $this->listQuery->applyViewFilter($query, $view, $request->user());
 
                 return [$view => $query->count()];
             })

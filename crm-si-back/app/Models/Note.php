@@ -22,6 +22,18 @@ class Note extends Model
         'conversation_id',
         'created_by',
         'body',
+        // note | call: una llamada registrada es una entrada más del historial, con autor y hora.
+        'kind',
+    ];
+
+    public const KIND_NOTE = 'note';
+
+    public const KIND_CALL = 'call';
+
+    public const KINDS = [self::KIND_NOTE, self::KIND_CALL];
+
+    protected $attributes = [
+        'kind' => self::KIND_NOTE,
     ];
 
     protected function casts(): array

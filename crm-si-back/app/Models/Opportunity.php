@@ -42,6 +42,8 @@ class Opportunity extends Model
         'status',
         'source_type',
         'value',
+        'product_id',
+        'product_name',
         'notes',
         'last_activity_at',
         'closed_at',
@@ -203,6 +205,11 @@ class Opportunity extends Model
         ]);
     }
 
+    public function stageChanges(): HasMany
+    {
+        return $this->hasMany(OpportunityStageChange::class);
+    }
+
     /**
      * Oportunidades que mandan sobre la etapa del chat: las del pipeline predeterminado.
      */
@@ -239,6 +246,12 @@ class Opportunity extends Model
     public function pipeline(): BelongsTo
     {
         return $this->belongsTo(Pipeline::class);
+    }
+
+    /** Producto del catálogo, si se eligió de ahí; `product_name` guarda el nombre igual (o el texto libre). */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
     }
 
     public function assignedUser(): BelongsTo

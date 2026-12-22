@@ -15,6 +15,7 @@ import { getTags, type Tag } from "@/lib/api/tags"
 import { fetchUsers, type SystemUser } from "@/lib/api/users"
 import type { Channel } from "@/data/types"
 import { useBranchesStore } from "@/store/useBranchesStore"
+import { PageHeader } from "@/components/shell/PageHeader"
 
 /** Valor de los selects que significa "sin filtro"; el backend lo ignora igual que un vacío. */
 export const ALL = "todos"
@@ -144,23 +145,12 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   // "default" no es una opción del menú: se muestra como el embudo principal.
   const pipelineValue = pipeline === DEFAULT_PIPELINE ? String(pipelines.find((item) => item.is_default)?.id ?? "") : pipeline
 
-  return (
-    <header className="border-b border-border bg-background">
-      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
-          {customized && (
-            <Button variant="ghost" size="sm" onClick={onResetOrder}>
-              {t("dashboard.layout.reset")}
-            </Button>
-          )}
-        </div>
-
-        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor, etiqueta, difusión. */}
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+  // Los mismos filtros en la barra del teléfono y en el header (sólo se monta una de las dos).
+  const renderSelects = (cls: string, grid: boolean) => (
+    <>
           {showBranch && (
             <Select value={sucursal} onValueChange={onSucursalChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("branch"))} aria-label={t("dashboard.filters.branch")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("branch"))} aria-label={t("dashboard.filters.branch")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -174,7 +164,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showPipeline && (
             <Select value={pipelineValue} onValueChange={onPipelineChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("pipeline"))} aria-label={t("dashboard.filters.pipeline")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("pipeline"))} aria-label={t("dashboard.filters.pipeline")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -188,7 +178,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           <Select value={periodo} onValueChange={(value) => onPeriodoChange(value as DashboardPeriodo)}>
             <SelectTrigger
-              className={cn(triggerClass, spanIfFirst("periodo"))}
+              className={cn(cls, grid && spanIfFirst("periodo"))}
               aria-label={t("dashboard.filters.period")}
             >
               <SelectValue />
@@ -232,7 +222,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showChannel && (
             <Select value={canal} onValueChange={onCanalChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("channel"))} aria-label={t("dashboard.filters.channel")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("channel"))} aria-label={t("dashboard.filters.channel")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -246,7 +236,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showOwner && (
             <Select value={owner} onValueChange={onOwnerChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("owner"))} aria-label={t("dashboard.filters.salesperson")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("owner"))} aria-label={t("dashboard.filters.salesperson")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -260,7 +250,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showTag && (
             <Select value={etiqueta} onValueChange={onEtiquetaChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("tag"))} aria-label={t("dashboard.filters.tag")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("tag"))} aria-label={t("dashboard.filters.tag")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -274,7 +264,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showBroadcast && (
             <Select value={difusion} onValueChange={onDifusionChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("broadcast"))} aria-label={t("dashboard.filters.broadcast")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("broadcast"))} aria-label={t("dashboard.filters.broadcast")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -285,8 +275,42 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
               </SelectContent>
             </Select>
           )}
+    </>
+  )
+
+  // Teléfono: la barra de siempre (no hay header global).
+  const mobileBar = (
+    <header className="border-b border-border bg-background">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
+          {customized && (
+            <Button variant="ghost" size="sm" onClick={onResetOrder}>
+              {t("dashboard.layout.reset")}
+            </Button>
+          )}
+        </div>
+
+        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor, etiqueta, difusión. */}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          {renderSelects(triggerClass, true)}
         </div>
       </div>
     </header>
+  )
+
+  // Tablet y desktop: título, filtros (compactos, se achican con "…") y "Restablecer orden" dentro del
+  // header global.
+  return (
+    <PageHeader
+      title={t("dashboard.title")}
+      controls={renderSelects("h-8 w-auto min-w-0 max-w-[11rem] shrink text-sm [&>span]:truncate", false)}
+      actions={customized ? (
+        <Button variant="ghost" size="sm" className="h-8" onClick={onResetOrder}>
+          {t("dashboard.layout.reset")}
+        </Button>
+      ) : undefined}
+      mobile={mobileBar}
+    />
   )
 }

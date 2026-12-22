@@ -15,12 +15,14 @@ use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\BroadcastCampaignController;
 use App\Http\Controllers\Api\ChannelController;
 use App\Http\Controllers\Api\ChannelPermissionController;
+use App\Http\Controllers\Api\ChatAppearanceController;
 use App\Http\Controllers\Api\ContactAvatarController;
 use App\Http\Controllers\Api\ContactBlockController;
 use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ContactFieldController;
 use App\Http\Controllers\Api\ContactHistoryController;
 use App\Http\Controllers\Api\ContactImportController;
+use App\Http\Controllers\Api\ContactPriorityController;
 use App\Http\Controllers\Api\ContactTimelineController;
 use App\Http\Controllers\Api\ConversationAdController;
 use App\Http\Controllers\Api\ConversationBulkController;
@@ -54,6 +56,7 @@ use App\Http\Controllers\Api\MessageMediaController;
 use App\Http\Controllers\Api\MessageReactionController;
 use App\Http\Controllers\Api\MessageTranslationController;
 use App\Http\Controllers\Api\NavigationLabelController;
+use App\Http\Controllers\Api\SidebarPreferenceController;
 use App\Http\Controllers\Api\NoteController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OpportunityController;
@@ -150,7 +153,7 @@ Route::post('login', function (Request $request): JsonResponse {
 
     return response()->json([
         'token' => $token,
-        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name'])),
+        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width', 'tenant.plan:id,key,name'])),
         'role' => RolePayload::transform($role, $user->tenant),
         'permissions' => $user->getAllPermissions()->pluck('name')->values(),
         'email_verified' => $user->hasVerifiedEmail(),
@@ -254,7 +257,7 @@ Route::post('register', function (Request $request): JsonResponse {
 
     return response()->json([
         'token' => $token,
-        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name'])),
+        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width', 'tenant.plan:id,key,name'])),
         'role' => RolePayload::transform($role, $tenant->fresh()),
         'permissions' => $user->getAllPermissions()->pluck('name')->values(),
         'email_verified' => false,
@@ -427,7 +430,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('broadcasts', [BroadcastCampaignController::class, 'store']);
 
     Route::get('user', function (Request $request): JsonResponse {
-        $user = $request->user()->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name']);
+        $user = $request->user()->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width', 'tenant.plan:id,key,name']);
         $role = $user->roles()->where('roles.tenant_id', $user->tenant_id)->first();
         $workspaceRoles = DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_id', $user->id)->where('model_has_roles.model_type', User::class)
@@ -459,6 +462,7 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::put('navigation-labels', [NavigationLabelController::class, 'update']);
+    Route::put('workspace/sidebar-width', [SidebarPreferenceController::class, 'updateTenant']);
 
     Route::get('dashboard/metrics', [DashboardController::class, 'metrics']);
     Route::get('dashboard/goals', [DashboardController::class, 'goals']);
@@ -466,6 +470,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('dashboard/branches', [DashboardController::class, 'branches']);
     Route::get('dashboard/sellers', [DashboardController::class, 'sellers']);
     Route::get('dashboard/broadcasts', [DashboardController::class, 'broadcasts']);
+
+    // Prioridades del cliente (pestaña Prioritarios) y minutos de Demorados.
+    Route::get('contact-priorities', [ContactPriorityController::class, 'index']);
+    Route::post('contact-priorities', [ContactPriorityController::class, 'store']);
+    Route::put('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'update']);
+    Route::delete('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'destroy']);
+    Route::put('chat-settings/delay', [ContactPriorityController::class, 'updateDelay']);
+
+    // Apariencia de los chats (globos y fondo) por chat, canal, vista o general; capa de la empresa y propia.
+    Route::get('chat-appearance', [ChatAppearanceController::class, 'index']);
+    Route::put('chat-appearance', [ChatAppearanceController::class, 'upsert']);
+    Route::post('chat-appearance/reset', [ChatAppearanceController::class, 'reset']);
+    Route::post('chat-appearance/images', [ChatAppearanceController::class, 'uploadImage'])->middleware('throttle:20,1');
 
     Route::get('tags/{tag}/usage', [TagController::class, 'usage']);
     Route::apiResource('tags', TagController::class);
@@ -498,6 +515,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile/notification-preferences', [ProfileController::class, 'updateNotificationPreferences']);
     Route::put('profile/dashboard-order', [ProfileController::class, 'updateDashboardOrder']);
     Route::put('profile/chats-channels', [ProfileController::class, 'updateChatsChannels']);
+    Route::put('profile/sidebar', [SidebarPreferenceController::class, 'updateUser']);
 
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
@@ -560,6 +578,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('contacts/{contact}', [ContactController::class, 'destroy']);
     Route::post('contacts/{contact}/avatar', [ContactAvatarController::class, 'store']);
     Route::delete('contacts/{contact}/avatar', [ContactAvatarController::class, 'destroy']);
+    Route::put('contacts/{contact}/priority', [ContactPriorityController::class, 'setContactPriority']);
     Route::post('contacts/{contact}/block', [ContactBlockController::class, 'store']);
     Route::delete('contacts/{contact}/block', [ContactBlockController::class, 'destroy']);
     // Extracción de datos desde documentos. El upload es propio del contacto:

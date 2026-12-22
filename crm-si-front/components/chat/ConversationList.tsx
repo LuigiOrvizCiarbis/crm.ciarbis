@@ -12,7 +12,33 @@ import { channelTypeToFilterType } from "@/data/enums"
 import { useTranslation } from "@/hooks/useTranslation"
 import { formatCount } from "@/lib/format-count"
 import { TagChips } from "@/components/tags/TagChips"
-import { channelChipClass, formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
+import { formatPhoneNumber, getChannelLabel, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
+
+/** Tono de la pill de canal: verde WhatsApp, magenta Instagram, azul Facebook/Messenger, ámbar mail, pizarra el resto. */
+const CHANNEL_PILL_TONE: Record<string, string> = {
+  whatsapp: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/10 dark:text-emerald-300",
+  instagram: "border-pink-500/40 bg-pink-500/10 text-pink-700 dark:border-pink-400/35 dark:bg-pink-400/10 dark:text-pink-300",
+  facebook: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:border-blue-400/35 dark:bg-blue-400/10 dark:text-blue-300",
+  mail: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:border-amber-400/35 dark:bg-amber-400/10 dark:text-amber-300",
+}
+const CHANNEL_PILL_FALLBACK =
+  "border-slate-500/40 bg-slate-500/10 text-slate-700 dark:border-slate-400/35 dark:bg-slate-400/10 dark:text-slate-300"
+
+/** Canal del chat como pill con ícono, borde de 1px y tinte del color del tipo de canal. */
+function ChannelPill({ channel, withIdentifier = false }: { channel: Channel; withIdentifier?: boolean }) {
+  const type = channelTypeToFilterType(channel.type)
+  // Si la lista mezcla canales, el número o la cuenta del canal (getChannelLabel, de main) distingue dos canales con el mismo nombre.
+  const label = withIdentifier ? getChannelLabel(channel) : { short: channel.name, full: channel.name }
+  return (
+    <span
+      className={`inline-flex h-5 max-w-[10rem] min-w-0 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium ${CHANNEL_PILL_TONE[type] ?? CHANNEL_PILL_FALLBACK}`}
+      title={label.full}
+    >
+      <PlatformIcon type={type} className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{label.short}</span>
+    </span>
+  )
+}
 
 interface ConversationCardProps {
   conversation: Conversation
@@ -47,14 +73,13 @@ const ConversationCard = memo(function ConversationCard({
   showChannelLabel = false,
 }: ConversationCardProps) {
   const { t, language } = useTranslation()
-  const channelLabel = showChannelLabel && channel ? getChannelLabel(channel) : null
   const cardRef = useRef<HTMLDivElement>(null)
 
-  // En la columna lateral, el chat abierto (p. ej. desde un deep-link) puede
-  // estar fuera de vista: lo traemos sin mover la lista si ya se ve.
+  // El chat abierto (p. ej. desde un deep-link) puede estar fuera de vista:
+  // lo traemos sin mover la lista si ya se ve.
   useEffect(() => {
-    if (compact && isSelected) cardRef.current?.scrollIntoView({ block: "nearest" })
-  }, [compact, isSelected])
+    if (isSelected) cardRef.current?.scrollIntoView({ block: "nearest" })
+  }, [isSelected])
 
   const isGroup = conversation.kind === "group"
   const contactName = isGroup
@@ -120,6 +145,14 @@ const ConversationCard = memo(function ConversationCard({
     handleCardClick()
   }
 
+  // Sin nombre propio, el teléfono hace de nombre; con nombre, el teléfono queda en el tooltip.
+  const hasOwnName = isGroup || Boolean(conversation.contact?.name?.trim())
+  const primaryLabel = hasOwnName ? contactName : contactPhone || contactName
+  const nameTooltip = isGroup ? `${contactName} · ${contactPhone}` : hasOwnName && contactPhone ? `${contactName} · ${contactPhone}` : undefined
+  const hasTags = Boolean(conversation.tags && conversation.tags.length > 0)
+
+  // Leído vs. no leído (como WhatsApp, Telegram o Gmail): la señal principal es la negrita y el
+  // globito con la cantidad, no el color solo (accesibilidad). El fondo apenas tintado es un extra.
   return (
     <Card
       ref={cardRef}
@@ -127,49 +160,46 @@ const ConversationCard = memo(function ConversationCard({
       aria-selected={selectionMode ? isChecked : isSelected}
       tabIndex={tabIndex}
       data-conversation-id={conversation.id}
-      // En el piloto BIMS la bandeja es una lista de filas con divisor, no una pila de tarjetas.
-      className={`${compact ? 'px-3 py-2.5' : 'p-3'} cursor-pointer outline-none hover:bg-accent transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 brand:gap-0 brand:rounded-none brand:border-0 brand:border-b brand:border-border brand:bg-transparent brand:shadow-none brand:focus-visible:ring-inset ${isSelected ? 'bg-accent border-primary brand:bg-accent' : ''} ${isChecked ? 'bg-primary/5 border-primary/40 brand:bg-primary/5' : ''}`}
+      // Fila densa (3 renglones como máximo): unos 8 chats a la vista en un escritorio de 1080 px.
+      className={`gap-0 ${compact ? 'px-3 py-2' : 'px-3 py-2'} cursor-pointer outline-none hover:bg-accent transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 brand:rounded-none brand:border-0 brand:border-b brand:border-border brand:bg-transparent brand:shadow-none brand:focus-visible:ring-inset ${isSelected ? 'bg-accent border-primary brand:bg-accent' : ''} ${isChecked ? 'bg-primary/5 border-primary/40 brand:bg-primary/5' : ''} ${isUnread && !isSelected && !isChecked ? 'bg-primary/[0.04] brand:bg-primary/[0.04] dark:bg-primary/[0.08] dark:brand:bg-primary/[0.08]' : ''}`}
       onClick={handleCardClick}
       onKeyDown={handleKeyDown}
       onFocus={() => onFocusOption(conversation.id)}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-start gap-2.5">
         {/* Indicador visual: el estado lo anuncia aria-selected de la opción.
             Un control interactivo dentro de una opción sería inválido. */}
         {selectionMode && (
           <span
             aria-hidden="true"
-            className={`flex size-4 shrink-0 items-center justify-center rounded-[4px] border shadow-xs ${isChecked ? 'border-primary bg-primary text-primary-foreground' : 'border-input dark:bg-input/30'}`}
+            className={`mt-2.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border shadow-xs ${isChecked ? 'border-primary bg-primary text-primary-foreground' : 'border-input dark:bg-input/30'}`}
           >
             {isChecked && <Check className="size-3.5" />}
           </span>
         )}
-        <div className="flex items-center gap-2">
-          {channel && (
-            <PlatformIcon
-              type={channelTypeToFilterType(channel.type)}
-              className="w-4 h-4"
-            />
-          )}
-          {isGroup ? (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </div>
-          ) : (
-            <ContactAvatar
-              contactId={conversation.contact?.id}
-              name={contactName}
-              imageUrl={conversation.contact?.avatar_url}
-              className="w-8 h-8"
-            />
-          )}
-        </div>
+        {/* El canal ya va en la pill de la tercera línea: el avatar queda solo. */}
+        {isGroup ? (
+          <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-muted">
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </div>
+        ) : (
+          <ContactAvatar
+            contactId={conversation.contact?.id}
+            name={contactName}
+            imageUrl={conversation.contact?.avatar_url}
+            className="mt-0.5 size-9 shrink-0"
+          />
+        )}
 
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <span className={`text-sm truncate min-w-0 ${isUnread ? 'font-semibold text-foreground' : 'font-medium'}`}>
-                {contactName}
+        <div className="min-w-0 flex-1">
+          {/* Línea 1: nombre (o teléfono si no tiene nombre) y hora. */}
+          <div className="flex h-5 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span
+                className={`min-w-0 truncate text-sm leading-5 ${hasOwnName ? '' : 'tabular-nums tracking-tight'} ${isUnread ? 'font-bold text-foreground' : 'font-normal text-foreground/80'}`}
+                title={nameTooltip}
+              >
+                {primaryLabel}
               </span>
               {aiOn && (
                 <Bot className="size-3.5 shrink-0 text-ai" role="img" aria-label={t("chats.list.aiOn")}>
@@ -190,55 +220,49 @@ const ConversationCard = memo(function ConversationCard({
                 />
               )}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className={`text-xs ${isUnread ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
-                {formatLastMessageAt(conversation.last_message_at)}
-              </span>
-              {unreadSrText && <span className="sr-only">{unreadSrText}</span>}
-              {isUnread && (
-                unreadCount > 0 ? (
-                  <Badge
-                    aria-hidden="true"
-                    className="h-5 min-w-5 rounded-full px-1.5 text-[10px] font-semibold bg-primary hover:bg-primary text-primary-foreground border-0 tabular-nums"
-                  >
-                    {formatCount(unreadCount, language)}
-                  </Badge>
-                ) : (
-                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
-                )
+            <span className={`shrink-0 text-[11px] tabular-nums ${isUnread ? 'text-primary font-bold' : 'text-muted-foreground'}`}>
+              {formatLastMessageAt(conversation.last_message_at)}
+            </span>
+          </div>
+          {/* Línea 2: vista previa del último mensaje y no leídos. */}
+          <div className="flex h-[18px] min-w-0 items-center gap-2">
+            <p className={`flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-[18px] ${isUnread ? 'text-foreground font-semibold' : 'font-normal text-muted-foreground'}`}>
+              {/* Pendiente pide que alguien la tome; tomada todavía espera la primera respuesta. */}
+              {conversation.humanHandoff && (
+                <span
+                  className={`shrink-0 rounded-full border px-1.5 text-[11px] font-medium leading-4 ${
+                    conversation.humanHandoff.status === "pending"
+                      ? "border-warning/30 bg-warning/10 text-warning"
+                      : "border-border bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {t(conversation.humanHandoff.status === "pending" ? "chats.list.handedOff" : "chats.list.taken")}
+                </span>
+              )}
+              <span className="truncate">{conversation.last_message}</span>
+            </p>
+            {unreadSrText && <span className="sr-only">{unreadSrText}</span>}
+            {isUnread && (
+              unreadCount > 0 ? (
+                <Badge
+                  aria-hidden="true"
+                  className="h-[18px] min-w-[18px] shrink-0 rounded-full px-1.5 text-[10px] font-semibold bg-primary hover:bg-primary text-primary-foreground border-0 tabular-nums"
+                >
+                  {formatCount(unreadCount, language)}
+                </Badge>
+              ) : (
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+              )
+            )}
+          </div>
+          {/* Línea 3: canal y etiquetas en un solo renglón chico. */}
+          {(channel || hasTags) && (
+            <div className="mt-1 flex h-5 min-w-0 items-center gap-1 overflow-hidden">
+              {channel && <ChannelPill channel={channel} withIdentifier={showChannelLabel} />}
+              {hasTags && (
+                <TagChips tags={conversation.tags} maxVisible={2} size="sm" className="min-w-0 flex-nowrap gap-1 overflow-hidden" />
               )}
             </div>
-          </div>
-          {contactPhone && !compact && (
-            <p className="text-xs text-muted-foreground truncate tabular-nums tracking-tight">
-              {contactPhone}
-            </p>
-          )}
-          <p className={`flex min-w-0 items-center gap-1.5 text-xs ${isUnread ? 'text-foreground/90 font-medium' : 'text-muted-foreground'}`}>
-            {/* Pendiente pide que alguien la tome; tomada todavía espera la primera respuesta. */}
-            {conversation.humanHandoff && (
-              <span
-                className={`shrink-0 rounded-full border px-1.5 text-[11px] font-medium leading-4 ${
-                  conversation.humanHandoff.status === "pending"
-                    ? "border-warning/30 bg-warning/10 text-warning"
-                    : "border-border bg-muted text-muted-foreground"
-                }`}
-              >
-                {t(conversation.humanHandoff.status === "pending" ? "chats.list.handedOff" : "chats.list.taken")}
-              </span>
-            )}
-            <span className="truncate">{conversation.last_message}</span>
-          </p>
-          {!compact && conversation.tags && conversation.tags.length > 0 && (
-            <TagChips tags={conversation.tags} maxVisible={2} className="mt-2" />
-          )}
-          {channel && channelLabel && (
-            <span
-              title={channelLabel.full}
-              className={`mt-1.5 block w-fit max-w-full truncate rounded-full border px-1.5 text-[11px] font-medium leading-4 tabular-nums ${channelChipClass(channel.type)}`}
-            >
-              {channelLabel.short}
-            </span>
           )}
         </div>
       </div>
@@ -508,7 +532,7 @@ export function ConversationList({
         onToggleSelect={onToggleSelect}
         compact={compact}
         showChannelLabel={showChannelLabel}
-        className={`${compact ? 'space-y-1' : 'space-y-2'} brand:space-y-0`}
+        className={`${compact ? 'space-y-1' : 'space-y-1.5'} brand:space-y-0`}
       />
       {hasMore && (
         <div ref={loadMoreRef} className="flex h-16 items-center justify-center" aria-live="polite">

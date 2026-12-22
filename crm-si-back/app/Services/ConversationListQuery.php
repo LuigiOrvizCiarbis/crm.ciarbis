@@ -24,7 +24,7 @@ class ConversationListQuery
     {
         $rules = [
             'awaiting_human' => 'sometimes|boolean',
-            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
+            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived', 'review'])],
             'channel_ids' => ['sometimes', 'string', 'max:2000', 'regex:/^\d+(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail) {
                 if (substr_count((string) $value, ',') >= 200) {
                     $fail('channel_ids admite hasta 200 canales.');
@@ -108,7 +108,7 @@ class ConversationListQuery
         }
 
         if ($this->filled($params, 'view') && ! in_array('view', $except, true)) {
-            $this->applyViewFilter($query, (string) $params['view']);
+            $this->applyViewFilter($query, (string) $params['view'], $user);
         }
 
         if (! in_array('stages', $except, true)) {
@@ -118,9 +118,30 @@ class ConversationListQuery
         return $query;
     }
 
-    /** Vistas de la bandeja; "Por revisar" muestra mails, no chats. */
-    public function applyViewFilter(Builder $query, string $view): void
+    /**
+     * Vistas de la bandeja; "Por revisar" muestra mails, no chats.
+     * Prioritarios y Demorados son filtros: el chat sigue en la bandeja.
+     * Demorados necesita al usuario (minutos de demora de su workspace).
+     */
+    public function applyViewFilter(Builder $query, string $view, ?User $user = null): void
     {
+        if ($view === 'priority') {
+            app(ConversationReplyState::class)->applyPriorityFilter($query);
+
+            return;
+        }
+
+        if ($view === 'delayed') {
+            if ($user === null) {
+                $query->whereRaw('1 = 0');
+
+                return;
+            }
+            app(ConversationReplyState::class)->applyDelayedFilter($query, $user->tenant->chatDelayMinutes());
+
+            return;
+        }
+
         if ($view === 'review') {
             $query->whereRaw('1 = 0');
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
+import { PageHeader as ShellPageHeader } from "@/components/shell/PageHeader"
 import {
   ArrowRight,
   ArrowUpDown,
@@ -256,12 +257,24 @@ const MOBILE_HISTORY_SORTS: Array<{ label: string; sort: DataTableSort }> = [
 
 const sortKey = (sort: DataTableSort) => `${sort.columnId}:${sort.direction}`
 
-function PageHeader({ children }: { children?: ReactNode }) {
+/**
+ * Título de Difusiones. Desde tablet va dentro del header global (shell/PageHeader): `children` (el
+ * selector de canal) pegado al título y `actions` a la derecha. En el teléfono, la barra de siempre.
+ */
+function PageHeader({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="sticky top-0 z-40 flex h-[75px] shrink-0 items-center gap-3 border-b border-border bg-background px-4 md:px-6 lg:px-8">
-      <h1 className="shrink-0 text-xl font-bold tracking-tight md:text-2xl">Difusiones</h1>
-      {children}
-    </header>
+    <ShellPageHeader
+      title="Difusiones"
+      afterTitle={children}
+      actions={actions}
+      mobile={
+        <header className="sticky top-0 z-40 flex h-[75px] shrink-0 items-center gap-3 border-b border-border bg-background px-4">
+          <h1 className="shrink-0 text-xl font-bold tracking-tight">Difusiones</h1>
+          {children}
+          {actions}
+        </header>
+      }
+    />
   )
 }
 
@@ -520,7 +533,7 @@ export function BroadcastsDashboard() {
     return (
       <>
         <PageHeader>
-          <Skeleton className="h-10 min-w-0 flex-1 md:h-9 md:w-64 md:flex-initial" />
+          <Skeleton className="h-10 min-w-0 flex-1 md:h-8 md:w-64 md:flex-initial" />
         </PageHeader>
         <div className="flex-1 px-4 py-6 md:px-6 lg:px-8" aria-busy="true">
           <StatStrip loading stats={STAT_LABELS.map((label) => ({ label, value: null }))} />
@@ -572,13 +585,26 @@ export function BroadcastsDashboard() {
 
   return (
     <>
-      <PageHeader>
+      <PageHeader
+        actions={canSend && (
+          // En teléfonos el botón queda en ícono para que el selector de canal no se corte.
+          <Button
+            className="ml-auto shrink-0 max-sm:size-10 max-sm:p-0 md:h-8 md:px-3"
+            onClick={() => openDialog()}
+            disabled={!hasApprovedTemplate}
+            aria-label="Nueva difusión"
+          >
+            <Plus className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Nueva difusión</span>
+          </Button>
+        )}
+      >
         {connectedChannels.length > 0 && (
           <Select
             value={channelId ? String(channelId) : undefined}
             onValueChange={(value) => setChannelId(Number(value))}
           >
-            <SelectTrigger className="h-10 min-w-0 flex-1 md:h-9 md:w-auto md:max-w-80 md:flex-initial" aria-label="Canal de difusión">
+            <SelectTrigger className="h-10 min-w-0 flex-1 md:h-8 md:w-auto md:max-w-80 md:flex-initial" aria-label="Canal de difusión">
               <SelectValue placeholder="Elegí un canal" />
             </SelectTrigger>
             <SelectContent>
@@ -595,19 +621,6 @@ export function BroadcastsDashboard() {
               ))}
             </SelectContent>
           </Select>
-        )}
-
-        {canSend && (
-          // En teléfonos el botón queda en ícono para que el selector de canal no se corte.
-          <Button
-            className="ml-auto shrink-0 max-sm:size-10 max-sm:p-0"
-            onClick={() => openDialog()}
-            disabled={!hasApprovedTemplate}
-            aria-label="Nueva difusión"
-          >
-            <Plus className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Nueva difusión</span>
-          </Button>
         )}
       </PageHeader>
 
@@ -742,7 +755,7 @@ export function BroadcastsDashboard() {
               <div className="px-6 py-14 text-center">
                 <h3 className="font-semibold">Todavía no hay canales conectados</h3>
                 <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-                  Conectá WhatsApp o Instagram desde Configuración para empezar a difundir.
+                  Conectá WhatsApp o Instagram desde Ajustes para empezar a difundir.
                 </p>
                 <Button variant="outline" size="sm" className="mt-4" asChild>
                   <Link href="/configuracion/canales">

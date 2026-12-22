@@ -124,9 +124,9 @@
     }
   },
   "nav": {
-    "panel": "Dashboard",
+    "panel": "Metrics",
     "chats": "Chats",
-    "instagramComments": "Instagram comments",
+    "instagramComments": "Comments",
     "contacts": "Contacts",
     "catalog": "Catalog",
     "pipeline": "Sales pipeline",
@@ -141,7 +141,7 @@
     "otherAccounts": "Other accounts",
     "addAccount": "Add another account",
     "dashboard": "Main Dashboard",
-    "panelShort": "Panel",
+    "panelShort": "Metrics",
     "chatsShort": "Chats",
     "contactsShort": "Contacts",
     "catalogShort": "Catalog",
@@ -294,7 +294,7 @@
     "file": "File"
   },
   "dashboard": {
-    "title": "Dashboard",
+    "title": "Metrics",
     "filters": {
       "branch": "Branch",
       "allBranches": "All branches",
@@ -587,6 +587,7 @@
     "actions": {
       "exportCsv": "Export CSV",
       "importCsv": "Import CSV",
+      "more": "More actions",
       "newContact": "New contact"
     },
     "stats": {
@@ -899,6 +900,58 @@
     "hidePassword": "Hide password"
   },
   "chats": {
+    "appearance": {
+      "button": "Appearance",
+      "title": "Chat appearance",
+      "hint": "Changes preview live. When saving you choose where they apply.",
+      "incoming": "Incoming bubble",
+      "outgoing": "Outgoing bubble",
+      "backgroundColor": "Background color",
+      "backgroundImage": "Background image",
+      "default": "Default",
+      "custom": "Pick another color",
+      "hexLabel": "Code",
+      "none": "No image",
+      "upload": "Upload",
+      "uploading": "Uploading…",
+      "uploadHint": "Upload an image (JPG, PNG or WebP, up to 2 MB)",
+      "uploaded": "Uploaded image",
+      "uploadInvalidType": "The image must be JPG, PNG or WebP.",
+      "uploadTooLarge": "The image can't be larger than 2 MB.",
+      "uploadError": "Couldn't upload the image",
+      "presets": {
+        "dots": "Dots",
+        "grid": "Grid",
+        "diagonal": "Diagonals",
+        "waves": "Waves",
+        "doodles": "Doodles",
+        "hexagons": "Honeycomb",
+        "zigzag": "Zigzag",
+        "confetti": "Confetti"
+      },
+      "reset": "Reset",
+      "cancel": "Cancel",
+      "save": "Save",
+      "back": "Back",
+      "scopeTitle": "Where should it apply?",
+      "resetTitle": "What do you want to reset?",
+      "scopeHint": "You can pick several. The most specific wins: the chat, then the channel, the category and finally all.",
+      "forMe": "For me",
+      "forCompany": "For the whole company",
+      "companyHint": "The whole team sees it; each person can change it for themselves.",
+      "thisChat": "Only this chat",
+      "general": "All chats",
+      "generalHint": "The general appearance",
+      "categories": "Categories",
+      "channels": "Channels",
+      "currentChannel": "This chat's channel",
+      "channelsLoading": "Loading channels…",
+      "channelsEmpty": "No channels connected.",
+      "pickScope": "Pick at least one option.",
+      "saved": "Appearance saved",
+      "resetDone": "Appearance reset",
+      "saveError": "Couldn't save the appearance"
+    },
     "scheduleAction": "Schedule",
     "scheduleMessage": "Schedule message",
     "schedulePresetInOneHour": "In 1 hour",
@@ -1120,6 +1173,17 @@
     "contactInfo": "Contact information",
     "viewFullHistory": "View full history",
     "createTask": "Create task",
+    "agenda": {
+      "button": "Schedule",
+      "hint": "Schedule a task, a meeting or an appointment with this contact",
+      "title": "Schedule",
+      "task": "Task",
+      "meeting": "Meeting",
+      "appointment": "Appointment",
+      "appointmentTitle": "Appointment with {{name}}",
+      "appointmentTitleFallback": "Appointment"
+    },
+    "profileGroup": "Contact profile and details",
     "createInvoice": "Create charge",
     "invoiceDialog": {
       "description": "For {{name}}. Choose whether to send it now or save it as a draft.",
@@ -1311,6 +1375,16 @@
     "chatArchivedDesc": "The chat has been archived",
     "priorityUpdated": "Priority updated",
     "priorityChangedTo": "Priority changed to:",
+    "emptyPanel": {
+      "title": "Pick a chat to get started",
+      "description": "Open a conversation from the list to read it and reply.",
+      "connectChannel": "Connect channel",
+      "newGroup": "New group",
+      "contacts": "Contacts",
+      "footer": "Your WhatsApp, Instagram, Messenger and email conversations in one place."
+    },
+    "priorityUpdateError": "Couldn't change the priority",
+    "prioritiesLoadError": "Priorities didn't load",
     "chatAssigned": "Chat assigned",
     "chatAssignedTo": "Chat assigned to:",
     "assignError": "Assignment error",
@@ -1582,9 +1656,15 @@
       "unread": "Unread",
       "waiting": "Handed off",
       "waitingHint": "Handed off to a person and still waiting for a reply",
+      "priority": "Priority",
+      "priorityHint": "High-priority clients waiting for a reply or answered less than a minute ago",
+      "delayed": "Delayed",
+      "delayedHint": "Clients waiting for a reply longer than the configured minutes",
       "review": "To review",
       "archived": "Archived",
-      "switch": "Switch view"
+      "switch": "Switch view",
+      "scrollLeft": "Show previous tabs",
+      "scrollRight": "Show more tabs"
     },
     "conversationRail": {
       "label": "Conversation list"
@@ -1643,6 +1723,14 @@
       "waiting": {
         "title": "Nobody is waiting for a person",
         "description": "When the AI hands off a conversation, it shows up here until someone replies."
+      },
+      "priority": {
+        "title": "No priority clients waiting",
+        "description": "Clients whose priority goes to Priority show up here while they wait for a reply."
+      },
+      "delayed": {
+        "title": "No delays",
+        "description": "When a client waits for a reply longer than the configured minutes, the chat shows up here."
       },
       "archived": {
         "title": "No archived conversations",
@@ -2045,7 +2133,7 @@
     "perMonth": "/month",
     "toggleTheme": "Toggle theme",
     "goals": {
-      "title": "Dashboard goals",
+      "title": "Metrics goals",
       "description": "Goals show up in the Panel next to revenue and each efficiency metric. Leave a field empty to hide its goal.",
       "revenueLabel": "Revenue goal",
       "revenueHint": "What you want to win per month. The Panel multiplies it for the quarter and the year.",
@@ -2062,6 +2150,39 @@
       "saveError": "Could not save the goals",
       "loadError": "Could not load the goals.",
       "retry": "Retry"
+    },
+    "chatPriorities": {
+      "title": "Client priorities",
+      "description": "Priority belongs to the client and applies to all their chats. Priorities that go to Priority show up in that tab while waiting for a reply. Low, Medium, High and Urgent are fixed.",
+      "loading": "Loading priorities",
+      "loadError": "Couldn't load the priorities.",
+      "retry": "Retry",
+      "goesToPriority": "Goes to Priority",
+      "goesToPriorityLabel": "{{name}} goes to Priority",
+      "systemHint": "System priority: can't be renamed or deleted",
+      "changeColor": "Change color of {{name}}",
+      "colorLabel": "Color of {{name}}",
+      "renameLabel": "Name of {{name}}",
+      "newLabel": "New priority name",
+      "newPlaceholder": "New priority, e.g. Platinum",
+      "create": "Add",
+      "created": "Priority “{{name}}” created",
+      "saveError": "Couldn't save",
+      "delete": "Delete {{name}}",
+      "deleteTitle": "Delete the “{{name}}” priority?",
+      "deleteDescription": "Clients that had it are left without a priority (they count as Low).",
+      "confirmDelete": "Delete",
+      "deleting": "Deleting…",
+      "cancel": "Cancel",
+      "deleted": "Priority deleted",
+      "deleteError": "Couldn't delete the priority",
+      "delayTitle": "Delayed",
+      "delayDescription": "A chat moves to Delayed when the client has been waiting for a reply longer than these minutes, counted from their first unanswered message.",
+      "delayLabel": "Minutes waiting",
+      "delayInvalid": "Enter a whole number between 1 and 1440.",
+      "delaySaved": "Delayed minutes saved",
+      "save": "Save",
+      "saving": "Saving…"
     },
     "tags": {
       "title": "Tags",
@@ -2628,7 +2749,7 @@
       },
       "goals": {
         "title": "Goals",
-        "description": "Revenue, response and cycle targets shown on the Dashboard."
+        "description": "Revenue, response and cycle targets shown on Metrics."
       },
       "fields": {
         "title": "Custom fields",
@@ -2638,6 +2759,10 @@
         "title": "Tags",
         "description": "Colors and cleanup for your team's tags."
       },
+      "chatPriorities": {
+              "title": "Priorities and delays",
+              "description": "Client priorities and when a chat moves to Delayed."
+            },
       "shortcuts": {
         "title": "Chat shortcuts",
         "description": "Saved replies so you type less."
@@ -2803,9 +2928,9 @@
       "navigation_labels": "Navigation labels"
     },
     "perms": {
-      "sections.dashboard": "Access Dashboard",
+      "sections.dashboard": "Access Metrics",
       "sections.chats": "Access Chats",
-      "sections.instagram_comments": "Access Instagram comments",
+      "sections.instagram_comments": "Access Comments",
       "sections.contacts": "Access Contacts",
       "sections.catalog": "Access Catalog",
       "sections.pipeline": "Access Opportunities",
@@ -2971,6 +3096,121 @@
       "won": "Won",
       "conversion_rate": "Conversion rate",
       "response_time": "Response time"
+    }
+  },
+  "oppControl": {
+    "label": "Opportunity in {{pipeline}}",
+    "since": "since {{date}}",
+    "moreActions": "More opportunity actions",
+    "switch": "See the other {{count}} opportunities",
+    "switchHint": "This chat has more opportunities: pick which one to see",
+    "product": {
+      "menu": "Product and price",
+      "add": "product and price",
+      "title": "Product and price",
+      "productLabel": "Product",
+      "productPlaceholder": "Type or pick from the catalog",
+      "catalog": "Catalog products",
+      "fromCatalog": "From the catalog",
+      "priceLabel": "Price (ARS)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Product and price saved",
+      "saveError": "Could not save product and price"
+    }
+  },
+  "chatBar": {
+    "more": "More chat actions"
+  },
+  "contactProfile": {
+    "title": "Contact profile",
+    "open": "View contact profile",
+    "short": "Profile",
+    "openFullPage": "Open full page",
+    "close": "Close profile",
+    "backToContacts": "Back to Contacts",
+    "lookingForEmpty": "We don't know what they're looking for yet.",
+    "noTags": "No tags",
+    "noNotes": "No notes yet",
+    "sections": {
+      "data": "Details",
+      "lookingFor": "Looking for",
+      "notes": "Notes",
+      "activity": "Activity"
+    },
+    "fields": {
+      "firstName": "First name",
+      "lastName": "Last name",
+      "position": "Position",
+      "type": "Type",
+      "seller": "Sales rep",
+      "score": "Score"
+    },
+    "tabs": {
+      "timeline": "Timeline",
+      "tasks": "Tasks"
+    },
+    "add": {
+      "button": "Add new",
+      "note": "Note",
+      "call": "Call",
+      "email": "Email",
+      "meeting": "Meeting",
+      "demo": "Demo",
+      "proposal": "Proposal",
+      "visit": "Visit",
+      "videocall": "Video call",
+      "followup": "Follow-up message",
+      "support": "Support",
+      "file": "File",
+      "videocallTitle": "Video call",
+      "followupTitle": "Follow-up message",
+      "noteTitle": "New note",
+      "callTitle": "Log call",
+      "notePlaceholder": "Write a note…",
+      "callPlaceholder": "What did you talk about? Call outcome…",
+      "noteSave": "Save note",
+      "callSave": "Log call"
+    },
+    "history": {
+      "unknownAuthor": "Unknown author",
+      "team": "Team",
+      "ai": "AI",
+      "system": "System",
+      "note": "Note",
+      "call": "Call",
+      "task": "Task",
+      "taskOfType": "Task ({{type}})",
+      "assignee": "for {{name}}",
+      "messageIn": "Message received {{channel}}",
+      "messageOut": "Message sent {{channel}}",
+      "stageChange": "Pipeline stage change",
+      "stageCreated": "Added to pipeline {{pipeline}}"
+    },
+    "taskTypes": {
+      "reunion": "Meeting",
+      "llamado": "Call",
+      "demo": "Demo",
+      "propuesta": "Proposal",
+      "visita": "Visit",
+      "seguimiento": "Follow-up",
+      "soporte": "Support"
+    },
+    "danger": {
+      "menu": "More contact actions",
+      "title": "Sensitive actions",
+      "block": "Block contact",
+      "delete": "Delete contact",
+      "deleted": "{{name}} was deleted",
+      "deleteError": "Could not delete the contact",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "The contact, its conversations, notes and opportunities will be deleted. This can't be undone.",
+      "continue": "Continue",
+      "deleteConfirmTitle": "Confirm deletion",
+      "blockConfirmTitle": "Confirm block",
+      "typeName": "To confirm, type the exact name: {{name}}",
+      "typeNameLabel": "Contact name",
+      "deleteFinal": "Delete permanently"
     }
   },
   "timeline": {
@@ -4277,7 +4517,7 @@
     }
   },
   "instagramComments": {
-    "title": "Instagram comments",
+    "title": "Comments",
     "subtitle": "Manage public comments, private replies and moderation.",
     "loadError": "Couldn't load comments",
     "actionError": "Couldn't complete the action",
@@ -4588,5 +4828,27 @@
       "suggestCriteriaHint": "The AI writes the criteria looking at the rest of the pipeline and saves them. It replaces the current ones.",
       "suggestError": "The criteria couldn't be suggested"
     }
+  },
+  "shell": {
+    "refresh": "Refresh",
+    "refreshTitle": "Refresh (hard reload, clears cache)",
+    "install": "Install app",
+    "installTitle": "Install BIMS as an app on this device",
+    "installIosTitle": "Install on iPhone / iPad",
+    "installIosText": "In Safari tap Share (the square with the arrow) and then \"Add to Home Screen\". It becomes one more app, with its own icon.",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "chatListResize": "Chat list width",
+    "chatListResizeHint": "Drag to change the list width. Double-click: back to default.",
+    "chatListWidthError": "Couldn't save the chat list width",
+    "sidebarResize": "Sidebar width",
+    "sidebarResizeHint": "Drag to change the menu width. Double-click: back to default.",
+    "sidebarWidth": "Menu width: {{width}} px",
+    "sidebarWidthHelp": "Drag the menu's right edge to change its width. It is saved for your user.",
+    "sidebarResetOwn": "Back to default ({{width}} px)",
+    "sidebarUseAsTenant": "Use as company default",
+    "sidebarTenantSaved": "Done: {{width}} px is now the menu width for the whole company",
+    "sidebarWidthError": "Couldn't save the sidebar",
+    "assistantFab": "AI assistant"
   }
 }

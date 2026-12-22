@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ArrowRight, Instagram, Loader2, Pause, Pencil, Play, Plus, Trash2, Zap } from "lucide-react"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -20,7 +20,12 @@ import { useTranslation } from "@/hooks/useTranslation"
 const TRIGGER = "instagram.comment_keyword"
 const ACTION = "instagram_private_reply"
 
-export function InstagramCommentAutomations() {
+interface InstagramCommentAutomationsProps {
+  /** Encabezado de la página: recibe "Nueva regla" para ponerlo en el header global (desde tablet). */
+  header?: (newRuleAction: ReactNode) => ReactNode
+}
+
+export function InstagramCommentAutomations({ header }: InstagramCommentAutomationsProps = {}) {
   const { addToast } = useToast()
   const { t } = useTranslation()
   const [channels, setChannels] = useState<Channel[]>([])
@@ -88,10 +93,15 @@ export function InstagramCommentAutomations() {
     } finally { await load() }
   }
 
-  return <Card className="mb-4 overflow-hidden border-primary/20">
+  const openNewRule = () => { resetForm(); setOpen(true) }
+
+  return <>{header?.(
+    <Button size="sm" className="h-8" onClick={openNewRule} disabled={instagramChannels.length === 0}><Plus className="h-4 w-4" />{t("instagramComments.automations.newRule")}</Button>,
+  )}<Card className="mb-4 overflow-hidden border-primary/20">
     <CardHeader className="flex flex-row items-start justify-between gap-4 bg-primary/[0.035]">
       <div><div className="mb-1 flex items-center gap-2"><Zap className="h-4 w-4 text-primary" /><CardTitle className="text-base">{t("instagramComments.automations.title")}</CardTitle></div><p className="text-sm text-muted-foreground">{t("instagramComments.automations.description")}</p></div>
-      <Button size="sm" onClick={() => { resetForm(); setOpen(true) }} disabled={instagramChannels.length === 0}><Plus className="mr-1 h-4 w-4" />{t("instagramComments.automations.newRule")}</Button>
+      {/* Con encabezado de página, desde tablet "Nueva regla" está en el header global. */}
+      <Button size="sm" className={header ? "md:hidden" : undefined} onClick={openNewRule} disabled={instagramChannels.length === 0}><Plus className="mr-1 h-4 w-4" />{t("instagramComments.automations.newRule")}</Button>
     </CardHeader>
     <CardContent className="pt-4">
       {loading ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t("instagramComments.automations.loadingRules")}</div> : rules.length === 0 ? <div className="flex items-center gap-3 rounded-md border border-dashed p-4 text-sm text-muted-foreground"><Instagram className="h-5 w-5" /><span>{t("instagramComments.automations.empty")}</span></div> : <div className="space-y-2">{rules.map((rule) => { const channel = channels.find((item) => item.id === Number(rule.trigger_config.channel_id)); return <div key={rule.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{rule.name}</span><Badge variant={rule.status === "active" ? "default" : "secondary"}>{rule.status === "active" ? t("instagramComments.automations.status.active") : rule.status === "paused" ? t("instagramComments.automations.status.paused") : t("instagramComments.automations.status.draft")}</Badge></div><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{channel?.name ?? t("instagramComments.automations.channelFallback")}</span><ArrowRight className="h-3 w-3" /><span>{((rule.trigger_config.keywords as string[]) ?? []).join(", ")}</span></div><p className="mt-1 line-clamp-1 text-sm text-muted-foreground">“{String(rule.actions[0]?.config.message ?? "") }”</p></div><div className="flex shrink-0 gap-1"><Button variant="outline" size="sm" onClick={() => edit(rule)}><Pencil className="mr-1 h-3.5 w-3.5" />{t("instagramComments.automations.edit")}</Button><Button variant="ghost" size="sm" onClick={() => void toggle(rule)}>{rule.status === "active" ? <><Pause className="mr-1 h-3.5 w-3.5" />{t("instagramComments.automations.pause")}</> : <><Play className="mr-1 h-3.5 w-3.5" />{t("instagramComments.automations.activate")}</>}</Button><Button variant="ghost" size="sm" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={t("instagramComments.automations.delete")} title={t("instagramComments.automations.delete")} onClick={() => { setDeleting(rule); setConfirmDeleteOpen(true) }}><Trash2 className="h-3.5 w-3.5" /></Button></div></div> })}</div>}
@@ -99,5 +109,5 @@ export function InstagramCommentAutomations() {
     </CardContent>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>{editing ? t("instagramComments.automations.dialog.editTitle") : t("instagramComments.automations.dialog.newTitle")}</DialogTitle><DialogDescription>{t("instagramComments.automations.dialog.description")}</DialogDescription></DialogHeader><div className="space-y-4"><label className="block space-y-1.5 text-sm font-medium">{t("instagramComments.automations.dialog.name")}<Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t("instagramComments.automations.dialog.namePlaceholder")} /></label><label className="block space-y-1.5 text-sm font-medium">{t("instagramComments.automations.dialog.channel")}<Select value={channelId} onValueChange={setChannelId}><SelectTrigger><SelectValue placeholder={t("instagramComments.automations.dialog.channelPlaceholder")} /></SelectTrigger><SelectContent>{instagramChannels.map((channel) => <SelectItem key={channel.id} value={String(channel.id)}>{channel.name}</SelectItem>)}</SelectContent></Select></label><label className="block space-y-1.5 text-sm font-medium">{t("instagramComments.automations.dialog.keywords")}<span className="font-normal text-muted-foreground">{t("instagramComments.automations.dialog.keywordsHint")}</span><Input value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder={t("instagramComments.automations.dialog.keywordsPlaceholder")} /></label><label className="block space-y-1.5 text-sm font-medium">{t("instagramComments.automations.dialog.message")}<Textarea className="resize-none" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1000} rows={4} placeholder={t("instagramComments.automations.dialog.messagePlaceholder")} /><span className="text-xs font-normal text-muted-foreground">{message.length}/1000</span></label><p className="rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">{t("instagramComments.automations.dialog.metaHint")}</p></div><DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>{t("instagramComments.automations.dialog.cancel")}</Button><Button onClick={() => void save()} disabled={saving}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{editing ? t("instagramComments.automations.dialog.saveChanges") : t("instagramComments.automations.dialog.createAndActivate")}</Button></DialogFooter></DialogContent></Dialog>
     <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t("instagramComments.automations.deleteDialog.title")}</AlertDialogTitle><AlertDialogDescription>{t("instagramComments.automations.deleteDialog.description", { name: deleting?.name ?? "" })}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>{t("instagramComments.automations.deleteDialog.cancel")}</AlertDialogCancel><AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => { if (deleting) void remove(deleting) }}>{t("instagramComments.automations.deleteDialog.confirm")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
-  </Card>
+  </Card></>
 }

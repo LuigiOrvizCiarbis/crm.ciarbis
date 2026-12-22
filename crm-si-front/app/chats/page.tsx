@@ -5,12 +5,11 @@ import { SidebarLayout } from "@/components/SidebarLayout"
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
@@ -38,11 +37,12 @@ import {
   BULK_QUEUED_EVENT,
   describeBulkResult,
 } from "@/lib/conversation-bulk"
-import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ConversationView, Message, TranslationLanguage } from "@/data/types"
+import { AiFeedbackRating, AiInterventionReason, Channel, Conversation, ContactPriority, ConversationView, Message, TranslationLanguage } from "@/data/types"
 import { ChannelType } from "@/data/enums"
 import { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { ChatQuickBar } from "@/components/ChatQuickBar"
+import { ChatEmptyPanel } from "@/components/chat/ChatEmptyPanel"
 import {
   archiveConversation,
   setAiAutoreply,
@@ -105,6 +105,10 @@ import { MailMessageInput } from "@/components/chat/MailMessageInput"
 import { AiInterventionPrompt } from "@/components/chat/AiInterventionPrompt"
 import { useAiInterventionPrompt } from "@/hooks/useAiInterventionPrompt"
 import { ConversationList } from "@/components/chat/ConversationList"
+import { ChatListResizeHandle } from "@/components/chat/ChatListResizeHandle"
+import { CHAT_LIST_WIDTH_CLASSES, CHAT_LIST_WIDTH_VAR, resolveChatListWidth } from "@/lib/chat-list-width"
+import { ConversationViewTabs } from "@/components/chat/ConversationViewTabs"
+import { useChatAppearanceContext } from "@/store/useChatAppearanceStore"
 import { ChannelScopeMenu } from "@/components/chat/ChannelScopeMenu"
 import { getChannels, getChannelsWithAiStatus, type TenantAiStatus } from "@/lib/api/channels"
 import { updateContact } from "@/lib/api/contacts"
@@ -167,9 +171,25 @@ import {
 } from "lucide-react"
 import { channelIconClass, isChannelAiEnabled } from "@/lib/utils/channelHelpers"
 
-/** Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones. */
-function matchesConversationView(conversation: Conversation, view: ConversationView): boolean {
+/** Vistas que dependen de la hora (8 min de espera, el minuto de gracia): sólo el backend las resuelve. */
+type ServerResolvedView = "priority" | "delayed"
+const isServerResolvedView = (view: ConversationView): view is ServerResolvedView => view === "priority" || view === "delayed"
+/** Cada cuánto se vuelven a pedir Prioritarios/Demorados y sus números: el paso del tiempo no avisa por evento. */
+const SERVER_VIEW_REFRESH_MS = 30_000
+
+/** Ancho de la columna de la lista en escritorio: el mismo con o sin un chat abierto. Se ajusta arrastrando el borde. */
+const LIST_COLUMN_WIDTH = CHAT_LIST_WIDTH_CLASSES
+const LIST_COLUMN_ID = "chat-list-column"
+
+/**
+ * Si una conversación entra en la vista. "Por revisar" muestra mails, no conversaciones.
+ * Prioritarios y Demorados usan los ids que devolvió el backend (`serverIds`).
+ */
+function matchesConversationView(conversation: Conversation, view: ConversationView, serverIds: Set<number> | null): boolean {
   switch (view) {
+    case "priority":
+    case "delayed":
+      return !conversation.archived && Boolean(serverIds?.has(conversation.id))
     case "archived":
       return Boolean(conversation.archived)
     case "review":
@@ -250,48 +270,18 @@ function ChatsCompactHeader({
   hideOnMobile = false,
 }: ChatsCompactHeaderProps) {
   const { t } = useTranslation()
-  return (
-    <div
-      className={`sticky top-0 z-40 border-b border-border bg-background ${
-        hideOnMobile ? "hidden md:block" : ""
-      }`}
-    >
-      <div className="flex h-18.75 items-center gap-3 px-4 md:px-6">
+
+  // Desde tablet, título, búsqueda y "Conectar canal" van dentro del header global (PageHeader).
+  // En el teléfono no hay header global: queda la barra de siempre.
+  const mobileBar = (
+    <div className={`sticky top-0 z-40 border-b border-border bg-background ${hideOnMobile ? "hidden" : ""}`}>
+      <div className="flex h-18.75 items-center gap-3 px-4">
         {/* Sin ícono ni subtítulo: el ✦ es el símbolo de la IA, y "Bandeja omnicanal" repetía el título. */}
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-foreground">Chats</h1>
 
-        <div className="relative hidden max-w-md flex-1 md:block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            placeholder={t("chats.searchPlaceholder")}
-            className="h-9 border-border bg-muted/40 pl-9 shadow-none focus-visible:ring-primary/30"
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-        </div>
-
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <div className="hidden items-center gap-2 lg:flex">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-2 bg-transparent">
-                  <Zap className="h-4 w-4" />
-                  {t("chats.connectChannel")}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
-                  <DropdownMenuItem key={key} onClick={() => onConnectChannel(key)}>
-                    <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
           <DropdownMenu>
-            <DropdownMenuTrigger asChild className="lg:hidden">
+            <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label={t("chats.headerActions")}>
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
@@ -308,7 +298,7 @@ function ChatsCompactHeader({
         </div>
       </div>
 
-      <div className="border-t border-border px-4 pb-3 md:hidden">
+      <div className="border-t border-border px-4 pb-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -320,6 +310,32 @@ function ChatsCompactHeader({
         </div>
       </div>
     </div>
+  )
+
+  return (
+    <PageHeader
+      title="Chats"
+      search={<HeaderSearch value={searchQuery} onChange={onSearchChange} placeholder={t("chats.searchPlaceholder")} />}
+      actions={
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="h-8 gap-2 bg-transparent">
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              {t("chats.connectChannel")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {CONNECTABLE_CHANNELS.map(({ key, label, Icon, iconClassName }) => (
+              <DropdownMenuItem key={key} onClick={() => onConnectChannel(key)}>
+                <Icon className={`mr-2 h-4 w-4 ${iconClassName}`} />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+      mobile={mobileBar}
+    />
   )
 }
 
@@ -456,6 +472,8 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  // Apariencia (globos y fondo): se resuelve por chat abierto, su canal y la vista que se mira.
+  useChatAppearanceContext(selectedConversationId, activeConversation?.channelId, viewType)
   const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
 
   const hotkeyExpansionContext = useMemo(() => ({
@@ -797,6 +815,49 @@ export default function ChatsPage() {
     }
   }, [])
 
+  /**
+   * Prioritarios y Demorados: se piden al backend (los resuelve con la hora del servidor), se suman
+   * a la lista y se guardan sus ids. Son filtros: los chats siguen en la bandeja.
+   */
+  const [serverView, setServerView] = useState<{ view: ServerResolvedView; ids: Set<number> } | null>(null)
+  const serverViewRequestVersion = useRef(0)
+  const syncServerView = useCallback(async (view: ServerResolvedView) => {
+    const requestVersion = ++serverViewRequestVersion.current
+    try {
+      const result = await getConversationsCursorPage({ view, perPage: 100, filters: listFiltersRef.current })
+      if (requestVersion !== serverViewRequestVersion.current) return
+      const fresh = new Map(result.data.map((conversation) => [conversation.id, conversation]))
+      setConversations((current) => {
+        const knownIds = new Set(current.map((conversation) => conversation.id))
+        const updated = current.map((conversation) => {
+          const match = fresh.get(conversation.id)
+          return match
+            ? { ...conversation, contact: match.contact, awaitingReplySince: match.awaitingReplySince, lastRepliedAt: match.lastRepliedAt }
+            : conversation
+        })
+        return [...updated, ...result.data.filter((conversation) => !knownIds.has(conversation.id))]
+      })
+      setServerView({ view, ids: new Set(fresh.keys()) })
+    } catch {
+      // Si falla, queda lo último que se supo; el próximo ciclo reintenta.
+    }
+  }, [])
+  const viewTypeRef = useRef(viewType)
+  useEffect(() => {
+    viewTypeRef.current = viewType
+  }, [viewType])
+  // En esas pestañas, el paso del tiempo cambia quién está: lista y números cada 30 s.
+  useEffect(() => {
+    if (!listReady || !isServerResolvedView(viewType)) return
+    const view = viewType
+    void syncServerView(view)
+    const interval = setInterval(() => {
+      void syncServerView(view)
+      refreshChatCounts()
+    }, SERVER_VIEW_REFRESH_MS)
+    return () => clearInterval(interval)
+  }, [listReady, viewType, listFilters, syncServerView, refreshChatCounts])
+
   const loadConversationPage = useCallback(async (reset = false) => {
     if (!reset && (!hasMoreConversationsRef.current || isLoadingMoreConversationsRef.current)) return
 
@@ -1047,9 +1108,11 @@ export default function ChatsPage() {
 
   const awaitingSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mergeLatestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const serverViewSyncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => {
     clearTimeout(awaitingSyncTimer.current ?? undefined)
     clearTimeout(mergeLatestTimer.current)
+    clearTimeout(serverViewSyncTimer.current)
   }, []);
 
   /**
@@ -1077,6 +1140,12 @@ export default function ChatsPage() {
 
   const handleTenantMessage = useCallback((message: Message) => {
     scheduleChatCountsRefresh()
+    // Un mensaje entrante o una respuesta mueven Prioritarios y Demorados.
+    const currentView = viewTypeRef.current
+    if (isServerResolvedView(currentView)) {
+      clearTimeout(serverViewSyncTimer.current)
+      serverViewSyncTimer.current = setTimeout(() => void syncServerView(currentView), 1500)
+    }
     // Un mensaje de la IA puede venir con una derivación nueva: se revisa la lista de las que esperan.
     if (message.sender_type === "system") {
       if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current)
@@ -1109,7 +1178,7 @@ export default function ChatsPage() {
       next.splice(idx, 1);
       return [updated, ...next];
     });
-  }, [getRealtimeMessagePreview, syncAwaitingHuman, scheduleChatCountsRefresh, mergeLatestConversations]);
+  }, [getRealtimeMessagePreview, syncAwaitingHuman, syncServerView, scheduleChatCountsRefresh, mergeLatestConversations]);
 
   useTenantEvent<Message>("message.received", handleTenantMessage)
 
@@ -1173,13 +1242,18 @@ export default function ChatsPage() {
     inbox: chatCounts?.views.inbox ?? null,
     unread: chatCounts?.views.unread ?? null,
     waiting: chatCounts?.views.waiting ?? null,
+    priority: chatCounts?.views.priority ?? null,
+    delayed: chatCounts?.views.delayed ?? null,
     archived: chatCounts?.views.archived ?? null,
     review: mailReviewCount,
   }
 
+  const serverViewIds = serverView && serverView.view === viewType ? serverView.ids : null
+  // Prioritarios/Demorados todavía sin la primera respuesta del backend: se muestra cargando, no "vacío".
+  const awaitingServerView = isServerResolvedView(viewType) && serverViewIds === null
   const visibleConversations = useMemo(
-    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType)),
-    [tagFilteredConversations, viewType],
+    () => tagFilteredConversations.filter((conversation) => matchesConversationView(conversation, viewType, serverViewIds)),
+    [tagFilteredConversations, viewType, serverViewIds],
   )
 
   useEffect(() => {
@@ -1505,6 +1579,18 @@ export default function ChatsPage() {
         revertOptimisticUpdate()
       })
   }, [])
+
+  /** La prioridad es del cliente: se actualizan todos sus chats cargados. */
+  const applyContactPriority = (contactId: string, priority: ContactPriority | null) => {
+    const withPriority = (conversation: Conversation): Conversation =>
+      conversation.contact && String(conversation.contact_id ?? conversation.contact.id) === contactId
+        ? { ...conversation, contact: { ...conversation.contact, priority_id: priority?.id ?? null, priority } }
+        : conversation
+    setConversations(prev => prev.map(withPriority))
+    setCurrentConversation(prev => prev ? withPriority(prev) : prev)
+    refreshChatCounts()
+    if (isServerResolvedView(viewType)) void syncServerView(viewType)
+  }
 
   const handleBackToConversations = useCallback(() => {
     setSelectedConversationId(null)
@@ -2471,6 +2557,8 @@ export default function ChatsPage() {
     { key: "inbox", label: t("chats.views.inbox"), title: t("chats.views.inbox"), count: conversationViewCounts.inbox },
     { key: "unread", label: t("chats.views.unread"), title: t("chats.views.unread"), count: conversationViewCounts.unread },
     { key: "waiting", label: t("chats.views.waiting"), title: t("chats.views.waitingHint"), count: conversationViewCounts.waiting },
+    { key: "priority", label: t("chats.views.priority"), title: t("chats.views.priorityHint"), count: conversationViewCounts.priority },
+    { key: "delayed", label: t("chats.views.delayed"), title: t("chats.views.delayedHint"), count: conversationViewCounts.delayed },
     { key: "review", label: t("chats.views.review"), title: t("chats.views.review"), count: conversationViewCounts.review },
     { key: "archived", label: t("chats.views.archived"), title: t("chats.views.archived"), count: conversationViewCounts.archived },
   ]
@@ -2481,55 +2569,9 @@ export default function ChatsPage() {
     setViewType(view)
   }
 
-  /** Vistas de la bandeja. En escritorio van en la columna de filtros; en el teléfono, sobre la lista. */
+  /** Vistas de la bandeja: una fila con scroll horizontal, etiquetas completas y contadores. */
   const renderViewTabs = () => (
-      <div
-        role="tablist"
-        aria-label={t("chats.views.label")}
-        className="flex h-[70px] shrink-0 items-stretch border-b border-border bg-card"
-      >
-        {viewOptions.map((item) => {
-          const isActive = viewType === item.key
-          const hasUnreadCount = item.key === "unread" && (item.count ?? 0) > 0
-          // Que haya derivadas esperando es lo urgente de la bandeja: el contador va en ámbar.
-          const hasWaiting = item.key === "waiting" && (item.count ?? 0) > 0
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => selectView(item.key)}
-              title={item.title}
-              className={`group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium tracking-[-0.01em] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
-                isActive
-                  ? "text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span
-                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-xs font-semibold tabular-nums transition-colors ${
-                  isActive
-                    ? "border-primary/35 bg-primary/10 text-primary"
-                    : hasWaiting
-                      ? "border-warning/30 bg-warning/10 text-warning"
-                      : hasUnreadCount
-                        ? "border-primary/25 bg-primary/10 text-primary"
-                        : "border-border bg-background/80 text-muted-foreground"
-                }`}
-              >
-                {item.count === null ? "–" : formatCount(item.count, language)}
-              </span>
-              <span className="max-w-full truncate leading-none">{item.label}</span>
-              <span
-                className={`absolute inset-x-0 bottom-0 h-0.5 origin-left transition-transform duration-200 ease-out ${
-                  isActive ? "scale-x-100 bg-primary" : "scale-x-0 bg-transparent"
-                }`}
-              />
-            </button>
-          )
-        })}
-      </div>
+    <ConversationViewTabs options={viewOptions} value={viewType} onChange={selectView} />
   )
 
   const canManageChannels = canUpdateChannels || canDisconnectChannels
@@ -2573,10 +2615,14 @@ export default function ChatsPage() {
     />
   )
 
-  /** Sobre la lista ancha: canales y filtros en una fila, las vistas debajo. */
+  /**
+   * Sobre la lista: canales y filtros en una sola fila compacta (en escritorio
+   * entran Canales, Etiquetas, Etapas y Anuncios a lo ancho de la columna; si
+   * no alcanza, se desliza), las vistas debajo.
+   */
   const renderListHeader = () => (
     <>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5 md:flex-nowrap md:gap-1.5 md:overflow-x-auto md:px-3 md:py-2 md:[scrollbar-width:none] md:[&_button]:h-7 md:[&_button]:shrink-0 md:[&_button]:gap-1 md:[&_button]:px-2 md:[&_button]:text-xs md:[&_button_svg]:size-3.5 md:[&>div]:shrink-0">
         {renderChannelScopeMenu("bar")}
         <TagFilterMenu
           selectedSlugs={tagFilterSlugs}
@@ -2602,6 +2648,260 @@ export default function ChatsPage() {
     </>
   )
 
+  /**
+   * Columna de la lista: la misma con o sin un chat abierto (filtros, vistas,
+   * acciones y tarjetas completas con canal y etiquetas).
+   */
+  // Ancho propio de la columna de la lista (preferencia del usuario); sin él, el de fábrica por pantalla.
+  const ownListWidth = resolveChatListWidth(user)
+  const listColumnStyle = ownListWidth ? ({ [CHAT_LIST_WIDTH_VAR]: `${ownListWidth}px` } as React.CSSProperties) : undefined
+
+  const renderListColumnBody = () => (
+    <>
+      {renderListHeader()}
+
+      {viewType === "review" && (
+        <MailReviewInbox
+          onCountChange={setMailReviewCount}
+          canManageRules={canUpdateChannels}
+          onAccepted={(conversationId) => {
+            setViewType("inbox")
+            handleConversationClick(conversationId)
+          }}
+        />
+      )}
+
+      {viewType !== "review" && (
+        <>
+          {selectionMode ? (
+            // Modo selección: arriba qué está elegido (y "Eliminar", separado del resto); abajo las acciones.
+            // Dos filas fijas en vez de una que se corta donde caiga según el ancho.
+            <div className="border-b border-border bg-card px-2 py-1.5">
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0"
+                onClick={handleToggleSelectionMode}
+                aria-label={t("chats.bulk.exitSelection")}
+                title={t("chats.bulk.exitSelection")}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-sm font-medium tabular-nums" aria-live="polite">
+                {selectedCount === null
+                  ? t("chats.bulk.allMatching")
+                  : t(`chats.bulk.selectedCount_${selectedCount === 1 ? "one" : "other"}`, { count: formatCount(selectedCount, language) })}
+                {bulkSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label={t("chats.bulk.applying")} />}
+              </span>
+              {visibleConversations.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  onClick={allMatching || allVisibleSelected ? handleClearSelection : handleSelectAllVisible}
+                  disabled={bulkSubmitting}
+                >
+                  {allMatching || allVisibleSelected ? t("chats.bulk.clear") : t("chats.bulk.selectAll")}
+                </Button>
+              )}
+              {hasSelection && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto shrink-0 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => setBulkDeleteOpen(true)}
+                  disabled={bulkSubmitting}
+                  aria-label={t("chats.bulk.delete")}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {/* En el teléfono sólo el ícono: con el texto la fila no entra en 390 px. */}
+                  <span className="hidden sm:inline">{t("chats.bulk.delete")}</span>
+                </Button>
+              )}
+            </div>
+
+              {/* Tildar las cargadas no alcanza a las páginas sin cargar: se ofrece ampliar a todas las que coinciden. */}
+              {!allMatching && allVisibleSelected && hasMoreConversations && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 px-1 text-sm text-muted-foreground">
+                  <span>{t("chats.bulk.loadedSelected", { count: formatCount(visibleConversations.length, language) })}</span>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 font-medium"
+                    onClick={handleSelectAllMatching}
+                    disabled={bulkSubmitting}
+                  >
+                    {matchingTotal == null
+                      ? t("chats.bulk.selectAllMatching")
+                      : t("chats.bulk.selectAllMatchingCount", { count: formatCount(matchingTotal, language) })}
+                  </Button>
+                </div>
+              )}
+
+              {hasSelection && (
+                // En el teléfono las acciones se deslizan en una fila: apiladas ocupaban tres renglones.
+                <div className="-mx-2 mt-1.5 flex items-center gap-1 overflow-x-auto border-t border-border px-2 pt-1.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                  <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkTagsOpen(true)} disabled={bulkSubmitting}>
+                    <Tags className="h-4 w-4" aria-hidden="true" />
+                    {t("chats.bulk.editTags")}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkAssignOpen(true)} disabled={bulkSubmitting}>
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    {t("chats.bulk.assign")}
+                  </Button>
+                  {canChangeStage && (
+                    <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkStageOpen(true)} disabled={bulkSubmitting}>
+                      <Columns3 className="h-4 w-4" aria-hidden="true" />
+                      {t("chats.bulk.changeStage")}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="gap-1.5"
+                    onClick={() => requestOneClickBulkAction({ action: "archive", params: { archived: viewType !== "archived" } })}
+                    disabled={bulkSubmitting}
+                  >
+                    {viewType === "archived" ? <ArchiveRestore className="h-4 w-4" aria-hidden="true" /> : <Archive className="h-4 w-4" aria-hidden="true" />}
+                    {viewType === "archived" ? t("chats.bulk.unarchive") : t("chats.bulk.archive")}
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="sm" variant="ghost" className="gap-1.5" disabled={bulkSubmitting}>
+                        <MailOpen className="h-4 w-4" aria-hidden="true" />
+                        {t("chats.bulk.markAs")}
+                        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: true } })}>
+                        <MailOpen className="mr-2 h-4 w-4" aria-hidden="true" />
+                        {t("chats.bulk.read")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: false } })}>
+                        <Mail className="mr-2 h-4 w-4" aria-hidden="true" />
+                        {t("chats.bulk.unread")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="sm" variant="ghost" className="gap-1.5" disabled={bulkSubmitting}>
+                        <Bot className="h-4 w-4 text-ai" aria-hidden="true" />
+                        {t("chats.bulk.aiAssistant")}
+                        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: true } })}>
+                        <Bot className="mr-2 h-4 w-4 text-ai" aria-hidden="true" />
+                        {t("chats.bulk.enableAi")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: false } })}>
+                        <Bot className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        {t("chats.bulk.disableAi")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <Button size="sm" variant="ghost" className="gap-1.5" onClick={handleBroadcastClick} disabled={bulkSubmitting}>
+                    <Megaphone className="h-4 w-4" aria-hidden="true" />
+                    {t("chats.bulk.broadcast")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            // Subencabezado compacto: acciones sobre la lista a la izquierda, total de la vista a la derecha.
+            <div className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-1 md:px-3">
+              <Button variant="ghost" size="sm" onClick={handleToggleSelectionMode} className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground">
+                <CheckSquare className="size-3.5" aria-hidden="true" />
+                {t("chats.bulk.selectMode")}
+              </Button>
+              {canCreateGroups && (
+                <Button variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground" onClick={() => setNewGroupOpen(true)}>
+                  <UserPlus className="size-3.5" aria-hidden="true" />
+                  {t("chats.newGroup")}
+                </Button>
+              )}
+              <Button
+                variant={groupsOnly ? "secondary" : "ghost"}
+                size="sm"
+                className={`h-7 gap-1.5 px-2 text-xs ${groupsOnly ? "bg-primary/10 text-primary hover:bg-primary/15" : "text-muted-foreground hover:text-foreground"}`}
+                onClick={() => setGroupsOnly((prev) => !prev)}
+                title={t("chats.groupsOnlyHint")}
+                aria-pressed={groupsOnly}
+              >
+                <Users className="size-3.5" aria-hidden="true" />
+                {t("chats.groups")}
+              </Button>
+              {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
+              {viewResultCount !== undefined && (
+                <span className="ml-auto shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                  {viewResultCount}
+                </span>
+              )}
+            </div>
+          )}
+
+          <ConversationList
+            conversations={listedConversations}
+            channels={channels}
+            aiActive={tenantAiStatus === "active"}
+            isLoading={isLoading || !listReady || awaitingServerView}
+            selectedConversationId={selectedConversationId}
+            onConversationClick={handleConversationClick}
+            selectionMode={selectionMode}
+            selectedIds={checkedConversationIds}
+            showChannelLabel={listMixesChannels}
+            onToggleSelect={handleToggleSelectConversation}
+            messageResults={messageSearchResults}
+            isSearchingMessages={isSearchingMessages}
+            hasMore={hasMoreConversations}
+            isLoadingMore={isLoadingMoreConversations}
+            onLoadMore={() => { void loadConversationPage() }}
+            loadFailed={conversationsLoadFailed}
+            onRetryLoad={() => { void loadConversationPage(true) }}
+            emptyState={
+              searchQuery
+                ? { title: t("chats.noSearchResults"), description: t("chats.noSearchResultsDesc") }
+                : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0
+                ? {
+                    title: t("chats.noSearchResults"),
+                    description: t("chats.noFilterMatchesDesc"),
+                    action: {
+                      label: t("chats.clearFilters"),
+                      onClick: () => {
+                        setTagFilterSlugs([])
+                        setStageFilter([])
+                        setGroupsOnly(false)
+                        setAdFilter([])
+                      },
+                    },
+                  }
+                // Lo que se pidió de verdad: una selección guardada sin canales vigentes ya cayó a "Todos".
+                : listChannelIds !== undefined
+                ? {
+                    title: t("chats.channelScope.emptySelection.title"),
+                    description: t("chats.channelScope.emptySelection.description"),
+                    action: { label: t("chats.channelScope.emptySelection.action"), onClick: () => setChannelScope(null) },
+                  }
+                : !isChannelsLoading && !channelsLoadFailed && channels.length === 0
+                ? {
+                    title: t("chats.channelScope.noChannels.title"),
+                    description: t(canManageChannels ? "chats.channelScope.noChannels.adminDesc" : "chats.channelScope.noChannels.employeeDesc"),
+                    action: canManageChannels
+                      ? { label: t("chats.connectChannel"), onClick: () => handleConnectChannel() }
+                      : undefined,
+                  }
+                : { title: t(`chats.empty.${viewType}.title`), description: t(`chats.empty.${viewType}.description`) }
+            }
+          />
+        </>
+      )}
+    </>
+  )
+
   const listedConversations = groupsOnly
     ? visibleConversations.filter((c) => c.kind === "group")
     : visibleConversations
@@ -2624,297 +2924,41 @@ export default function ChatsPage() {
       <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
         {selectedConversationId && (
           <aside
+            id={LIST_COLUMN_ID}
             aria-label={t("chats.conversationRail.label")}
-            className="hidden w-[300px] shrink-0 flex-col border-r border-border bg-card md:flex lg:w-[340px]"
+            className={`relative hidden min-h-0 shrink-0 flex-col border-r border-border bg-background md:flex ${LIST_COLUMN_WIDTH}`}
+            style={listColumnStyle}
           >
-            {/* Con un chat abierto, la columna lleva arriba los canales y la vista: se cambian sin cerrar el chat. */}
-            <div className="flex shrink-0 flex-col gap-0.5 border-b border-border px-2 py-2">
-              {renderChannelScopeMenu("rail")}
-              <div className="flex items-center justify-between gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2 text-sm font-semibold" aria-label={t("chats.views.switch")}>
-                      <span className="truncate">{t(`chats.views.${viewType}`)}</span>
-                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-56">
-                    <DropdownMenuRadioGroup value={viewType} onValueChange={(value) => selectView(value as ConversationView)}>
-                      {viewOptions.map((item) => (
-                        <DropdownMenuRadioItem key={item.key} value={item.key} title={item.title}>
-                          <span className="flex-1">{item.label}</span>
-                          <span className={`ml-3 text-xs tabular-nums ${item.key === "waiting" && (item.count ?? 0) > 0 ? "font-semibold text-warning" : "text-muted-foreground"}`}>
-                            {item.count === null ? "–" : formatCount(item.count, language)}
-                          </span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {/* Total de la vista contado en el backend, con la búsqueda y los filtros aplicados. */}
-                {viewResultCount !== undefined && (
-                  <span className="mr-2 shrink-0 rounded-full border border-border bg-background px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-                    {viewResultCount}
-                  </span>
-                )}
-              </div>
-            </div>
-            <ConversationList
-              compact
-              conversations={listedConversations}
-              channels={channels}
-              aiActive={tenantAiStatus === "active"}
-              isLoading={(isLoading || !listReady) && listedConversations.length === 0}
-              selectedConversationId={selectedConversationId}
-              onConversationClick={handleConversationClick}
-              messageResults={messageSearchResults}
-              isSearchingMessages={isSearchingMessages}
-              hasMore={hasMoreConversations}
-              isLoadingMore={isLoadingMoreConversations}
-              onLoadMore={() => { void loadConversationPage() }}
-              loadFailed={conversationsLoadFailed}
-              onRetryLoad={() => { void loadConversationPage(true) }}
-              showChannelLabel={listMixesChannels}
-            />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
+            <ChatListResizeHandle targetId={LIST_COLUMN_ID} />
           </aside>
         )}
 
         {/* Panel principal */}
         <div className="flex-1 bg-background flex flex-col overflow-hidden min-h-0">
 
-          {!selectedConversationId && renderListHeader()}
-
-          {!selectedConversationId && viewType === "review" && (
-            <MailReviewInbox
-              onCountChange={setMailReviewCount}
-              canManageRules={canUpdateChannels}
-              onAccepted={(conversationId) => {
-                setViewType("inbox")
-                handleConversationClick(conversationId)
-              }}
+          {/* Sin chat abierto, en escritorio la lista conserva su columna y a la derecha va el panel vacío
+              (como WhatsApp Web). "Por revisar" son mails y sigue a todo el ancho; en el teléfono, la lista ocupa todo. */}
+          {!selectedConversationId && (
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div
+            id={viewType === "review" ? undefined : LIST_COLUMN_ID}
+            className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+              viewType === "review" ? "overflow-hidden" : `relative md:flex-none md:shrink-0 md:border-r md:border-border ${LIST_COLUMN_WIDTH}`
+            }`}
+            style={viewType === "review" ? undefined : listColumnStyle}
+          >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
+          {viewType !== "review" && <ChatListResizeHandle targetId={LIST_COLUMN_ID} />}
+          </div>
+          {viewType !== "review" && (
+            <ChatEmptyPanel
+              className="hidden md:flex"
+              onConnectChannel={canManageChannels ? () => handleConnectChannel() : undefined}
+              onNewGroup={canCreateGroups ? () => setNewGroupOpen(true) : undefined}
             />
           )}
-
-          {!selectedConversationId && viewType !== "review" && (
-            <>
-              {selectionMode ? (
-                // Modo selección: arriba qué está elegido (y "Eliminar", separado del resto); abajo las acciones.
-                // Dos filas fijas en vez de una que se corta donde caiga según el ancho.
-                <div className="border-b border-border bg-card px-2 py-1.5">
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-8 p-0"
-                    onClick={handleToggleSelectionMode}
-                    aria-label={t("chats.bulk.exitSelection")}
-                    title={t("chats.bulk.exitSelection")}
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                  <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-sm font-medium tabular-nums" aria-live="polite">
-                    {selectedCount === null
-                      ? t("chats.bulk.allMatching")
-                      : t(`chats.bulk.selectedCount_${selectedCount === 1 ? "one" : "other"}`, { count: formatCount(selectedCount, language) })}
-                    {bulkSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label={t("chats.bulk.applying")} />}
-                  </span>
-                  {visibleConversations.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground"
-                      onClick={allMatching || allVisibleSelected ? handleClearSelection : handleSelectAllVisible}
-                      disabled={bulkSubmitting}
-                    >
-                      {allMatching || allVisibleSelected ? t("chats.bulk.clear") : t("chats.bulk.selectAll")}
-                    </Button>
-                  )}
-                  {hasSelection && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="ml-auto shrink-0 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => setBulkDeleteOpen(true)}
-                      disabled={bulkSubmitting}
-                      aria-label={t("chats.bulk.delete")}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      {/* En el teléfono sólo el ícono: con el texto la fila no entra en 390 px. */}
-                      <span className="hidden sm:inline">{t("chats.bulk.delete")}</span>
-                    </Button>
-                  )}
-                </div>
-
-                  {/* Tildar las cargadas no alcanza a las páginas sin cargar: se ofrece ampliar a todas las que coinciden. */}
-                  {!allMatching && allVisibleSelected && hasMoreConversations && (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 px-1 text-sm text-muted-foreground">
-                      <span>{t("chats.bulk.loadedSelected", { count: formatCount(visibleConversations.length, language) })}</span>
-                      <Button
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0 font-medium"
-                        onClick={handleSelectAllMatching}
-                        disabled={bulkSubmitting}
-                      >
-                        {matchingTotal == null
-                          ? t("chats.bulk.selectAllMatching")
-                          : t("chats.bulk.selectAllMatchingCount", { count: formatCount(matchingTotal, language) })}
-                      </Button>
-                    </div>
-                  )}
-
-                  {hasSelection && (
-                    // En el teléfono las acciones se deslizan en una fila: apiladas ocupaban tres renglones.
-                    <div className="-mx-2 mt-1.5 flex items-center gap-1 overflow-x-auto border-t border-border px-2 pt-1.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-                      <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkTagsOpen(true)} disabled={bulkSubmitting}>
-                        <Tags className="h-4 w-4" aria-hidden="true" />
-                        {t("chats.bulk.editTags")}
-                      </Button>
-                      <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkAssignOpen(true)} disabled={bulkSubmitting}>
-                        <UserPlus className="h-4 w-4" aria-hidden="true" />
-                        {t("chats.bulk.assign")}
-                      </Button>
-                      {canChangeStage && (
-                        <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setBulkStageOpen(true)} disabled={bulkSubmitting}>
-                          <Columns3 className="h-4 w-4" aria-hidden="true" />
-                          {t("chats.bulk.changeStage")}
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="gap-1.5"
-                        onClick={() => requestOneClickBulkAction({ action: "archive", params: { archived: viewType !== "archived" } })}
-                        disabled={bulkSubmitting}
-                      >
-                        {viewType === "archived" ? <ArchiveRestore className="h-4 w-4" aria-hidden="true" /> : <Archive className="h-4 w-4" aria-hidden="true" />}
-                        {viewType === "archived" ? t("chats.bulk.unarchive") : t("chats.bulk.archive")}
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="sm" variant="ghost" className="gap-1.5" disabled={bulkSubmitting}>
-                            <MailOpen className="h-4 w-4" aria-hidden="true" />
-                            {t("chats.bulk.markAs")}
-                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: true } })}>
-                            <MailOpen className="mr-2 h-4 w-4" aria-hidden="true" />
-                            {t("chats.bulk.read")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "read", params: { read: false } })}>
-                            <Mail className="mr-2 h-4 w-4" aria-hidden="true" />
-                            {t("chats.bulk.unread")}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="sm" variant="ghost" className="gap-1.5" disabled={bulkSubmitting}>
-                            <Bot className="h-4 w-4 text-ai" aria-hidden="true" />
-                            {t("chats.bulk.aiAssistant")}
-                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: true } })}>
-                            <Bot className="mr-2 h-4 w-4 text-ai" aria-hidden="true" />
-                            {t("chats.bulk.enableAi")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => requestOneClickBulkAction({ action: "ai-autoreply", params: { enabled: false } })}>
-                            <Bot className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                            {t("chats.bulk.disableAi")}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <Button size="sm" variant="ghost" className="gap-1.5" onClick={handleBroadcastClick} disabled={bulkSubmitting}>
-                        <Megaphone className="h-4 w-4" aria-hidden="true" />
-                        {t("chats.bulk.broadcast")}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2">
-                  <Button variant="outline" size="sm" onClick={handleToggleSelectionMode} className="gap-2">
-                    <CheckSquare className="h-4 w-4" aria-hidden="true" />
-                    {t("chats.bulk.selectMode")}
-                  </Button>
-                  {canCreateGroups && (
-                    <Button variant="outline" size="sm" className="gap-2" onClick={() => setNewGroupOpen(true)}>
-                      <Users className="h-4 w-4" aria-hidden="true" />
-                      {t("chats.newGroup")}
-                    </Button>
-                  )}
-                  <Button
-                    variant={groupsOnly ? "default" : "ghost"}
-                    size="sm"
-                    className="gap-2"
-                    onClick={() => setGroupsOnly((prev) => !prev)}
-                    title={t("chats.groupsOnlyHint")}
-                    aria-pressed={groupsOnly}
-                  >
-                    <Users className="h-4 w-4" aria-hidden="true" />
-                    {t("chats.groups")}
-                  </Button>
-                </div>
-              )}
-
-              <ConversationList
-                conversations={listedConversations}
-                channels={channels}
-                aiActive={tenantAiStatus === "active"}
-                isLoading={isLoading || !listReady}
-                selectedConversationId={selectedConversationId}
-                onConversationClick={handleConversationClick}
-                selectionMode={selectionMode}
-                selectedIds={checkedConversationIds}
-                onToggleSelect={handleToggleSelectConversation}
-                showChannelLabel={listMixesChannels}
-                messageResults={messageSearchResults}
-                isSearchingMessages={isSearchingMessages}
-                hasMore={hasMoreConversations}
-                isLoadingMore={isLoadingMoreConversations}
-                onLoadMore={() => { void loadConversationPage() }}
-                loadFailed={conversationsLoadFailed}
-                onRetryLoad={() => { void loadConversationPage(true) }}
-                emptyState={
-                  searchQuery
-                    ? { title: t("chats.noSearchResults"), description: t("chats.noSearchResultsDesc") }
-                    : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0
-                    ? {
-                        title: t("chats.noSearchResults"),
-                        description: t("chats.noFilterMatchesDesc"),
-                        action: {
-                          label: t("chats.clearFilters"),
-                          onClick: () => {
-                            setTagFilterSlugs([])
-                            setStageFilter([])
-                            setGroupsOnly(false)
-                            setAdFilter([])
-                          },
-                        },
-                      }
-                    // Lo que se pidió de verdad: una selección guardada sin canales vigentes ya cayó a "Todos".
-                    : listChannelIds !== undefined
-                    ? {
-                        title: t("chats.channelScope.emptySelection.title"),
-                        description: t("chats.channelScope.emptySelection.description"),
-                        action: { label: t("chats.channelScope.emptySelection.action"), onClick: () => setChannelScope(null) },
-                      }
-                    : !isChannelsLoading && !channelsLoadFailed && channels.length === 0
-                    ? {
-                        title: t("chats.channelScope.noChannels.title"),
-                        description: t(canManageChannels ? "chats.channelScope.noChannels.adminDesc" : "chats.channelScope.noChannels.employeeDesc"),
-                        action: canManageChannels
-                          ? { label: t("chats.connectChannel"), onClick: () => handleConnectChannel() }
-                          : undefined,
-                      }
-                    : { title: t(`chats.empty.${viewType}.title`), description: t(`chats.empty.${viewType}.description`) }
-                }
-              />
-            </>
+          </div>
           )}
 
           {/* El encabezado y el composer quedan montados al cambiar de chat: sólo el hilo espera al detalle. */}
@@ -2938,10 +2982,58 @@ export default function ChatsPage() {
                   ? "tenant"
                   : isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId)) ? null : "channel"}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
-                onContactBlockedChange={handleContactBlockedChange}
                 // El detalle es más reciente que la tarjeta: si el contacto vuelve a entrar por otro anuncio,
                 // la lista no se entera hasta recargar.
                 adReferral={loadedConversation?.adReferral ?? null}
+                // Perfil del contacto (panel ancho): bloqueo, prioridad y borrado se reflejan en el chat y la bandeja.
+                onContactBlockedChange={handleContactBlockedChange}
+                onContactPriorityChange={(contactId, priority) => applyContactPriority(String(contactId), priority)}
+                onContactDeleted={() => {
+                  handleBackToConversations()
+                  void refreshConversations()
+                  refreshChatCounts()
+                }}
+              />
+              {/* Segunda fila de la cabecera: etapa, prioridad, responsable, etiquetas y acciones rápidas.
+                  Va pegada a la primera; los avisos (derivación, turnos de la IA, checkout) quedan debajo. */}
+              <ChatQuickBar
+                chatId={selectedConversationId}
+                channelId={activeConversation.channelId}
+                contact={(() => {
+                  const contactId = activeConversation.contact_id ?? Number(activeConversation.contact?.id)
+                  return contactId ? { id: contactId, name: activeConversation.contact?.name ?? t("chats.contactFallback") } : null
+                })()}
+                value={{
+                  stageId: (loadedConversation ?? activeConversation).pipeline_stage_id,
+                  priorityId: (loadedConversation ?? activeConversation).contact?.priority_id ?? null,
+                  assigneeId: (loadedConversation ?? activeConversation).assigneeId,
+                  archived: (loadedConversation ?? activeConversation).archived,
+                }}
+                team={[]}
+                onChangeStage={(stage) => {
+                  chatHandlers.handleChangeStage(selectedConversationId)(stage)
+                  setCurrentConversation(prev => prev ? { ...prev, pipeline_stage_id: stage } : prev)
+                  // La lista también: el filtro de etapas lee de acá.
+                  setConversations(prev => prev.map(c => c.id === selectedConversationId ? { ...c, pipeline_stage_id: stage } : c))
+                }}
+                onOpportunityStagesChange={(chatId, stageIds) => {
+                  const known = conversations.find((c) => c.id === chatId)?.opportunity_stage_ids ?? []
+                  const changed = known.length !== stageIds.length || stageIds.some((id) => !known.includes(id))
+                  if (!changed) return
+                  setConversations(prev => prev.map(c => c.id === chatId ? { ...c, opportunity_stage_ids: stageIds } : c))
+                  refreshChatCounts()
+                }}
+                onChangePriority={(priority) => applyContactPriority(String(activeConversation.contact_id ?? activeConversation.contact?.id ?? ""), priority)}
+                onChangeAssignee={(assigneeId) => {
+                  chatHandlers.handleChangeAssignee(selectedConversationId)(assigneeId)
+                  // Actualizar currentConversation localmente
+                  setCurrentConversation(prev => prev ? { ...prev, assigneeId: String(assigneeId) } : prev)
+                }}
+                onToggleArchive={handleToggleArchive}
+                isUnread={Boolean(activeConversation.unread || (activeConversation.unread_count ?? 0) > 0 || activeConversation.manual_unread)}
+                onToggleReadStatus={() => handleToggleReadStatus(activeConversation.id)}
+                tags={loadedConversation?.tags || activeConversation.tags || []}
+                onTagsChange={handleConversationTagsChange}
               />
               {loadedConversation && (
                 <HumanHandoffBanner
@@ -2966,49 +3058,6 @@ export default function ChatsPage() {
                   refreshKey={systemEventsRefreshKey}
                 />
               )}
-              {/* Quick Bar */}
-              <ChatQuickBar
-                chatId={selectedConversationId}
-                channelId={activeConversation.channelId}
-                contact={(() => {
-                  const contactId = activeConversation.contact_id ?? Number(activeConversation.contact?.id)
-                  return contactId ? { id: contactId, name: activeConversation.contact?.name ?? t("chats.contactFallback") } : null
-                })()}
-                value={{
-                  stageId: (loadedConversation ?? activeConversation).pipeline_stage_id,
-                  priority: (loadedConversation ?? activeConversation).priority,
-                  assigneeId: (loadedConversation ?? activeConversation).assigneeId,
-                  archived: (loadedConversation ?? activeConversation).archived,
-                }}
-                team={[]}
-                onChangeStage={(stage) => {
-                  chatHandlers.handleChangeStage(selectedConversationId)(stage)
-                  setCurrentConversation(prev => prev ? { ...prev, pipeline_stage_id: stage } : prev)
-                  // La lista también: el filtro de etapas lee de acá.
-                  setConversations(prev => prev.map(c => c.id === selectedConversationId ? { ...c, pipeline_stage_id: stage } : c))
-                }}
-                onOpportunityStagesChange={(chatId, stageIds) => {
-                  const known = conversations.find((c) => c.id === chatId)?.opportunity_stage_ids ?? []
-                  const changed = known.length !== stageIds.length || stageIds.some((id) => !known.includes(id))
-                  if (!changed) return
-                  setConversations(prev => prev.map(c => c.id === chatId ? { ...c, opportunity_stage_ids: stageIds } : c))
-                  refreshChatCounts()
-                }}
-                onChangePriority={(priority) => {
-                  chatHandlers.handleChangePriority(selectedConversationId)(priority)
-                  setCurrentConversation(prev => prev ? { ...prev, priority } : prev)
-                }}
-                onChangeAssignee={(assigneeId) => {
-                  chatHandlers.handleChangeAssignee(selectedConversationId)(assigneeId)
-                  // Actualizar currentConversation localmente
-                  setCurrentConversation(prev => prev ? { ...prev, assigneeId: String(assigneeId) } : prev)
-                }}
-                onToggleArchive={handleToggleArchive}
-                isUnread={Boolean(activeConversation.unread || (activeConversation.unread_count ?? 0) > 0 || activeConversation.manual_unread)}
-                onToggleReadStatus={() => handleToggleReadStatus(activeConversation.id)}
-                tags={loadedConversation?.tags || activeConversation.tags || []}
-                onTagsChange={handleConversationTagsChange}
-              />
               {loadedConversation ? (
                 <MessageList
                   key={`thread-${selectedConversationId}`}

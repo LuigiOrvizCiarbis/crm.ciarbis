@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Download, Plus, Search, Upload, Wallet } from "lucide-react"
+import { Download, MoreHorizontal, Plus, Search, Upload, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -20,6 +20,18 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
+import { HeaderButton, HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** Orígenes filtrables; los usa el select del header y la hoja de filtros de teléfono. */
 export const CONTACT_SOURCES = [
@@ -90,7 +102,8 @@ export function ContactsCompactHeader({
     onSearch?.(value)
   }
 
-  return (
+  // Teléfono: la barra de siempre (no hay header global).
+  const mobileBar = (
     <div className="sticky top-0 z-40 border-b border-border bg-background">
       {/* Tablet y laptop (md a xl): dos filas, título + acciones arriba y búsqueda + filtros abajo. Con el sidebar abierto,
           en una sola fila el buscador quedaba de 50px. Teléfono y desktop ancho: una fila. */}
@@ -219,5 +232,95 @@ export function ContactsCompactHeader({
         </div>
       </div>
     </div>
+  )
+
+  // Tablet y desktop: todo dentro del header global, compacto para que entre desde 1366px:
+  // Contactos | buscador (se achica primero) | fuentes | Etiquetas | Etapas | Campos (ícono) | ⋯ | Nuevo contacto.
+  // En "⋯" quedan CSV y, con cobranzas, la audiencia.
+  return (
+    <PageHeader
+      title={t("contactsPage.title")}
+      search={
+        <HeaderSearch
+          value={searchQuery}
+          onChange={handleSearchChange}
+          placeholder={t("contactsPage.searchPlaceholder")}
+          ariaLabel={t("contactsPage.searchLabel")}
+          className="max-w-xs"
+        />
+      }
+      controls={
+        <>
+          <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
+            <SelectTrigger className="h-8 w-[8.5rem] shrink-0 gap-1.5 px-2.5 text-sm max-lg:w-[7rem] [&>span]:truncate" aria-label={t("contactsPage.filters.source")}>
+              <SelectValue placeholder={t("contactsPage.filters.source")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("contactsPage.filters.allSources")}</SelectItem>
+              {CONTACT_SOURCES.map((source) => (
+                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />
+          <StageFilterMenu
+            selected={stageFilterKeys}
+            onChange={(keys) => onStageFilter?.(keys)}
+            counts={stageCounts}
+            countsLoading={stageCountsLoading}
+            onOpenChange={onStageMenuOpenChange}
+            noneLabel={t("contactsPage.stage.filterNone")}
+            showSelection={false}
+            triggerClassName="h-8"
+          />
+          <CustomFieldFilterMenu
+            fields={contactFields}
+            value={customFilters}
+            onChange={(value) => onCustomFilters?.(value)}
+            compact
+            triggerClassName="size-8"
+          />
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t("contactsPage.actions.more")}>
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("contactsPage.actions.more")}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={onImportCSV}>
+                <Upload className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.importCsv")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onExportCSV}>
+                <Download className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.exportCsv")}
+              </DropdownMenuItem>
+              {billingAvailable && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>{t("contactsPage.filters.audience.label")}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={audience} onValueChange={(value) => onAudienceChange?.(value as ContactsAudience)}>
+                    <DropdownMenuRadioItem value="all">{t("contactsPage.filters.audience.all")}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="clients">
+                      <Wallet className="size-4" aria-hidden="true" />
+                      {t("contactsPage.filters.audience.clients")}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      }
+      actions={
+        <HeaderButton icon={Plus} label={t("contactsPage.actions.newContact")} labelFrom="xl" variant="default" onClick={onNewContact} />
+      }
+      mobile={mobileBar}
+    />
   )
 }

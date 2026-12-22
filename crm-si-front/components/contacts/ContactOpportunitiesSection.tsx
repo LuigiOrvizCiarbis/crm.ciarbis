@@ -41,9 +41,15 @@ export function ContactOpportunitiesSection({ contact, opportunities, onChange, 
     value: item.value,
     pipeline_id: item.pipeline_id,
     pipeline_stage_id: item.pipeline_stage?.id ?? null,
+    product_id: item.product_id ?? null,
+    product_name: item.product_name ?? null,
+    stage_set_at: item.stage_set_at ?? null,
+    status: item.status,
     created_at: item.created_at,
+    updated_at: item.updated_at,
     pipeline: { id: item.pipeline_id, name: item.pipeline_name },
   }))
+  const canUpdate = usePermission("opportunities.update")
 
   const handleMove = async (railItem: ChatOpportunity, stageId: number) => {
     const opportunity = opportunities.find((item) => item.id === railItem.id)
@@ -76,7 +82,12 @@ export function ContactOpportunitiesSection({ contact, opportunities, onChange, 
                 if (opportunity) actions.requestDelete?.(opportunity)
               }
             : undefined}
-          className="flex-col overflow-visible"
+          onProductSaved={canUpdate
+            ? (item, saved) => onChange((current) => current.map((candidate) => (
+                candidate.id === item.id ? { ...candidate, ...saved } : candidate
+              )))
+            : undefined}
+          className="w-fit max-w-full"
         />
       ) : !creating && (
         <div className="flex items-center justify-between gap-3">

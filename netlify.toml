@@ -1,0 +1,20 @@
+# Staging de Luigi (rama staging-luigi y las que salen de ella).
+# Prod NO usa este archivo: el front de prod se construye con Docker en el VPS.
+# El back de staging vive en Railway; las URLs y claves van como variables del
+# sitio en Netlify (API_INTERNAL_URL, NEXT_PUBLIC_REVERB_*), no acá.
+
+[build]
+  base = "crm-si-front"
+  command = "pnpm build"
+  # Relativo a la raíz del repo (así lo resuelve la CLI). Sin esto la CLI
+  # publica la raíz entera del repo como sitio estático.
+  publish = "crm-si-front/.next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Runtime de Next.js en Netlify (funciones para SSR, rutas /api y proxy.ts).
+# En builds de la UI de Netlify se agrega solo; con la CLI hay que declararlo.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

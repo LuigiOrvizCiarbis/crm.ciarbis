@@ -119,7 +119,17 @@ export interface Conversation {
   contact_id?: number
   // null en conversaciones de grupo (kind === "group"): un grupo no tiene un
   // contacto único, ver whatsapp-group-panel / conversation-header.
-  contact: {id: string, name: string, phone?: string, email?: string | null, avatar_url?: string | null, blocked_at?: string | null} | null
+  contact: {
+    id: string
+    name: string
+    phone?: string
+    email?: string | null
+    avatar_url?: string | null
+    blocked_at?: string | null
+    /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
+    priority_id?: number | null
+    priority?: ContactPriority | null
+  } | null
   kind?: "direct" | "group"
   group?: WhatsAppGroupSummary
   last_message: string
@@ -131,7 +141,6 @@ export interface Conversation {
   pipeline_stage_id?: number // Nuevo campo para etapas dinámicas
   /** Etapas de las oportunidades vinculadas al chat, de cualquier pipeline. */
   opportunity_stage_ids?: number[]
-  priority?: "baja" | "media" | "alta" | "hot"
   assigneeId?: number | string
   archived?: boolean,
   aiAutoreplyEnabled?: boolean,
@@ -155,6 +164,24 @@ export interface Conversation {
   adReferral?: AdReferral | null
   /** Ids de todos los anuncios por los que entró, no sólo el último: los usa el filtro por anuncio. */
   adIds?: string[]
+  /** Primer mensaje del cliente sin responder; null si está todo respondido. */
+  awaitingReplySince?: string | null
+  /** Última respuesta enviada al cliente. */
+  lastRepliedAt?: string | null
+}
+
+/**
+ * Prioridad del cliente, por tenant. Las de sistema (baja/media/alta/urgente)
+ * no se renombran ni se borran y su "va a Prioritarios" es fijo.
+ */
+export interface ContactPriority {
+  id: number
+  system_key: "baja" | "media" | "alta" | "urgente" | null
+  name: string
+  color: string
+  sort_order: number
+  goes_to_priority: boolean
+  is_system: boolean
 }
 
 export interface Tag {
@@ -168,7 +195,7 @@ export interface Tag {
 }
 
 /** Vistas de la bandeja de Chats. "review" es la bandeja de mails por revisar. */
-export type ConversationView = "inbox" | "unread" | "waiting" | "archived" | "review"
+export type ConversationView = "inbox" | "unread" | "waiting" | "priority" | "delayed" | "archived" | "review"
 
 export type FilterType = 
   | "todos" 

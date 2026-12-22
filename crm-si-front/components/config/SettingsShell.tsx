@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react"
 
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { SettingsHeadingLevelProvider } from "@/components/config/SettingsBlock"
 import {
   SETTINGS_ROOT,
@@ -28,14 +29,21 @@ export function SettingsIndex() {
       <BrandPilot />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 md:px-8 md:pt-10">
-          <header className="mb-6 md:mb-8">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              {t("settings.title")}
-            </h1>
-            <p className="mt-1.5 max-w-[68ch] text-pretty text-sm leading-6 text-muted-foreground">
-              {t("settings.page.description")}
-            </p>
-          </header>
+          {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+          <PageHeader
+            title={t("settings.title")}
+            description={t("settings.page.description")}
+            mobile={
+              <header className="mb-6">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  {t("settings.title")}
+                </h1>
+                <p className="mt-1.5 max-w-[68ch] text-pretty text-sm leading-6 text-muted-foreground">
+                  {t("settings.page.description")}
+                </p>
+              </header>
+            }
+          />
 
           {!hasHydrated ? (
             <IndexSkeleton />
@@ -158,6 +166,8 @@ export function SettingsPageView({ slug }: { slug: string }) {
   return (
     <SidebarLayout>
       <BrandPilot />
+      {/* En el header global va "Configuración" (sin h1: el título de cada página sigue en el contenido). */}
+      <PageHeader title={t("settings.title")} titleAs="p" mobile={null} />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl gap-10 px-4 md:px-8 xl:gap-16">
           <aside className="sticky top-0 hidden max-h-dvh w-52 shrink-0 self-start overflow-y-auto pb-10 pt-10 md:block">

@@ -44,6 +44,7 @@ import { LinkPreviewCard } from "./LinkPreviewCard"
 import { AudioPlayer } from "./AudioPlayer"
 import { CatalogMessageCard, isCatalogInteractive } from "./CatalogMessageCard"
 import { FlowMessageCard } from "./FlowMessageCard"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 
 export interface TranslationState {
   content?: string
@@ -133,6 +134,7 @@ export const MessageBubble = memo(function MessageBubble({
   onExplainAiRating,
 }: MessageBubbleProps) {
   const { t, language } = useTranslation()
+  const bubbleAppearance = useChatAppearanceStore((state) => state.bubbles)
   const [showOriginal, setShowOriginal] = useState(false)
   const [askingAiReason, setAskingAiReason] = useState(false)
   const aiReasonTitleId = useId()
@@ -377,18 +379,25 @@ export const MessageBubble = memo(function MessageBubble({
   // nativa, sin relleno y con borde del canal, para no confundirse nunca con un agente.
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
+  // Con un color de "Apariencia" para los enviados, todo lo que manda el equipo (vos u otro
+  // agente) va en ese color; quién lo escribió lo sigue diciendo el nombre arriba del globo.
+  const paintsTeamOutgoing = !isDeleted && isOtherAgent && !!bubbleAppearance.outgoing
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
     : nativeApp
       ? `border ${nativeApp.outline}`
-      : isMine
+      : isMine || paintsTeamOutgoing
         ? "bg-primary text-primary-foreground"
         : isOtherAgent
           ? senderTint
           : isBot
             ? "border border-ai/30 bg-ai/10"
             : "bg-muted"
-  const onAccent = isMine && !isDeleted
+  const onAccent = (isMine || paintsTeamOutgoing) && !isDeleted
+  // Colores elegidos en "Apariencia": los enviados por el equipo y el del cliente. La IA y la
+  // app nativa conservan su color para seguir distinguiéndose.
+  const isPlainIncoming = !isDeleted && !nativeApp && !isMine && !isOtherAgent && !isBot
+  const appearanceStyle = onAccent ? bubbleAppearance.outgoing : isPlainIncoming ? bubbleAppearance.incoming : undefined
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -605,7 +614,7 @@ export const MessageBubble = memo(function MessageBubble({
               ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background transition-shadow motion-reduce:transition-none"
               : ""
           }`}
-          style={authorHueStyle}
+          style={appearanceStyle ? { ...authorHueStyle, ...appearanceStyle } : authorHueStyle}
           {...bubbleTouchHandlers}
         >
           {isBot && (
@@ -618,7 +627,7 @@ export const MessageBubble = memo(function MessageBubble({
           {authorLabel && isFirstOfGroup && (
             <div
               className={`mb-0.5 text-[11px] font-semibold ${
-                isOtherAgent ? senderInk : onAccent ? "text-primary-foreground/80" : "text-muted-foreground"
+                onAccent ? "text-primary-foreground/80" : isOtherAgent ? senderInk : "text-muted-foreground"
               }`}
             >
               {authorLabel}

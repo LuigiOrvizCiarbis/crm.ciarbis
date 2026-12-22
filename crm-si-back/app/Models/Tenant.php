@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -17,6 +18,7 @@ class Tenant extends Model
         'trial_ends_at',
         'timezone',
         'navigation_labels',
+        'sidebar_width',
         'owner_role_id',
         'status',
         'deletion_scheduled_at',
@@ -24,6 +26,7 @@ class Tenant extends Model
         'response_time_goal_minutes',
         'cycle_time_goal_days',
         'revenue_goal_monthly',
+        'chat_delay_minutes',
     ];
 
     protected $casts = [
@@ -36,6 +39,8 @@ class Tenant extends Model
         'response_time_goal_minutes' => 'integer',
         'cycle_time_goal_days' => 'integer',
         'revenue_goal_monthly' => 'decimal:2',
+        'chat_delay_minutes' => 'integer',
+        'sidebar_width' => 'integer',
     ];
 
     protected static function booted(): void
@@ -62,7 +67,15 @@ class Tenant extends Model
                 'created_at' => $now,
                 'updated_at' => $now,
             ], PipelineStage::defaultBlueprint()));
+
+            ContactPriority::ensureDefaultsFor($tenant->id);
         });
+    }
+
+    /** Minutos de espera del cliente para que el chat pase a "Demorados". */
+    public function chatDelayMinutes(): int
+    {
+        return (int) ($this->chat_delay_minutes ?? ConversationReplyState::DEFAULT_DELAY_MINUTES);
     }
 
     public function pipelines(): HasMany
