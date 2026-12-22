@@ -2,20 +2,26 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ChannelType;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\WhatsAppTemplate;
+use App\Rules\TemplateHeaderMediaLinks;
 use App\Services\MessageForwarder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Chats › Reenviar un mensaje o archivo a uno o varios chats.
  *
  * - POST messages/{message}/forward/check: sin enviar nada, dice por cada chat
- *   si se puede y, si no, por qué (ventana de 24 h, formato, permisos…).
- * - POST messages/{message}/forward: reenvía; responde 200 con el resultado de
- *   cada chat (los que fallan no frenan a los otros).
+ *   si se puede, si necesita plantilla (WhatsApp fuera de las 24 h) y, si no se
+ *   puede, por qué (formato, permisos, Instagram/Messenger fuera de ventana…).
+ * - POST messages/{message}/forward: reenvía; a los chats fuera de las 24 h les
+ *   manda la plantilla elegida para su canal (templates[]). Responde 200 con el
+ *   resultado de cada chat (los que fallan no frenan a los otros).
  */
 class MessageForwardController extends Controller
 {
@@ -26,11 +32,21 @@ class MessageForwardController extends Controller
         [$source, $targets, $missing] = $this->resolve($request, $message);
         $sourceProblem = $this->forwarder->sourceProblem($source);
 
-        $results = $targets->map(fn (Conversation $target) => [
-            'conversation_id' => $target->id,
-            'ok' => ($problem = $sourceProblem ?? $this->forwarder->targetProblem($source, $target, $request->user())) === null,
-            'error' => $problem,
-        ])->values()->all();
+        $results = $targets->map(function (Conversation $target) use ($source, $sourceProblem, $request) {
+            $status = $sourceProblem !== null
+                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false]
+                : $this->forwarder->targetStatus($source, $target, $request->user());
+
+            return [
+                'conversation_id' => $target->id,
+                'ok' => $status['problem'] === null,
+                'error' => $status['problem'],
+                // Fuera de las 24 h de WhatsApp: va con una plantilla de este canal.
+                'needs_template' => $status['needs_template'],
+                'outside_window' => $status['outside_window'],
+                'channel_id' => $target->channel_id,
+            ];
+        })->values()->all();
 
         return response()->json(['data' => [
             'source_error' => $sourceProblem,
@@ -45,11 +61,54 @@ class MessageForwardController extends Controller
             return response()->json(['message' => $problem], 422);
         }
 
+        $templates = $this->resolveTemplates($request, $targets);
+
         $results = array_map(fn (array $result) => isset($result['message'])
-            ? ['conversation_id' => $result['conversation_id'], 'ok' => true, 'message_id' => $result['message']->id]
-            : $result, $this->forwarder->forward($source, $targets, $request->user()));
+            ? ['conversation_id' => $result['conversation_id'], 'ok' => true, 'via' => $result['via'] ?? 'forward', 'message_id' => $result['message']->id]
+            : $result, $this->forwarder->forward($source, $targets, $request->user(), $templates));
 
         return response()->json(['data' => ['results' => array_merge($results, $missing)]]);
+    }
+
+    /**
+     * Plantillas elegidas para los chats de WhatsApp fuera de las 24 h, una por canal.
+     * Cada una tiene que estar aprobada y ser de la cuenta de WhatsApp de ese canal.
+     *
+     * @param  \Illuminate\Support\Collection<int, Conversation>  $targets
+     * @return array<int, array{template: WhatsAppTemplate, components: array<int, mixed>}>
+     */
+    private function resolveTemplates(Request $request, $targets): array
+    {
+        $data = $request->validate([
+            'templates' => 'sometimes|array|max:'.MessageForwarder::MAX_TARGETS,
+            'templates.*.channel_id' => 'required|integer|distinct',
+            'templates.*.template_id' => 'required|integer',
+            'templates.*.components' => ['nullable', 'array', new TemplateHeaderMediaLinks],
+            'templates.*.components.*.type' => 'sometimes|string',
+            'templates.*.components.*.parameters' => 'sometimes|array',
+        ]);
+        if (empty($data['templates'])) {
+            return [];
+        }
+
+        $channels = $targets->pluck('channel', 'channel_id')->filter();
+        $resolved = [];
+        foreach ($data['templates'] as $i => $choice) {
+            $channel = $channels->get((int) $choice['channel_id']);
+            $template = $channel ? WhatsAppTemplate::query()->find($choice['template_id']) : null;
+
+            if ($channel === null || $channel->type !== ChannelType::WHATSAPP
+                || $template === null || $template->whatsapp_config_id !== $channel->whatsapp_config_id) {
+                throw ValidationException::withMessages(["templates.{$i}.template_id" => 'La plantilla no es de la cuenta de WhatsApp de esos chats.']);
+            }
+            if (! $template->status->isApproved()) {
+                throw ValidationException::withMessages(["templates.{$i}.template_id" => "La plantilla «{$template->name}» no está aprobada."]);
+            }
+
+            $resolved[(int) $choice['channel_id']] = ['template' => $template, 'components' => $choice['components'] ?? []];
+        }
+
+        return $resolved;
     }
 
     /**

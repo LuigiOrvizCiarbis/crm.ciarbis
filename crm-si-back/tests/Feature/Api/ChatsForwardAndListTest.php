@@ -6,6 +6,8 @@ use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Enums\SenderType;
+use App\Enums\TemplateCategory;
+use App\Enums\TemplateStatus;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\ContactPriority;
@@ -15,6 +17,8 @@ use App\Models\Message;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WhatsAppConfig;
+use App\Models\WhatsAppTemplate;
+use App\Services\MessageForwarder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -76,7 +80,7 @@ class ChatsForwardAndListTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    public function test_whatsapp_chat_with_closed_24h_window_is_rejected_with_the_reason_and_others_still_go(): void
+    public function test_whatsapp_chat_outside_24h_needs_a_template_and_others_still_go(): void
     {
         $source = $this->conversation(ChannelType::WHATSAPP);
         $message = $this->outboundText($source, 'Hola');
@@ -86,15 +90,79 @@ class ChatsForwardAndListTest extends TestCase
         $this->postJson("/api/messages/{$message->id}/forward/check", ['conversation_ids' => [$open->id, $closed->id]])
             ->assertOk()
             ->assertJsonPath('data.results.0.ok', true)
-            ->assertJsonPath('data.results.1.ok', false)
-            ->assertJsonPath('data.results.1.error', fn (string $error) => str_contains($error, '24 horas'));
+            ->assertJsonPath('data.results.0.needs_template', false)
+            ->assertJsonPath('data.results.0.outside_window', false)
+            ->assertJsonPath('data.results.1.ok', true)
+            ->assertJsonPath('data.results.1.needs_template', true)
+            ->assertJsonPath('data.results.1.channel_id', $closed->channel_id);
         Http::assertNothingSent();
 
+        // Sin plantilla elegida, el de fuera de las 24 h vuelve con el motivo y el otro sale igual.
         $this->postJson("/api/messages/{$message->id}/forward", ['conversation_ids' => [$open->id, $closed->id]])
             ->assertOk()
             ->assertJsonPath('data.results.0.ok', true)
-            ->assertJsonPath('data.results.1.ok', false);
+            ->assertJsonPath('data.results.1.ok', false)
+            ->assertJsonPath('data.results.1.error', MessageForwarder::NEEDS_TEMPLATE);
         $this->assertSame(0, Message::query()->where('conversation_id', $closed->id)->where('direction', MessageDirection::OUTBOUND)->count());
+    }
+
+    public function test_chat_outside_24h_gets_the_chosen_template_with_its_variables(): void
+    {
+        $source = $this->conversation(ChannelType::WHATSAPP);
+        $message = $this->outboundText($source, 'Promo de diciembre');
+        $open = $this->conversation(ChannelType::WHATSAPP);
+        $closed = $this->conversation(ChannelType::WHATSAPP, inboundAt: now()->subDays(3));
+        $template = $this->approvedTemplate($closed);
+
+        $this->postJson("/api/messages/{$message->id}/forward", [
+            'conversation_ids' => [$open->id, $closed->id],
+            'templates' => [[
+                'channel_id' => $closed->channel_id,
+                'template_id' => $template->id,
+                'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => 'Marta']]]],
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('data.results.0.via', 'forward')
+            ->assertJsonPath('data.results.1.ok', true)
+            ->assertJsonPath('data.results.1.via', 'template');
+
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/messages')
+            && $request['type'] === 'template'
+            && $request['template']['name'] === 'promo_diciembre'
+            && $request['template']['components'][0]['parameters'][0]['text'] === 'Marta');
+        $sent = Message::query()->where('conversation_id', $closed->id)->where('direction', MessageDirection::OUTBOUND)->firstOrFail();
+        $this->assertStringContainsString('Marta', $sent->content);
+    }
+
+    public function test_template_from_another_whatsapp_account_or_not_approved_is_rejected(): void
+    {
+        $source = $this->conversation(ChannelType::WHATSAPP);
+        $message = $this->outboundText($source, 'Hola');
+        $closed = $this->conversation(ChannelType::WHATSAPP, inboundAt: now()->subDays(3));
+        $foreign = $this->approvedTemplate($this->conversation(ChannelType::WHATSAPP));
+        $pending = $this->approvedTemplate($closed, ['status' => TemplateStatus::Pending, 'name' => 'pendiente']);
+
+        foreach ([$foreign, $pending] as $template) {
+            $this->postJson("/api/messages/{$message->id}/forward", [
+                'conversation_ids' => [$closed->id],
+                'templates' => [['channel_id' => $closed->channel_id, 'template_id' => $template->id]],
+            ])->assertUnprocessable()->assertJsonValidationErrors('templates.0.template_id');
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_instagram_outside_its_window_stays_disabled_with_the_reason(): void
+    {
+        $source = $this->conversation(ChannelType::WHATSAPP);
+        $message = $this->outboundText($source, 'Hola');
+        $instagram = $this->conversation(ChannelType::INSTAGRAM, inboundAt: now()->subDays(10));
+
+        $this->postJson("/api/messages/{$message->id}/forward/check", ['conversation_ids' => [$instagram->id]])
+            ->assertOk()
+            ->assertJsonPath('data.results.0.ok', false)
+            ->assertJsonPath('data.results.0.needs_template', false)
+            ->assertJsonPath('data.results.0.outside_window', true)
+            ->assertJsonPath('data.results.0.error', fn (?string $error) => is_string($error) && $error !== '');
     }
 
     public function test_forwards_a_document_copying_the_file(): void
@@ -140,15 +208,42 @@ class ChatsForwardAndListTest extends TestCase
             ->assertJsonPath('data.results.0.error', 'Instagram sólo admite documentos PDF.');
     }
 
-    public function test_video_is_not_forwardable_and_unknown_chats_are_reported(): void
+    public function test_forwards_a_video_respecting_each_channel_format(): void
     {
         $source = $this->conversation(ChannelType::WHATSAPP);
-        $message = $this->message($source, ['message_type' => MessageType::Video, 'media_url' => '/storage/a.mp4']);
-        $target = $this->conversation(ChannelType::WHATSAPP);
+        $mp4 = $this->video($source, 'demo.mp4', 'video/mp4');
+        $mov = $this->video($source, 'demo.mov', 'video/quicktime');
+        $whatsapp = $this->conversation(ChannelType::WHATSAPP);
+        $instagram = $this->conversation(ChannelType::INSTAGRAM);
 
-        $this->postJson("/api/messages/{$message->id}/forward", ['conversation_ids' => [$target->id]])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'Todavía no se pueden reenviar videos.');
+        $this->postJson("/api/messages/{$mp4->id}/forward", ['conversation_ids' => [$whatsapp->id, $instagram->id]])
+            ->assertOk()
+            ->assertJsonPath('data.results.0.ok', true)
+            ->assertJsonPath('data.results.1.ok', true);
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/messages') && ($request->data()['type'] ?? null) === 'video');
+        Http::assertSent(fn (Request $request) => ($request->data()['message']['attachment']['type'] ?? null) === 'video');
+        $copy = Message::query()->where('conversation_id', $whatsapp->id)->where('direction', MessageDirection::OUTBOUND)->firstOrFail();
+        $this->assertSame(MessageType::Video, $copy->message_type);
+        $this->assertSame($mp4->id, $copy->forwarded_from_message_id);
+
+        // MOV: Instagram sí, WhatsApp no (sólo MP4 o 3GP).
+        $this->postJson("/api/messages/{$mov->id}/forward/check", ['conversation_ids' => [$whatsapp->id, $instagram->id]])
+            ->assertOk()
+            ->assertJsonPath('data.results.0.error', 'WhatsApp sólo admite videos MP4 o 3GP.')
+            ->assertJsonPath('data.results.1.ok', true);
+    }
+
+    public function test_video_over_the_whatsapp_limit_is_rejected_and_unknown_chats_are_reported(): void
+    {
+        $source = $this->conversation(ChannelType::WHATSAPP);
+        $big = $this->video($source, 'largo.mp4', 'video/mp4', 17 * 1024 * 1024);
+        $whatsapp = $this->conversation(ChannelType::WHATSAPP);
+        $instagram = $this->conversation(ChannelType::INSTAGRAM);
+
+        $this->postJson("/api/messages/{$big->id}/forward/check", ['conversation_ids' => [$whatsapp->id, $instagram->id]])
+            ->assertOk()
+            ->assertJsonPath('data.results.0.error', 'WhatsApp admite videos de hasta 16 MB.')
+            ->assertJsonPath('data.results.1.ok', true);
 
         $text = $this->outboundText($source, 'Hola');
         $this->postJson("/api/messages/{$text->id}/forward/check", ['conversation_ids' => [999999]])
@@ -240,6 +335,36 @@ class ChatsForwardAndListTest extends TestCase
         $this->receiveInbound($conversation, $inboundAt);
 
         return $conversation->fresh(['contact', 'channel']);
+    }
+
+    private function video(Conversation $conversation, string $name, string $mime, int $bytes = 2048): Message
+    {
+        $path = "messages/{$this->tenant->id}/".uniqid().'/'.$name;
+        Storage::disk('public')->put($path, str_repeat('v', $bytes));
+
+        return $this->message($conversation, [
+            'message_type' => MessageType::Video,
+            'content' => $name,
+            'media_url' => '/storage/'.$path,
+            'media_mime_type' => $mime,
+            'media_filename' => $name,
+        ]);
+    }
+
+    /** @param  array<string, mixed>  $overrides */
+    private function approvedTemplate(Conversation $conversation, array $overrides = []): WhatsAppTemplate
+    {
+        return WhatsAppTemplate::create($overrides + [
+            'tenant_id' => $this->tenant->id,
+            'whatsapp_config_id' => $conversation->channel->whatsapp_config_id,
+            'external_id' => 'TPL_'.uniqid(),
+            'name' => 'promo_diciembre',
+            'language' => 'es_AR',
+            'category' => TemplateCategory::Marketing,
+            'status' => TemplateStatus::Approved,
+            'components' => [['type' => 'BODY', 'text' => 'Hola {{1}}, tenemos novedades para vos.']],
+            'synced_at' => now(),
+        ]);
     }
 
     private function outboundText(Conversation $conversation, string $content): Message

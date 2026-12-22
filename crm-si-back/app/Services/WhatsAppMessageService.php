@@ -456,6 +456,80 @@ class WhatsAppMessageService
     }
 
     /**
+     * Video (MP4/3GP hasta 16 MB; OutboundVideo lo valida antes). Se sube a /media
+     * igual que la imagen y sale con su pie de foto si tiene.
+     */
+    public function sendVideoMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $mimeType, 'video');
+
+        $video = ['id' => $whatsappMediaId];
+        if ($caption) {
+            $video['caption'] = $caption;
+        }
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(15)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'video',
+                'video' => $video,
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando video por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => $caption ?? '',
+            'message_type' => MessageType::Video,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => basename($localMediaPath),
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '🎥 '.($caption ?: 'Video'),
+            // Handoff: si un humano responde, el bot se apaga en esta conversación.
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound video message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
      * Documento (PDF, Excel, PowerPoint, CSV). El cliente lo recibe con el
      * nombre del archivo: OutboundDocument lo guarda con su nombre original,
      * así que basename() del path es ese nombre.

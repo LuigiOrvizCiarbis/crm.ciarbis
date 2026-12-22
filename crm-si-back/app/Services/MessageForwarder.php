@@ -4,21 +4,26 @@ namespace App\Services;
 
 use App\Enums\ChannelType;
 use App\Enums\MessageType;
+use App\Exceptions\ContactBlockedException;
 use App\Exceptions\MetaApiException;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Models\WhatsAppTemplate;
 use App\Support\OutboundDocument;
+use App\Support\OutboundVideo;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Chats › Reenviar: manda una copia de un mensaje (texto, imagen, documento,
+ * Chats › Reenviar: manda una copia de un mensaje (texto, imagen, video, documento,
  * audio o contactos) a otros chats. Cada destino usa el transporte y las reglas
- * de su canal, igual que un envío a mano: ventana de 24 h de WhatsApp, tag
- * HUMAN_AGENT de Instagram/Messenger, formatos de documento y audio admitidos.
+ * de su canal, igual que un envío a mano: tag HUMAN_AGENT de Instagram/Messenger,
+ * formatos y pesos de documento, audio y video admitidos.
+ * Los chats de WhatsApp fuera de las 24 h reciben, en vez de la copia, la plantilla
+ * aprobada que eligió el usuario (con sus variables).
  * Un destino que no se puede no frena a los demás: vuelve con el motivo.
  */
 class MessageForwarder
@@ -26,14 +31,19 @@ class MessageForwarder
     /** Tope de destinos por reenvío (como WhatsApp: hasta 5 chats; acá un poco más). */
     public const MAX_TARGETS = 20;
 
-    private const FORWARDABLE_TYPES = [MessageType::Text, MessageType::Image, MessageType::Document, MessageType::Audio, MessageType::Contacts];
+    private const FORWARDABLE_TYPES = [MessageType::Text, MessageType::Image, MessageType::Video, MessageType::Document, MessageType::Audio, MessageType::Contacts];
+
+    private const MEDIA_TYPES = [MessageType::Image, MessageType::Video, MessageType::Document, MessageType::Audio];
 
     private const INSTAGRAM_AUDIO_MIMES = ['audio/aac', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav'];
+
+    public const NEEDS_TEMPLATE = 'Está fuera de las 24 h de WhatsApp: elegí una plantilla para este chat.';
 
     public function __construct(
         private OutboundMessageSender $sender,
         private MessagingWindowService $messagingWindow,
         private WhatsAppMessageService $whatsAppService,
+        private WhatsAppTemplateService $templateService,
     ) {}
 
     /** Motivo por el que el mensaje no se puede reenviar a ningún lado; null si se puede. */
@@ -47,7 +57,6 @@ class MessageForwarder
         }
         if (! in_array($source->message_type, self::FORWARDABLE_TYPES, true)) {
             return match ($source->message_type) {
-                MessageType::Video => 'Todavía no se pueden reenviar videos.',
                 MessageType::Sticker => 'Los stickers no se pueden reenviar.',
                 default => 'Este tipo de mensaje no se puede reenviar.',
             };
@@ -63,21 +72,59 @@ class MessageForwarder
     }
 
     /**
-     * Motivo por el que no se puede reenviar a este chat; null si se puede.
-     * No llama a Meta: sólo las reglas que se conocen antes de enviar.
+     * Cómo se puede reenviar a este chat. No llama a Meta: sólo las reglas que se conocen
+     * antes de enviar.
+     *
+     * - problem: motivo por el que no se puede (null si se puede).
+     * - needs_template: chat individual de WhatsApp fuera de las 24 h: el mensaje no puede
+     *   salir, pero sí una plantilla aprobada que elige el usuario.
+     * - outside_window: el chat está fuera de su ventana de mensajería (con o sin plantilla
+     *   posible); el selector lo muestra en la sección de abajo.
+     *
+     * @return array{problem: ?string, needs_template: bool, outside_window: bool}
      */
-    public function targetProblem(Message $source, Conversation $target, User $user): ?string
+    public function targetStatus(Message $source, Conversation $target, User $user): array
     {
+        $fail = fn (string $problem, bool $outside = false) => ['problem' => $problem, 'needs_template' => false, 'outside_window' => $outside];
+
         if (! Gate::forUser($user)->allows('sendMessage', $target)) {
-            return 'No tenés permiso para escribir en este chat.';
+            return $fail('No tenés permiso para escribir en este chat.');
         }
         if ($target->contact?->blocked_at !== null) {
-            return 'El contacto está bloqueado.';
+            return $fail('El contacto está bloqueado.');
         }
         if (! $this->sender->supports($target)) {
-            return 'Este canal no admite el envío de mensajes desde el CRM.';
+            return $fail('Este canal no admite el envío de mensajes desde el CRM.');
         }
 
+        try {
+            $this->messagingWindow->tagForHumanSend($target);
+        } catch (MetaApiException $e) {
+            // Instagram/Messenger no tienen plantillas, y a un grupo de WhatsApp no se le manda una.
+            if ($target->channel?->type !== ChannelType::WHATSAPP || $target->isGroup()) {
+                return $fail($e->userMessage(), true);
+            }
+            if (! Gate::forUser($user)->allows('send', WhatsAppTemplate::class)) {
+                return $fail('Está fuera de las 24 h y no tenés permiso para enviar plantillas.', true);
+            }
+
+            return ['problem' => null, 'needs_template' => true, 'outside_window' => true];
+        }
+
+        return ['problem' => $this->formatProblem($source, $target), 'needs_template' => false, 'outside_window' => false];
+    }
+
+    /** Motivo por el que no se puede reenviar a este chat tal cual (sin plantilla); null si se puede. */
+    public function targetProblem(Message $source, Conversation $target, User $user): ?string
+    {
+        $status = $this->targetStatus($source, $target, $user);
+
+        return $status['needs_template'] ? self::NEEDS_TEMPLATE : $status['problem'];
+    }
+
+    /** Formatos que admite el canal del chat para el tipo de mensaje. */
+    private function formatProblem(Message $source, Conversation $target): ?string
+    {
         $channelType = $target->channel?->type;
         if ($source->message_type === MessageType::Contacts && ($channelType !== ChannelType::WHATSAPP || $target->isGroup())) {
             return 'Los contactos sólo se pueden reenviar a chats individuales de WhatsApp.';
@@ -92,11 +139,8 @@ class MessageForwarder
             && ! in_array($source->media_mime_type, self::INSTAGRAM_AUDIO_MIMES, true)) {
             return 'Instagram no admite este formato de audio.';
         }
-
-        try {
-            $this->messagingWindow->tagForHumanSend($target);
-        } catch (MetaApiException $e) {
-            return $e->userMessage();
+        if ($source->message_type === MessageType::Video) {
+            return OutboundVideo::rejectionFor($channelType, $source->media_mime_type, $this->sourceBytes($source));
         }
 
         return null;
@@ -105,16 +149,28 @@ class MessageForwarder
     /**
      * Reenvía a cada destino. Devuelve, por chat, el mensaje creado o el motivo del rechazo.
      *
+     * Los chats de WhatsApp fuera de las 24 h reciben la plantilla elegida para su canal
+     * ($templates por channel_id); sin plantilla elegida vuelven con el motivo.
+     *
      * @param  iterable<Conversation>  $targets
-     * @return list<array{conversation_id: int, ok: bool, message?: Message, error?: string}>
+     * @param  array<int, array{template: WhatsAppTemplate, components: array<int, mixed>}>  $templates
+     * @return list<array{conversation_id: int, ok: bool, via?: string, message?: Message, error?: string}>
      */
-    public function forward(Message $source, iterable $targets, User $user): array
+    public function forward(Message $source, iterable $targets, User $user, array $templates = []): array
     {
         $results = [];
         foreach ($targets as $target) {
-            $problem = $this->sourceProblem($source) ?? $this->targetProblem($source, $target, $user);
-            if ($problem !== null) {
-                $results[] = ['conversation_id' => $target->id, 'ok' => false, 'error' => $problem];
+            $status = ($sourceProblem = $this->sourceProblem($source)) !== null
+                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false]
+                : $this->targetStatus($source, $target, $user);
+            if ($status['problem'] !== null) {
+                $results[] = ['conversation_id' => $target->id, 'ok' => false, 'error' => $status['problem']];
+
+                continue;
+            }
+
+            if ($status['needs_template']) {
+                $results[] = $this->sendTemplate($target, $templates[(int) $target->channel_id] ?? null, $user);
 
                 continue;
             }
@@ -124,7 +180,7 @@ class MessageForwarder
                 // Update directo: el modelo devuelto trae atributos armados para el broadcast (p. ej. sender) que no son columnas.
                 Message::query()->whereKey($message->id)->update(['forwarded_from_message_id' => $source->id]);
                 $message->setAttribute('forwarded_from_message_id', $source->id);
-                $results[] = ['conversation_id' => $target->id, 'ok' => true, 'message' => $message];
+                $results[] = ['conversation_id' => $target->id, 'ok' => true, 'via' => 'forward', 'message' => $message];
             } catch (MetaApiException $e) {
                 $results[] = ['conversation_id' => $target->id, 'ok' => false, 'error' => $e->userMessage()];
             } catch (\InvalidArgumentException $e) {
@@ -140,6 +196,38 @@ class MessageForwarder
         }
 
         return $results;
+    }
+
+    /**
+     * Plantilla para un chat de WhatsApp fuera de las 24 h. Las variables con datos del
+     * contacto ({{nombre}}, teléfono) se resuelven por chat en WhatsAppTemplateService.
+     *
+     * @param  array{template: WhatsAppTemplate, components: array<int, mixed>}|null  $choice
+     * @return array{conversation_id: int, ok: bool, via?: string, message?: Message, error?: string}
+     */
+    private function sendTemplate(Conversation $target, ?array $choice, User $user): array
+    {
+        if ($choice === null) {
+            return ['conversation_id' => $target->id, 'ok' => false, 'error' => self::NEEDS_TEMPLATE];
+        }
+
+        try {
+            $message = $this->templateService->sendTemplateMessage($target, $choice['template'], $choice['components'], $user);
+
+            return ['conversation_id' => $target->id, 'ok' => true, 'via' => 'template', 'message' => $message];
+        } catch (ContactBlockedException) {
+            return ['conversation_id' => $target->id, 'ok' => false, 'error' => 'El contacto está bloqueado.'];
+        } catch (\InvalidArgumentException $e) {
+            return ['conversation_id' => $target->id, 'ok' => false, 'error' => $e->getMessage()];
+        } catch (\RuntimeException $e) {
+            Log::warning('No se pudo enviar la plantilla al reenviar', [
+                'conversation_id' => $target->id,
+                'template_id' => $choice['template']->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['conversation_id' => $target->id, 'ok' => false, 'error' => 'WhatsApp rechazó la plantilla. Revisá que esté aprobada y sus variables.'];
+        }
     }
 
     private function sendCopy(Message $source, Conversation $target, User $user): Message
@@ -190,7 +278,14 @@ class MessageForwarder
 
     private function isMedia(Message $source): bool
     {
-        return in_array($source->message_type, [MessageType::Image, MessageType::Document, MessageType::Audio], true);
+        return in_array($source->message_type, self::MEDIA_TYPES, true);
+    }
+
+    private function sourceBytes(Message $source): ?int
+    {
+        $path = $this->sourcePath($source);
+
+        return $path === null ? null : Storage::disk('public')->size($path);
     }
 
     /** Ruta en el disco `public` del adjunto, si existe. */
