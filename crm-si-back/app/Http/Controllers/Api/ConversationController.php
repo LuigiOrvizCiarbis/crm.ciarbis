@@ -51,7 +51,7 @@ class ConversationController extends Controller
                 'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
                 'contact.priority',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
-                'channel:id,name,type,instagram_config_id,messenger_config_id',
+                'channel:id,name,type,status,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
                 'channel.facebookConfig:id,page_id',
                 'tags',
@@ -204,7 +204,7 @@ class ConversationController extends Controller
         $conversation = Conversation::with([
             'contact:id,name,phone,email,avatar_path,blocked_at,priority_id',
             'contact.priority',
-            'channel:id,name,type,instagram_config_id,messenger_config_id',
+            'channel:id,name,type,status,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',
             'tags',

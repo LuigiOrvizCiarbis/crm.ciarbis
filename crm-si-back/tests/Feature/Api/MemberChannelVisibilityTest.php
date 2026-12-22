@@ -61,6 +61,7 @@ class MemberChannelVisibilityTest extends TestCase
         $this->assertNotNull($channel, 'La conversación tiene que traer su canal para armar el menú "Canales".');
         $this->assertSame($mine->id, $channel['id']);
         $this->assertSame('Ventas', $channel['name']);
+        $this->assertSame('active', $channel['status'], 'Sin el estado, el menú "Canales" lo muestra como desconectado.');
         $this->assertNotContains('Mayoristas', $conversations->pluck('channel.name')->all());
     }
 }
