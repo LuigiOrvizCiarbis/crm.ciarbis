@@ -5,6 +5,7 @@ import { saveSidebarPreference } from "@/hooks/useAppSidebar"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_VAR, clampSidebarWidth } from "@/lib/sidebar-width"
+import { showWidthLabel } from "@/lib/resize-width-label"
 
 const KEYBOARD_STEP = 16
 
@@ -28,6 +29,7 @@ export function SidebarResizeHandle({ width, targetId }: { width: number; target
     const left = target.getBoundingClientRect().left
     let next = width
     let moved = false
+    const label = showWidthLabel(target, width)
     target.dataset.resizing = "true"
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
@@ -36,11 +38,13 @@ export function SidebarResizeHandle({ width, targetId }: { width: number; target
       moved = true
       next = clampSidebarWidth(moveEvent.clientX - left)
       target.style.setProperty(SIDEBAR_WIDTH_VAR, `${next}px`)
+      label.update(next)
     }
     const stop = () => {
       document.removeEventListener("pointermove", move)
       document.removeEventListener("pointerup", stop)
       document.removeEventListener("pointercancel", stop)
+      label.remove()
       delete target.dataset.resizing
       document.body.style.cursor = ""
       document.body.style.userSelect = ""
@@ -68,7 +72,7 @@ export function SidebarResizeHandle({ width, targetId }: { width: number; target
       aria-valuemax={SIDEBAR_WIDTH_MAX}
       aria-valuenow={width}
       tabIndex={0}
-      title={t("shell.sidebarResizeHint")}
+      title={t("shell.sidebarResizeHint", { width })}
       onPointerDown={start}
       onKeyDown={onKeyDown}
       onDoubleClick={() => saveSidebarPreference({ width: null }, onError)}

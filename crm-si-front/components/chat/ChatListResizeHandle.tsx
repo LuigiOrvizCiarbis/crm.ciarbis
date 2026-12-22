@@ -5,6 +5,7 @@ import { saveSidebarPreference } from "@/hooks/useAppSidebar"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import { CHAT_LIST_WIDTH_MAX, CHAT_LIST_WIDTH_MIN, CHAT_LIST_WIDTH_VAR, clampChatListWidth } from "@/lib/chat-list-width"
+import { showWidthLabel } from "@/lib/resize-width-label"
 
 const KEYBOARD_STEP = 16
 
@@ -14,12 +15,13 @@ const KEYBOARD_STEP = 16
  * CSS directo en el DOM (sin re-render) y al soltar se guarda como preferencia del usuario.
  * Doble clic: vuelve al ancho de fábrica. Flechas izquierda/derecha: de a 16 px.
  */
-export function ChatListResizeHandle({ targetId }: { targetId: string }) {
+export function ChatListResizeHandle({ targetId, width }: { targetId: string; width?: number | null }) {
   const { t } = useTranslation()
   const { addToast } = useToast()
   const onError = (message: string) => addToast({ type: "error", title: t("shell.chatListWidthError"), description: message })
 
   const currentWidth = () => document.getElementById(targetId)?.getBoundingClientRect().width ?? CHAT_LIST_WIDTH_MIN
+  const widthNow = width ?? undefined
 
   function start(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return
@@ -31,6 +33,7 @@ export function ChatListResizeHandle({ targetId }: { targetId: string }) {
     const initial = Math.round(target.getBoundingClientRect().width)
     let next = initial
     let moved = false
+    const label = showWidthLabel(target, initial)
     target.dataset.resizing = "true"
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
@@ -39,11 +42,13 @@ export function ChatListResizeHandle({ targetId }: { targetId: string }) {
       moved = true
       next = clampChatListWidth(moveEvent.clientX - left)
       target.style.setProperty(CHAT_LIST_WIDTH_VAR, `${next}px`)
+      label.update(next)
     }
     const stop = () => {
       document.removeEventListener("pointermove", move)
       document.removeEventListener("pointerup", stop)
       document.removeEventListener("pointercancel", stop)
+      label.remove()
       delete target.dataset.resizing
       document.body.style.cursor = ""
       document.body.style.userSelect = ""
@@ -76,8 +81,12 @@ export function ChatListResizeHandle({ targetId }: { targetId: string }) {
       aria-label={t("shell.chatListResize")}
       aria-valuemin={CHAT_LIST_WIDTH_MIN}
       aria-valuemax={CHAT_LIST_WIDTH_MAX}
+      aria-valuenow={widthNow}
       tabIndex={0}
-      title={t("shell.chatListResizeHint")}
+      title={t("shell.chatListResizeHint", { width: CHAT_LIST_WIDTH_MIN })}
+      onPointerEnter={(event) => {
+        event.currentTarget.title = t("shell.chatListResizeHint", { width: Math.round(currentWidth()) })
+      }}
       onPointerDown={start}
       onKeyDown={onKeyDown}
       onDoubleClick={reset}

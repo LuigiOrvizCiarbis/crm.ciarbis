@@ -2926,7 +2926,7 @@ export default function ChatsPage() {
             style={listColumnStyle}
           >
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
-            <ChatListResizeHandle targetId={LIST_COLUMN_ID} />
+            <ChatListResizeHandle targetId={LIST_COLUMN_ID} width={ownListWidth} />
           </aside>
         )}
 
@@ -2945,7 +2945,7 @@ export default function ChatsPage() {
             style={viewType === "review" ? undefined : listColumnStyle}
           >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderListColumnBody()}</div>
-          {viewType !== "review" && <ChatListResizeHandle targetId={LIST_COLUMN_ID} />}
+          {viewType !== "review" && <ChatListResizeHandle targetId={LIST_COLUMN_ID} width={ownListWidth} />}
           </div>
           {viewType !== "review" && (
             <ChatEmptyPanel
