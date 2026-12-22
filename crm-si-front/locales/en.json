@@ -1671,6 +1671,9 @@
     },
     "channelAccess": {
       "title": "Who handles {{name}}?",
+      "editTitle": "Who sees {{name}}",
+      "editDescription": "Tick who sees this channel and its chats, and pick its owner. Owner and Admin see every channel anyway: they show ticked and can't be unticked.",
+      "editSaved": "Saved who sees {{name}}",
       "description": "Choose who sees the channel and who owns it. If you leave it for later, the account owner keeps it and you can change it in Settings › Team and permissions.",
       "whoSees": "Who sees the channel",
       "responsibleHint": "Gets every new chat in the channel and its human handoffs.",
@@ -2051,7 +2054,8 @@
     "channelsCard": {
       "subtitle": "Rename your channels, turn AI on or off, set up handoffs and check contact imports.",
       "empty": "No channels connected.",
-      "responsible": "Owner: {{name}}"
+      "responsible": "Owner: {{name}}",
+      "whoSees": "Who sees {{name}}"
     },
     "channelAccess": {
       "title": "Channel permissions",

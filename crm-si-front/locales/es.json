@@ -1671,6 +1671,9 @@
     },
     "channelAccess": {
       "title": "¿Quién atiende {{name}}?",
+      "editTitle": "Quién ve {{name}}",
+      "editDescription": "Tildá quién ve este canal y sus chats, y elegí su responsable. Owner y Admin ven todos los canales igual: aparecen tildados y no se pueden destildar.",
+      "editSaved": "Listo: se guardó quién ve {{name}}",
       "description": "Elegí quién ve el canal y su responsable. Si lo dejás para después, queda el owner de la cuenta y lo cambiás en Ajustes › Equipo y permisos.",
       "whoSees": "Quién ve el canal",
       "responsibleHint": "Recibe cada chat nuevo del canal y sus derivaciones a humano.",
@@ -2051,7 +2054,8 @@
     "channelsCard": {
       "subtitle": "Renombrá tus canales, prendé o apagá la IA, configurá las derivaciones y revisá la importación de contactos.",
       "empty": "No hay canales conectados.",
-      "responsible": "Responsable: {{name}}"
+      "responsible": "Responsable: {{name}}",
+      "whoSees": "Quién ve {{name}}"
     },
     "channelAccess": {
       "title": "Permisos por canal",
