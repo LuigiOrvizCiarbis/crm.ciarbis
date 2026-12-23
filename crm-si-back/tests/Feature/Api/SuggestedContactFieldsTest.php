@@ -172,9 +172,9 @@ class SuggestedContactFieldsTest extends TestCase
             ['Chauvín', 'Plaza Colón', 'Plaza Mitre', 'Macrocentro', 'Microcentro', 'Güemes',
                 'Los Troncos', 'Playa Grande', 'Varese', 'Lomas de Stella Maris', 'San Carlos',
                 'Cerca del mar', 'Vista al mar',
-                'La Perla', 'Nueva Pompeya', 'Parque Luro', 'Los Pinares',
+                'La Perla', 'Villa Primera', 'Nueva Pompeya', 'Parque Luro', 'Los Pinares',
                 'Constitución', 'Caisamar', 'Zacagnini'],
-            array_slice(array_column($hoods, 'name'), 0, 20),
+            array_slice(array_column($hoods, 'name'), 0, 21),
         );
         // Los barrios prioritarios no se repiten en el resto de la lista.
         $this->assertSame(count($hoods), count(array_unique(array_column($hoods, 'name'))));
