@@ -27,6 +27,9 @@ import type { StoredTaskView, TaskFilters, TaskViewMode } from "@/lib/types/task
 import { useAuthStore } from "@/store/useAuthStore"
 import { updateTaskViewPreferences } from "@/lib/api/profile"
 import { isSameDay } from "date-fns"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { useTenantTimezone } from "@/hooks/useTenantTimezone"
+import { dateInZone, normalizePeriod, periodDays } from "@/lib/report-periods"
 
 const STATUS_FILTER_OPTIONS: { value: TaskStatus; label: string }[] = [
   { value: "nuevo", label: "Nuevo" },
@@ -46,15 +49,14 @@ const TYPE_FILTER_OPTIONS: { value: TaskType; label: string }[] = [
   { value: "propuesta", label: "Propuesta" },
   { value: "visita", label: "Visita" },
 ]
-const DEADLINE_FILTER_OPTIONS: { value: NonNullable<TaskFilters["deadline"]>; label: string }[] = [
-  { value: "overdue", label: "Vencidas" },
-  { value: "today", label: "Hoy" },
-  { value: "this-week", label: "Esta semana" },
-  { value: "next-7-days", label: "Próximos 7 días" },
-  { value: "no-date", label: "Sin fecha" },
-]
+const EMPTY_FILTERS: TaskFilters = { status: [], assigneeIds: [], types: [], deadline: null, deadlineFrom: "", deadlineTo: "" }
 
-const EMPTY_FILTERS: TaskFilters = { status: [], assigneeIds: [], types: [], deadline: null }
+/** Vencimiento guardado → filtro vigente: valores viejos al período más parecido; "historico" es sin filtro. */
+function restoreDeadline(value: unknown): TaskFilters["deadline"] {
+  if (value === "no-date") return "no-date"
+  const periodo = normalizePeriod(value)
+  return periodo === "historico" ? null : periodo
+}
 const VIEW_MODES: TaskViewMode[] = ["lista", "kanban", "gantt", "calendario"]
 
 function toStoredTaskView(view: TaskViewMode, filters: TaskFilters): StoredTaskView {
@@ -65,6 +67,8 @@ function toStoredTaskView(view: TaskViewMode, filters: TaskFilters): StoredTaskV
       types: filters.types,
       assignee_ids: filters.assigneeIds,
       deadline: filters.deadline,
+      deadline_from: filters.deadline === "personalizado" ? filters.deadlineFrom || null : null,
+      deadline_to: filters.deadline === "personalizado" ? filters.deadlineTo || null : null,
     },
   }
 }
@@ -87,6 +91,7 @@ export default function TareasPage() {
   const [usersLoading, setUsersLoading] = useState(true)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_FILTERS)
   const isMobile = useIsMobile()
+  const timezone = useTenantTimezone()
 
   // La vista y los filtros se guardan por usuario y workspace
   // (el back manda sólo la del workspace activo en preferences.tasks_view), así sobreviven a recargar o cambiar de sección.
@@ -111,7 +116,9 @@ export default function TareasPage() {
       status: stored.filters?.status ?? [],
       types: stored.filters?.types ?? [],
       assigneeIds: stored.filters?.assignee_ids ?? [],
-      deadline: stored.filters?.deadline ?? null,
+      deadline: restoreDeadline(stored.filters?.deadline),
+      deadlineFrom: stored.filters?.deadline_from ?? "",
+      deadlineTo: stored.filters?.deadline_to ?? "",
     }
     lastSavedRef.current = JSON.stringify(toStoredTaskView(view, restored))
     setActiveView(view)
@@ -214,39 +221,27 @@ export default function TareasPage() {
     }
 
     // Apply deadline filter
-    if (filters.deadline) {
+    // Selector estándar de Períodos sobre el vencimiento, por día en la zona del tenant.
+    // "Vencidas" compara con la hora exacta y deja afuera lo hecho o cancelado.
+    const deadlineFilter = filters.deadline
+    if (deadlineFilter === "no-date") {
+      filtered = filtered.filter((task) => !task.deadline)
+    } else if (deadlineFilter === "vencidas") {
       const now = new Date()
-      const weekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-
+      filtered = filtered.filter(
+        (task) => task.deadline && new Date(task.deadline) < now && task.status !== "hecho" && task.status !== "cancelado",
+      )
+    } else if (deadlineFilter && deadlineFilter !== "historico") {
+      const { from, to } = periodDays(deadlineFilter, { desde: filters.deadlineFrom, hasta: filters.deadlineTo }, timezone)
       filtered = filtered.filter((task) => {
-        if (filters.deadline === "overdue") {
-          return (
-            task.deadline && new Date(task.deadline) < now && task.status !== "hecho" && task.status !== "cancelado"
-          )
-        }
-        if (filters.deadline === "today") {
-          return Boolean(task.deadline && isSameDay(new Date(task.deadline), now) && task.status !== "hecho")
-        }
-        if (filters.deadline === "this-week") {
-          if (!task.deadline || task.status === "hecho" || task.status === "cancelado") return false
-          const deadline = new Date(task.deadline)
-          return deadline >= now && deadline <= weekFromNow
-        }
-        if (filters.deadline === "next-7-days") {
-          if (!task.deadline || task.status === "hecho" || task.status === "cancelado") return false
-          const deadline = new Date(task.deadline)
-          const next7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-          return deadline >= now && deadline <= next7Days
-        }
-        if (filters.deadline === "no-date") {
-          return !task.deadline
-        }
-        return true
+        if (!task.deadline) return false
+        const day = dateInZone(task.deadline, timezone)
+        return (!from || day >= from) && (!to || day <= to)
       })
     }
 
     setFilteredTasks(filtered)
-  }, [searchQuery, filters, tasks])
+  }, [searchQuery, filters, tasks, timezone])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -573,23 +568,45 @@ export default function TareasPage() {
 
             {/* Fecha */}
             <div className="space-y-3">
-              <Label className="text-sm font-medium">Fecha</Label>
-              <div className="space-y-2">
-                {DEADLINE_FILTER_OPTIONS.map((deadline) => (
-                  <div key={deadline.value} className="flex items-center space-x-2 max-md:min-h-10">
-                    <Checkbox
-                      id={`deadline-${deadline.value}`}
-                      checked={filters.deadline === deadline.value}
-                      onCheckedChange={(checked) => {
-                        setFilters({ ...filters, deadline: checked ? deadline.value : null })
-                      }}
-                    />
-                    <label htmlFor={`deadline-${deadline.value}`} className="text-sm cursor-pointer max-md:flex-1 max-md:py-2.5">
-                      {deadline.label}
-                    </label>
-                  </div>
-                ))}
-              </div>
+              <Label htmlFor="tasks-deadline-period" className="text-sm font-medium">Vencimiento</Label>
+              {/* Selector estándar de Períodos con fechas futuras; "Histórico" es sin filtro. */}
+              <PeriodPicker
+                id="tasks-deadline-period"
+                future
+                value={
+                  filters.deadline && filters.deadline !== "no-date"
+                    ? { periodo: filters.deadline, desde: filters.deadlineFrom, hasta: filters.deadlineTo }
+                    : null
+                }
+                onChange={(next) =>
+                  setFilters({
+                    ...filters,
+                    deadline: next.periodo === "historico" ? null : next.periodo,
+                    deadlineFrom: next.periodo === "personalizado" ? next.desde : "",
+                    deadlineTo: next.periodo === "personalizado" ? next.hasta : "",
+                  })
+                }
+                extras={[
+                  {
+                    value: "no-date",
+                    label: "Sin fecha",
+                    selected: filters.deadline === "no-date",
+                    onSelect: () => setFilters({ ...filters, deadline: "no-date", deadlineFrom: "", deadlineTo: "" }),
+                  },
+                ]}
+                requireBothDates={false}
+                className="h-10 w-full justify-start md:h-9"
+              />
+              {filters.deadline && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 text-xs text-muted-foreground"
+                  onClick={() => setFilters({ ...filters, deadline: null, deadlineFrom: "", deadlineTo: "" })}
+                >
+                  Quitar filtro de vencimiento
+                </Button>
+              )}
             </div>
           </div>
 

@@ -35,7 +35,7 @@ class NotificationController extends Controller
         ]);
 
         [$from, $to] = isset($validated['periodo'])
-            ? ReportPeriod::range($validated['periodo'], $validated['mes'] ?? null, $validated['desde'] ?? null, $validated['hasta'] ?? null)
+            ? ReportPeriod::resolve($validated['periodo'], $request->user()->tenant, $validated['mes'] ?? null, $validated['desde'] ?? null, $validated['hasta'] ?? null)
             : [null, null];
 
         $page = $this->query($request)

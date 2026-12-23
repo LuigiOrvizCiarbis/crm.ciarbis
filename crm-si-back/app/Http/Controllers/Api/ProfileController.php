@@ -8,6 +8,7 @@ use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\ReportPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -160,8 +161,14 @@ class ProfileController extends Controller
             'filters.types.*' => ['string', Rule::enum(TaskType::class)],
             'filters.assignee_ids' => ['present', 'array', 'max:200'],
             'filters.assignee_ids.*' => ['integer', 'min:1'],
-            'filters.deadline' => ['nullable', 'string', 'in:overdue,today,this-week,next-7-days,no-date'],
+            // Selector estándar de Períodos con fechas futuras (V5.27), "no-date" (Sin fecha) y, por
+            // clientes viejos, los valores anteriores (overdue, today, this-week, next-7-days).
+            'filters.deadline' => ['nullable', 'string', Rule::in([...ReportPeriod::PAST, ...ReportPeriod::FUTURE, 'no-date', 'overdue', 'today', 'this-week', 'next-7-days'])],
+            'filters.deadline_from' => ['nullable', 'date_format:Y-m-d'],
+            'filters.deadline_to' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        $deadline = $validated['filters']['deadline'] ?? null;
+        $custom = $deadline === 'personalizado';
 
         // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
         // para este pedido, y save() lo escribiría como workspace legado del usuario.
@@ -173,7 +180,9 @@ class ProfileController extends Controller
                 'status' => array_values($validated['filters']['status']),
                 'types' => array_values($validated['filters']['types']),
                 'assignee_ids' => array_values(array_map('intval', $validated['filters']['assignee_ids'])),
-                'deadline' => $validated['filters']['deadline'] ?? null,
+                'deadline' => $deadline,
+                'deadline_from' => $custom ? ($validated['filters']['deadline_from'] ?? null) : null,
+                'deadline_to' => $custom ? ($validated['filters']['deadline_to'] ?? null) : null,
             ],
         ];
         $stored->forceFill(['preferences' => $preferences])->save();

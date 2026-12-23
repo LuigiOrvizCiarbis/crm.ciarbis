@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api;
 
 use App\Models\Pipeline;
 use App\Support\DashboardScope;
+use App\Support\ReportPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -30,7 +31,8 @@ class DashboardMetricsRequest extends FormRequest
         $tenantId = $this->user()->tenant_id;
 
         return [
-            'periodo' => ['nullable', 'string', Rule::in(['hoy', 'esta-semana', 'esta-quincena', 'este-mes', 'este-trimestre', 'este-ano', 'personalizado'])],
+            // Selector estándar de Períodos (sin "mes" navegable: el Panel usa "Este mes").
+            'periodo' => ['nullable', 'string', Rule::in([...ReportPeriod::PAST, ReportPeriod::QUARTER, 'quincena'])],
             'desde' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d'],
             'hasta' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d', 'after_or_equal:desde', function (string $attribute, mixed $value, \Closure $fail) {
                 $desde = $this->input('desde');
@@ -86,32 +88,25 @@ class DashboardMetricsRequest extends FormRequest
 
     public function periodo(): string
     {
-        return (string) ($this->validated('periodo') ?? 'este-mes');
+        return ReportPeriod::normalize($this->validated('periodo')) ?? 'este-mes';
     }
 
     /**
-     * Rango del período elegido; la única fuente de rangos del Panel.
+     * Rango del período elegido; la única fuente de rangos del Panel. Usa el
+     * selector estándar (App\Support\ReportPeriod), en la zona del tenant.
+     * "Histórico" arranca el día en que se creó el workspace.
      *
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
     public function range(): array
     {
-        $now = CarbonImmutable::now();
+        $tenant = $this->user()->tenant;
+        [$from, $to] = ReportPeriod::resolve($this->periodo(), $tenant, null, $this->validated('desde'), $this->validated('hasta'));
 
-        return match ($this->periodo()) {
-            'hoy' => [$now->startOfDay(), $now->endOfDay()],
-            'esta-semana' => [$now->startOfWeek(), $now->endOfWeek()],
-            'esta-quincena' => $now->day <= 15
-                ? [$now->startOfMonth(), $now->setDay(15)->endOfDay()]
-                : [$now->setDay(16)->startOfDay(), $now->endOfMonth()],
-            'este-trimestre' => [$now->firstOfQuarter()->startOfDay(), $now->lastOfQuarter()->endOfDay()],
-            'este-ano' => [$now->startOfYear(), $now->endOfYear()],
-            'personalizado' => [
-                CarbonImmutable::parse($this->validated('desde'))->startOfDay(),
-                CarbonImmutable::parse($this->validated('hasta'))->endOfDay(),
-            ],
-            default => [$now->startOfMonth(), $now->endOfMonth()],
-        };
+        $to ??= CarbonImmutable::now()->endOfDay();
+        $from ??= CarbonImmutable::parse($tenant?->created_at ?? $to->subYear())->startOfDay()->min($to->startOfDay());
+
+        return [$from, $to];
     }
 
     public function canalId(): ?int

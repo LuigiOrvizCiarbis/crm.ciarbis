@@ -6,12 +6,33 @@
     "nextMonth": "Mes siguiente",
     "from": "Desde",
     "to": "Hasta",
+    "apply": "Aplicar",
+    "chooseTitle": "Elegí un período",
+    "invalidRange": "«Desde» tiene que ser igual o anterior a «Hasta».",
+    "range": "{{from}} – {{to}}",
+    "since": "Desde {{from}}",
+    "until": "Hasta {{to}}",
+    "groups": {
+      "dias": "Días",
+      "ultimos": "Últimos",
+      "semana": "Semana",
+      "quincena": "Quincena",
+      "mes": "Mes",
+      "ano": "Año",
+      "otros": "Otros",
+      "futuro": "Próximos",
+      "extra": "Más"
+    },
     "options": {
       "hoy": "Hoy",
       "ayer": "Ayer",
+      "ultimos-7-dias": "7 días",
+      "ultimos-15-dias": "15 días",
+      "ultimos-30-dias": "30 días",
       "esta-semana": "Esta semana",
       "semana-pasada": "Semana pasada",
-      "quincena": "Quincena",
+      "esta-quincena": "Esta quincena",
+      "quincena-anterior": "Quincena anterior",
       "este-mes": "Este mes",
       "mes-pasado": "Mes pasado",
       "ultimos-3-meses": "Últimos 3 meses",
@@ -19,7 +40,16 @@
       "este-ano": "Este año",
       "ano-pasado": "Año pasado",
       "historico": "Histórico",
-      "personalizado": "Personalizado"
+      "personalizado": "Personalizado",
+      "manana": "Mañana",
+      "proxima-semana": "Próxima semana",
+      "proximo-mes": "Próximo mes",
+      "vencidas": "Vencidas"
+    },
+    "buttonLabels": {
+      "ultimos-7-dias": "Últimos 7 días",
+      "ultimos-15-dias": "Últimos 15 días",
+      "ultimos-30-dias": "Últimos 30 días"
     }
   },
   "calendarAvailability": {
@@ -1353,10 +1383,22 @@
     "title": "Chats",
     "searchInChat": "Buscar en la conversación",
     "platformLink": {
-      "whatsapp": { "menu": "Seguir en WhatsApp", "title": "Escribir desde WhatsApp Business" },
-      "instagram": { "menu": "Seguir en Instagram", "title": "Abrir la bandeja de Instagram en Meta Business Suite" },
-      "facebook": { "menu": "Seguir en Messenger", "title": "Abrir la bandeja de Messenger en Meta Business Suite" },
-      "mail": { "menu": "Seguir por correo", "title": "Escribir desde tu correo" }
+      "whatsapp": {
+        "menu": "Seguir en WhatsApp",
+        "title": "Escribir desde WhatsApp Business"
+      },
+      "instagram": {
+        "menu": "Seguir en Instagram",
+        "title": "Abrir la bandeja de Instagram en Meta Business Suite"
+      },
+      "facebook": {
+        "menu": "Seguir en Messenger",
+        "title": "Abrir la bandeja de Messenger en Meta Business Suite"
+      },
+      "mail": {
+        "menu": "Seguir por correo",
+        "title": "Escribir desde tu correo"
+      }
     },
     "threadLabel": "Mensajes de la conversación",
     "newMessageAnnouncement": "Nuevo mensaje: {{text}}",
@@ -3167,9 +3209,9 @@
         "description": "Colores y limpieza de las etiquetas del equipo."
       },
       "chatPriorities": {
-              "title": "Prioridades y demoras",
-              "description": "Prioridades de los clientes y cuándo un chat pasa a Demorados."
-            },
+        "title": "Prioridades y demoras",
+        "description": "Prioridades de los clientes y cuándo un chat pasa a Demorados."
+      },
       "chatList": {
         "title": "Lista de chats",
         "description": "Qué dato del contacto ves junto al nombre."

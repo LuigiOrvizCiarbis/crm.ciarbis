@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ChannelType;
 use App\Models\Opportunity;
+use App\Support\ReportPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -32,7 +33,7 @@ class OpportunityBoard
         'facebook' => [ChannelType::FACEBOOK, ['facebook', '3']],
     ];
 
-    /** Períodos del filtro de fecha (última actividad); `custom` usa date_from / date_to. */
+    /** Claves viejas del filtro de fecha (V5.11); hoy manda ReportPeriod. `custom` usa date_from / date_to. */
     public const PERIODS = ['today', 'week', 'last_week', 'month', 'last_month', 'last_3_months', 'last_6_months', 'year', 'last_year', 'custom'];
 
     /** Para translate(): cada letra con tilde y su versión sin tilde, en el mismo orden. */
@@ -110,7 +111,7 @@ class OpportunityBoard
             $query->where('opportunities.last_activity_at', '>=', $since);
         }
         if ($until) {
-            $query->where('opportunities.last_activity_at', '<', $until);
+            $query->where('opportunities.last_activity_at', '<=', $until);
         }
 
         if (! empty($filters['channel_ids'])) {
@@ -205,31 +206,20 @@ class OpportunityBoard
     }
 
     /**
-     * Desde (incluido) y hasta (excluido) de un período; null es sin límite.
+     * Desde y hasta (ambos incluidos) de un período del selector estándar
+     * (App\Support\ReportPeriod, en la zona del tenant); null es sin límite.
+     * Acepta también las claves viejas del Embudo (today, week, custom…).
      *
      * @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable}
      */
     private static function periodRange(string $period, ?string $from = null, ?string $to = null): array
     {
-        $today = CarbonImmutable::now()->startOfDay();
-        $week = $today->startOfWeek(CarbonImmutable::MONDAY);
+        $period = ReportPeriod::normalize($period);
+        if ($period === null || $period === 'historico' || ! in_array($period, [...ReportPeriod::PAST, ...ReportPeriod::FUTURE], true)) {
+            return [null, null];
+        }
 
-        return match ($period) {
-            'today' => [$today, null],
-            'week' => [$week, null],
-            'last_week' => [$week->subWeek(), $week],
-            'month' => [$today->startOfMonth(), null],
-            'last_month' => [$today->startOfMonth()->subMonthNoOverflow(), $today->startOfMonth()],
-            'last_3_months' => [$today->subMonthsNoOverflow(3), null],
-            'last_6_months' => [$today->subMonthsNoOverflow(6), null],
-            'year' => [$today->startOfYear(), null],
-            'last_year' => [$today->startOfYear()->subYear(), $today->startOfYear()],
-            'custom' => [
-                $from ? CarbonImmutable::parse($from)->startOfDay() : null,
-                $to ? CarbonImmutable::parse($to)->startOfDay()->addDay() : null,
-            ],
-            default => [null, null],
-        };
+        return ReportPeriod::resolve($period, auth()->user()?->tenant, null, $from, $to);
     }
 
     private static function applyChannel(Builder $query, string $channel): void

@@ -40,8 +40,8 @@ const MAX_DAY_BUCKETS = 62
 
 /** Agrupación que mejor se lee para cada período: pocas columnas sin perder detalle. */
 function defaultGranularity(periodo: DashboardPeriodo | undefined): SellerGranularity {
-  if (periodo === "este-trimestre") return "semana"
-  if (periodo === "este-ano") return "mes"
+  if (periodo === "este-trimestre" || periodo === "ultimos-3-meses" || periodo === "ultimos-6-meses") return "semana"
+  if (periodo === "este-ano" || periodo === "ano-pasado" || periodo === "historico") return "mes"
   return "dia"
 }
 

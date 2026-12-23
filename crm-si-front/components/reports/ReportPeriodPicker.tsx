@@ -2,10 +2,10 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { useTenantTimezone } from "@/hooks/useTenantTimezone"
 import { useTranslation } from "@/hooks/useTranslation"
-import { REPORT_PERIODS, currentMonth, monthLabel, shiftMonth, type ReportPeriodValue, type ReportPeriodo } from "@/lib/report-periods"
+import { currentMonth, monthLabel, shiftMonth, type PastPeriod, type ReportPeriodValue } from "@/lib/report-periods"
 import { cn } from "@/lib/utils"
 
 interface ReportPeriodPickerProps {
@@ -15,13 +15,14 @@ interface ReportPeriodPickerProps {
 }
 
 /**
- * Por defecto navega por mes (‹ Dic. 2026 ›); al lado, opcional, el desplegable estándar de
- * "Períodos". Elegir un período deja la navegación por mes en pausa; las flechas la retoman.
+ * Por defecto navega por mes (‹ Dic. 2026 ›); al lado, el selector estándar de "Períodos".
+ * Elegir un período deja la navegación por mes en pausa; las flechas la retoman.
  */
 export function ReportPeriodPicker({ value, onChange, className }: ReportPeriodPickerProps) {
   const { t, language } = useTranslation()
+  const timezone = useTenantTimezone()
   const byMonth = value.periodo === "mes"
-  const isCurrentMonth = value.mes >= currentMonth()
+  const isCurrentMonth = value.mes >= currentMonth(timezone)
 
   const goMonth = (delta: number) => onChange({ ...value, periodo: "mes", mes: shiftMonth(value.mes, delta) })
 
@@ -55,37 +56,10 @@ export function ReportPeriodPicker({ value, onChange, className }: ReportPeriodP
         </Button>
       </div>
 
-      <Select value={byMonth ? "" : value.periodo} onValueChange={(periodo) => onChange({ ...value, periodo: periodo as ReportPeriodo })}>
-        <SelectTrigger className="h-8 w-[11.5rem]" aria-label={t("reportPeriods.label")}>
-          <SelectValue placeholder={t("reportPeriods.label")} />
-        </SelectTrigger>
-        <SelectContent>
-          {REPORT_PERIODS.map((periodo) => (
-            <SelectItem key={periodo} value={periodo}>{t(`reportPeriods.options.${periodo}`)}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      {value.periodo === "personalizado" && (
-        <div className="flex items-center gap-2">
-          <Input
-            type="date"
-            className="h-8 w-auto"
-            aria-label={t("reportPeriods.from")}
-            value={value.desde}
-            max={value.hasta || undefined}
-            onChange={(event) => onChange({ ...value, desde: event.target.value })}
-          />
-          <Input
-            type="date"
-            className="h-8 w-auto"
-            aria-label={t("reportPeriods.to")}
-            value={value.hasta}
-            min={value.desde || undefined}
-            onChange={(event) => onChange({ ...value, hasta: event.target.value })}
-          />
-        </div>
-      )}
+      <PeriodPicker
+        value={byMonth ? null : { periodo: value.periodo as PastPeriod, desde: value.desde, hasta: value.hasta }}
+        onChange={(next) => onChange({ ...value, periodo: next.periodo as PastPeriod, desde: next.desde, hasta: next.hasta })}
+      />
     </div>
   )
 }

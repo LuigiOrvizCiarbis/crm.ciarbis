@@ -38,6 +38,8 @@ export interface UserTenant {
   navigation_labels?: NavigationLabels | null
   /** Ancho del menú lateral que fijó el Owner/Admin para toda la empresa (px); null = el de fábrica. */
   sidebar_width?: number | null
+  /** Zona horaria en la que se calculan los Períodos (la de la app si el tenant no tiene una). */
+  timezone?: string | null
   /** Dato junto al nombre en la lista de chats que fijó el Owner para toda la empresa; null = ninguno. */
   chat_list_extra_field?: string | null
 }
