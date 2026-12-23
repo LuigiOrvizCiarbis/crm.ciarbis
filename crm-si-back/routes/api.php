@@ -607,6 +607,12 @@ Route::middleware('auth:sanctum')->group(function () {
     // Ciudades y barrios de referencia (selector de zona, campo "ciudad").
     Route::get('localities', [\App\Http\Controllers\Api\LocalityController::class, 'index']);
     Route::get('localities/{locality}/neighborhoods', [\App\Http\Controllers\Api\LocalityController::class, 'neighborhoods']);
+    // Barrios favoritos y barrios propios de la empresa (selector de zona).
+    Route::post('localities/{locality}/neighborhoods', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'storeNeighborhood']);
+    Route::get('localities/{locality}/favorites', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'index']);
+    Route::put('localities/{locality}/favorites', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'update']);
+    Route::get('neighborhood-favorites/owners', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'owners']);
+    Route::put('neighborhood-favorites/owners/{user}', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'updateOwner']);
 
     // Config de IA por tenant (proveedor + API key BYOK).
     Route::get('ai-config', [AiConfigController::class, 'show']);

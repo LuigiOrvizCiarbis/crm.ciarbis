@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomNeighborhood;
 use App\Models\Locality;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,8 +52,21 @@ class LocalityController extends Controller
         $neighborhoods = $locality->neighborhoods()
             ->when($validated['q'] ?? null, fn ($q, string $term) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.self::escapeLike(mb_strtolower($term)).'%']))
             ->get(['id', 'name'])
-            ->map(fn ($n): array => ['id' => $n->id, 'name' => $n->name])
+            ->map(fn ($n): array => ['id' => $n->id, 'name' => $n->name, 'custom' => false])
             ->all();
+
+        // Barrios que la empresa sumó con "+": van al final, en orden alfabético.
+        $officialNames = array_map(fn (array $n) => mb_strtolower($n['name']), $neighborhoods);
+        $custom = CustomNeighborhood::query()
+            ->where('locality_id', $locality->id)
+            ->when($validated['q'] ?? null, fn ($q, string $term) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.self::escapeLike(mb_strtolower($term)).'%']))
+            ->orderBy('name')
+            ->get(['name']);
+        foreach ($custom as $c) {
+            if (! in_array(mb_strtolower($c->name), $officialNames, true)) {
+                $neighborhoods[] = ['id' => null, 'name' => $c->name, 'custom' => true];
+            }
+        }
 
         return response()->json([
             'locality' => ['id' => $locality->id, 'name' => $locality->name],
