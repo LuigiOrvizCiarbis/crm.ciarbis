@@ -236,6 +236,14 @@ function statusTickColors(fg: string): { status: string; read: string } {
 }
 
 /**
+ * Nombre de otro agente sobre el globo enviado: conserva su tono (--sender-hue) y, como
+ * el texto, va claro sobre un globo oscuro y oscuro sobre uno claro.
+ */
+function senderInkOnBubble(fg: string): string {
+  return fg === LIGHT_TEXT ? "oklch(0.9 0.09 var(--sender-hue))" : "oklch(0.42 0.14 var(--sender-hue))"
+}
+
+/**
  * Variables que la burbuja pisa en su propio elemento: el enviado usa bg-primary y
  * text-primary-foreground (y sus hijos "onAccent" también), el recibido bg-muted.
  */
@@ -248,6 +256,7 @@ export function bubbleStyles(appearance: ChatAppearance): BubbleStyles {
       "--primary-foreground": fg,
       "--message-status-on-primary": statusTickColors(fg).status,
       "--message-read-on-primary": statusTickColors(fg).read,
+      "--sender-ink-on-primary": senderInkOnBubble(fg),
     } as CSSProperties
   }
   if (appearance.incoming_bubble) {

@@ -401,7 +401,7 @@ export const MessageBubble = memo(function MessageBubble({
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   // Con un color de "Apariencia" para los enviados, todo lo que manda el equipo (vos u otro
-  // agente) va en ese color; quién lo escribió lo sigue diciendo el nombre arriba del globo.
+  // agente) va en ese color; quién lo escribió lo dice el nombre arriba del globo, en su color.
   const paintsTeamOutgoing = !isDeleted && isOtherAgent && !!bubbleAppearance.outgoing
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
@@ -648,7 +648,13 @@ export const MessageBubble = memo(function MessageBubble({
           {authorLabel && isFirstOfGroup && (
             <div
               className={`mb-0.5 text-[11px] font-semibold ${
-                onAccent ? "text-primary-foreground/80" : isOtherAgent ? senderInk : "text-muted-foreground"
+                paintsTeamOutgoing
+                  ? "text-[color:var(--sender-ink-on-primary)]"
+                  : onAccent
+                    ? "text-primary-foreground/80"
+                    : isOtherAgent
+                      ? senderInk
+                      : "text-muted-foreground"
               }`}
             >
               {authorLabel}
