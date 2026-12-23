@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { SuggestedFieldsSection } from "@/components/config/SuggestedFieldsSection"
+import { NeighborhoodFavoritesOwnersCard } from "@/components/config/NeighborhoodFavoritesOwnersCard"
 import {
   Dialog,
   DialogContent,
@@ -408,6 +409,9 @@ export function FieldsCard() {
             onAdded={() => contactsStore.fetch(true)}
             onEdit={openEdit}
           />
+        ) : null}
+        {selectedEntity === "contacts" && canManage ? (
+          <NeighborhoodFavoritesOwnersCard />
         ) : null}
       </div>
 

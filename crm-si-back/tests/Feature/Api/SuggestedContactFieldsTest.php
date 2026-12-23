@@ -168,9 +168,9 @@ class SuggestedContactFieldsTest extends TestCase
         $mdp = Locality::where('slug', 'mar-del-plata')->firstOrFail();
         $hoods = $this->actingAs($user)->getJson("/api/localities/{$mdp->id}/neighborhoods")->assertOk()->json('data');
         $this->assertSame(
-            ['Chauvín', 'Plaza Colón', 'Plaza Mitre', 'La Perla', 'Macrocentro', 'Microcentro', 'Güemes',
-                'Los Troncos', 'Cerca del mar', 'Vista al mar', 'Parque Luro', 'Los Pinares', 'Constitución', 'San Carlos'],
-            array_slice(array_column($hoods, 'name'), 0, 14),
+            // Orden Relevantes: primero los 6 del área Libertad / Independencia / J. J. Paso / costa.
+            ['Chauvín', 'Plaza Colón', 'Plaza Mitre', 'Macrocentro', 'Microcentro', 'Güemes'],
+            array_slice(array_column($hoods, 'name'), 0, 6),
         );
         // Los barrios prioritarios no se repiten en el resto de la lista.
         $this->assertSame(count($hoods), count(array_unique(array_column($hoods, 'name'))));

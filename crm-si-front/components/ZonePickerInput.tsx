@@ -7,14 +7,13 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { cn } from "@/lib/utils"
+import { NeighborhoodPanel } from "@/components/zone/NeighborhoodPanel"
 import { useTranslation } from "@/hooks/useTranslation"
 import {
   formatZone,
   getLocalities,
-  getNeighborhoods,
   parseZone,
   type Locality,
-  type Neighborhood,
 } from "@/lib/api/localities"
 
 interface ZonePickerInputProps {
@@ -28,21 +27,17 @@ interface ZonePickerInputProps {
 
 /**
  * Campo de texto con selector de zona: primero la ciudad y después el barrio
- * de esa ciudad. Si la ciudad no tiene barrios cargados (o el barrio no está
- * en la lista) se escribe a mano. Guarda "Barrio, Ciudad" como texto, así el
- * valor se filtra, exporta e importa como cualquier campo de texto.
+ * de esa ciudad (panel con Favs | Relevantes | A-Z | Z-A y "+" para sumar un
+ * barrio que falta). Si la ciudad se tipeó a mano, el barrio también.
+ * Guarda "Barrio, Ciudad" como texto, así el valor se filtra, exporta e
+ * importa como cualquier campo de texto.
  */
 export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPickerClose }: ZonePickerInputProps) {
   const { t } = useTranslation()
   const [localities, setLocalities] = useState<Locality[]>([])
-  const [loadedNeighborhoods, setLoadedNeighborhoods] = useState<{ localityId: number | null; list: Neighborhood[] }>({
-    localityId: null,
-    list: [],
-  })
   const [cityOpen, setCityOpen] = useState(Boolean(autoOpen))
   const [hoodOpen, setHoodOpen] = useState(false)
   const [cityQuery, setCityQuery] = useState("")
-  const [hoodQuery, setHoodQuery] = useState("")
 
   useEffect(() => {
     let alive = true
@@ -55,21 +50,6 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
     [value, localities],
   )
   const locality = localities.find((l) => l.name === city) ?? null
-  const hasNeighborhoodList = Boolean(locality && locality.neighborhoods_count > 0)
-
-  const localityId = locality && locality.neighborhoods_count > 0 ? locality.id : null
-  useEffect(() => {
-    if (localityId === null) return
-    let alive = true
-    getNeighborhoods(localityId)
-      .then((list) => { if (alive) setLoadedNeighborhoods({ localityId, list }) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [localityId])
-  // Solo se usan los barrios de la ciudad elegida (evita mostrar los de la anterior).
-  const neighborhoods: Neighborhood[] =
-    localityId !== null && loadedNeighborhoods.localityId === localityId ? loadedNeighborhoods.list : []
-
   const emit = (nextCity: string, nextHood: string) => {
     const formatted = nextCity.trim() ? formatZone(nextCity, nextHood) : ""
     onChange(formatted === "" ? null : formatted)
@@ -81,21 +61,19 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
     setCityOpen(false)
     setCityQuery("")
     const picked = localities.find((l) => l.name === name)
-    if (picked && picked.neighborhoods_count > 0) setHoodOpen(true)
+    // Con la ciudad en la tabla se abre el panel de barrios (favoritos, lista o "+").
+    if (picked) setHoodOpen(true)
     else onPickerClose?.()
   }
 
   const pickHood = (name: string) => {
     emit(city, name)
     setHoodOpen(false)
-    setHoodQuery("")
     onPickerClose?.()
   }
 
   const typedCity = cityQuery.trim()
   const typedCityIsNew = typedCity !== "" && !localities.some((l) => l.name.toLowerCase() === typedCity.toLowerCase())
-  const typedHood = hoodQuery.trim()
-  const typedHoodIsNew = typedHood !== "" && !neighborhoods.some((n) => n.name.toLowerCase() === typedHood.toLowerCase())
 
   const triggerClass = cn(
     "border-input data-[placeholder]:text-muted-foreground flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-left text-sm shadow-xs outline-none",
@@ -144,7 +122,7 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
         </PopoverContent>
       </Popover>
 
-      {hasNeighborhoodList ? (
+      {locality ? (
         <Popover
           open={hoodOpen}
           onOpenChange={(open) => {
@@ -160,32 +138,12 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
               <ChevronDownIcon className="size-4 shrink-0 opacity-50" />
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-64 p-0" align="start">
-            {/* Sin filtro propio de cmdk: así el orden cargado (el de Luigi para MdP) se respeta. */}
-            <Command shouldFilter={false}>
-              <CommandInput placeholder={t("fields.zone.searchNeighborhood")} value={hoodQuery} onValueChange={setHoodQuery} />
-              <CommandList>
-                <CommandEmpty>{t("fields.zone.noResults")}</CommandEmpty>
-                <CommandGroup>
-                  {neighborhoods
-                    .filter((n) => !typedHood || normalize(n.name).includes(normalize(typedHood)))
-                    .map((n) => (
-                      <CommandItem key={n.id} value={`hood-${n.id}`} onSelect={() => pickHood(n.name)}>
-                        <CheckIcon className={cn("size-4", n.name === neighborhood ? "opacity-100" : "opacity-0")} />
-                        <span className="truncate">{n.name}</span>
-                      </CommandItem>
-                    ))}
-                  {typedHoodIsNew ? (
-                    <CommandItem value="__typed__" onSelect={() => pickHood(typedHood)}>
-                      {t("fields.zone.useTyped", { value: typedHood })}
-                    </CommandItem>
-                  ) : null}
-                </CommandGroup>
-              </CommandList>
-            </Command>
+          <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-72 p-0" align="start">
+            <NeighborhoodPanel localityId={locality.id} selected={neighborhood} onPick={pickHood} />
           </PopoverContent>
         </Popover>
       ) : (
+        // Ciudad tipeada a mano (no está en la tabla): el barrio también se escribe.
         <div className="relative">
           <Input
             aria-label={t("fields.zone.neighborhood")}
@@ -210,8 +168,4 @@ export function ZonePickerInput({ id, value, onChange, disabled, autoOpen, onPic
       ) : null}
     </div>
   )
-}
-
-function normalize(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
 }
