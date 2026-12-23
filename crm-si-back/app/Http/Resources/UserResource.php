@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\ReportPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -39,6 +40,8 @@ class UserResource extends JsonResource
                 'trial_ends_at' => $this->tenant->trial_ends_at,
                 'navigation_labels' => $this->tenant->navigation_labels,
                 'sidebar_width' => $this->tenant->sidebar_width,
+                // Zona en la que se calculan los Períodos (UTC de fábrica = la de la app).
+                'timezone' => ReportPeriod::timezone($this->tenant),
                 // Dato junto al nombre en la lista de chats, por defecto de la empresa (lo fija el Owner).
                 'chat_list_extra_field' => $this->tenant->chat_list_extra_field,
                 'plan' => $this->whenLoaded('tenant', fn () => $this->tenant->relationLoaded('plan') && $this->tenant->plan

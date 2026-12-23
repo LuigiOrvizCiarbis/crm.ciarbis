@@ -44,27 +44,14 @@ import { formatCompactCurrency, formatCurrency, type CurrencyCode } from "@/lib/
 import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 import { niceRound, valueScale, ValueRangeSlider } from "@/components/opportunities/ValueRangeSlider"
 import { cn } from "@/lib/utils"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import type { PastPeriod } from "@/lib/report-periods"
 
-/** Períodos del filtro de fecha (última actividad), en el orden del menú. */
-export const PIPELINE_PERIODS = [
-  "all", "today", "week", "last_week", "month", "last_month", "last_3_months", "last_6_months", "year", "last_year", "custom",
-] as const
-
-export type PipelinePeriod = (typeof PIPELINE_PERIODS)[number]
-
-const PERIOD_LABEL_KEYS: Record<PipelinePeriod, string> = {
-  all: "pipeline.filters.dateAll",
-  today: "pipeline.filters.dateToday",
-  week: "pipeline.filters.dateWeek",
-  last_week: "pipeline.filters.dateLastWeek",
-  month: "pipeline.filters.dateMonth",
-  last_month: "pipeline.filters.dateLastMonth",
-  last_3_months: "pipeline.filters.dateLast3Months",
-  last_6_months: "pipeline.filters.dateLast6Months",
-  year: "pipeline.filters.dateYear",
-  last_year: "pipeline.filters.dateLastYear",
-  custom: "pipeline.filters.dateCustom",
-}
+/**
+ * Filtro de fecha (última actividad) con el selector estándar de Períodos (V5.27). "historico" es
+ * sin filtro. Las claves V5.11 en inglés (today, week, custom…) las sigue entendiendo el back.
+ */
+export type PipelinePeriod = PastPeriod
 
 export interface PipelineFilters {
   search: string
@@ -113,7 +100,7 @@ export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
   assignee: "all",
   currency: "all",
   valueRanges: { ARS: OPEN_RANGE, USD: OPEN_RANGE },
-  period: "all",
+  period: "historico",
   dateFrom: "",
   dateTo: "",
 }
@@ -125,7 +112,7 @@ export function countActiveFilters(filters: PipelineFilters): number {
     filters.originScope !== null || filters.origins.length > 0,
     filters.assignee !== "all",
     filters.currency !== "all" || currenciesInScope(filters.currency).some((code) => hasRange(filters.valueRanges[code])),
-    filters.period !== "all",
+    filters.period !== "historico",
   ].filter(Boolean).length
 }
 
@@ -135,7 +122,7 @@ export function hasActiveFilters(filters: PipelineFilters): boolean {
 
 /** Los filtros como parámetros de la API del tablero. */
 export function toBoardFilters(filters: PipelineFilters, search: string): OpportunityBoardFilters {
-  const custom = filters.period === "custom"
+  const custom = filters.period === "personalizado"
   const scope = currenciesInScope(filters.currency)
   const bound = (code: CurrencyCode, side: "min" | "max") => {
     const value = scope.includes(code) ? filters.valueRanges[code][side] : null
@@ -154,7 +141,7 @@ export function toBoardFilters(filters: PipelineFilters, search: string): Opport
     value_min_usd: bound("USD", "min"),
     value_max_usd: bound("USD", "max"),
     // "Personalizado" sin fechas todavía no filtra.
-    period: custom && !filters.dateFrom && !filters.dateTo ? "all" : filters.period,
+    period: (custom && !filters.dateFrom && !filters.dateTo) || filters.period === "historico" ? "all" : filters.period,
     date_from: custom ? filters.dateFrom : "",
     date_to: custom ? filters.dateTo : "",
   }
@@ -296,7 +283,7 @@ export function PipelineCompactHeader({
           </SheetTrigger>
           <SheetContent
             side={isMobile ? "bottom" : "right"}
-            className={isMobile ? "max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(env(safe-area-inset-bottom),1.5rem)]" : undefined}
+            className={isMobile ? "max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(env(safe-area-inset-bottom),1.5rem)]" : "overflow-y-auto"}
           >
             <SheetHeader>
               <SheetTitle>{t("pipeline.filters.advancedTitle")}</SheetTitle>
@@ -349,42 +336,19 @@ export function PipelineCompactHeader({
               <ValueFilter filters={filters} onFiltersChange={onFiltersChange} bounds={valueBounds ?? null} fieldId={fieldId} />
               <div>
                 <label htmlFor="pipeline-filter-date" className="text-sm font-medium mb-2 block">{t("pipeline.filters.date")}</label>
-                <Select value={filters.period} onValueChange={(value) => setFilter("period", value as PipelinePeriod)}>
-                  <SelectTrigger id="pipeline-filter-date" className="text-base md:text-sm">
-                    <SelectValue placeholder={t("pipeline.filters.datePeriod")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PIPELINE_PERIODS.map((period) => (
-                      <SelectItem key={period} value={period}>{t(PERIOD_LABEL_KEYS[period])}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {filters.period === "custom" && (
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <label htmlFor={`${fieldId}-from`} className="text-xs text-muted-foreground">{t("pipeline.filters.dateFrom")}</label>
-                      <Input
-                        id={`${fieldId}-from`}
-                        type="date"
-                        value={filters.dateFrom}
-                        max={filters.dateTo || undefined}
-                        onChange={(event) => setFilter("dateFrom", event.target.value)}
-                        className="h-10 min-w-0 text-base md:h-9 md:text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <label htmlFor={`${fieldId}-to`} className="text-xs text-muted-foreground">{t("pipeline.filters.dateTo")}</label>
-                      <Input
-                        id={`${fieldId}-to`}
-                        type="date"
-                        value={filters.dateTo}
-                        min={filters.dateFrom || undefined}
-                        onChange={(event) => setFilter("dateTo", event.target.value)}
-                        className="h-10 min-w-0 text-base md:h-9 md:text-sm"
-                      />
-                    </div>
-                  </div>
-                )}
+                {/* Selector estándar de Períodos; Personalizado admite un solo lado (desde o hasta). */}
+                <PeriodPicker
+                  id="pipeline-filter-date"
+                  value={{ periodo: filters.period, desde: filters.dateFrom, hasta: filters.dateTo }}
+                  onChange={(next) => onFiltersChange({
+                    ...filters,
+                    period: next.periodo as PipelinePeriod,
+                    dateFrom: next.periodo === "personalizado" ? next.desde : "",
+                    dateTo: next.periodo === "personalizado" ? next.hasta : "",
+                  })}
+                  requireBothDates={false}
+                  className="h-10 w-full justify-start text-base md:h-9 md:text-sm"
+                />
               </div>
               <Button
                 variant="outline"

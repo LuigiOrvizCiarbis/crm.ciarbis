@@ -29,8 +29,8 @@ class MessageCostController extends Controller
             'hasta' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d', 'after_or_equal:desde'],
         ]);
 
-        $periodo = $validated['periodo'] ?? ReportPeriod::MONTH;
-        [$from, $to] = ReportPeriod::range($periodo, $validated['mes'] ?? null, $validated['desde'] ?? null, $validated['hasta'] ?? null);
+        $periodo = ReportPeriod::normalize($validated['periodo'] ?? null) ?? ReportPeriod::MONTH;
+        [$from, $to] = ReportPeriod::resolve($periodo, $user->tenant, $validated['mes'] ?? null, $validated['desde'] ?? null, $validated['hasta'] ?? null);
 
         return response()->json([
             ...$report->build($user, $from, $to),

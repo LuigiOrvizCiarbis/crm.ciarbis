@@ -6,12 +6,33 @@
     "nextMonth": "Next month",
     "from": "From",
     "to": "To",
+    "apply": "Apply",
+    "chooseTitle": "Choose a period",
+    "invalidRange": "“From” must be on or before “To”.",
+    "range": "{{from}} – {{to}}",
+    "since": "Since {{from}}",
+    "until": "Until {{to}}",
+    "groups": {
+      "dias": "Days",
+      "ultimos": "Last",
+      "semana": "Week",
+      "quincena": "Fortnight",
+      "mes": "Month",
+      "ano": "Year",
+      "otros": "Other",
+      "futuro": "Upcoming",
+      "extra": "More"
+    },
     "options": {
       "hoy": "Today",
       "ayer": "Yesterday",
+      "ultimos-7-dias": "7 days",
+      "ultimos-15-dias": "15 days",
+      "ultimos-30-dias": "30 days",
       "esta-semana": "This week",
       "semana-pasada": "Last week",
-      "quincena": "Fortnight",
+      "esta-quincena": "This fortnight",
+      "quincena-anterior": "Previous fortnight",
       "este-mes": "This month",
       "mes-pasado": "Last month",
       "ultimos-3-meses": "Last 3 months",
@@ -19,7 +40,16 @@
       "este-ano": "This year",
       "ano-pasado": "Last year",
       "historico": "All time",
-      "personalizado": "Custom"
+      "personalizado": "Custom",
+      "manana": "Tomorrow",
+      "proxima-semana": "Next week",
+      "proximo-mes": "Next month",
+      "vencidas": "Overdue"
+    },
+    "buttonLabels": {
+      "ultimos-7-dias": "Last 7 days",
+      "ultimos-15-dias": "Last 15 days",
+      "ultimos-30-dias": "Last 30 days"
     }
   },
   "calendarAvailability": {
@@ -1353,10 +1383,22 @@
     "title": "Chats",
     "searchInChat": "Search in conversation",
     "platformLink": {
-      "whatsapp": { "menu": "Continue in WhatsApp", "title": "Write from WhatsApp Business" },
-      "instagram": { "menu": "Continue in Instagram", "title": "Open the Instagram inbox in Meta Business Suite" },
-      "facebook": { "menu": "Continue in Messenger", "title": "Open the Messenger inbox in Meta Business Suite" },
-      "mail": { "menu": "Continue by email", "title": "Write from your email" }
+      "whatsapp": {
+        "menu": "Continue in WhatsApp",
+        "title": "Write from WhatsApp Business"
+      },
+      "instagram": {
+        "menu": "Continue in Instagram",
+        "title": "Open the Instagram inbox in Meta Business Suite"
+      },
+      "facebook": {
+        "menu": "Continue in Messenger",
+        "title": "Open the Messenger inbox in Meta Business Suite"
+      },
+      "mail": {
+        "menu": "Continue by email",
+        "title": "Write from your email"
+      }
     },
     "threadLabel": "Conversation messages",
     "newMessageAnnouncement": "New message: {{text}}",
@@ -2279,7 +2321,12 @@
         "restoreDescription": "This space is scheduled for deletion. Restore it to use it again.",
         "restoreAction": "Restore",
         "restored": "Workspace restored"
-      }
+      },
+      "timezoneLabel": "Time zone",
+      "timezoneHint": "Date periods (Today, This week, This month…) are computed in this zone for the whole team.",
+      "timezoneOwnerOnly": "Only the Owner can change the workspace time zone.",
+      "timezoneInvalid": "Pick a time zone from the list (e.g. America/Argentina/Buenos_Aires).",
+      "timezoneSaved": "Time zone updated"
     },
     "navigationLabels": {
       "title": "Navigation names",
@@ -3167,9 +3214,9 @@
         "description": "Colors and cleanup for your team's tags."
       },
       "chatPriorities": {
-              "title": "Priorities and delays",
-              "description": "Client priorities and when a chat moves to Delayed."
-            },
+        "title": "Priorities and delays",
+        "description": "Client priorities and when a chat moves to Delayed."
+      },
       "chatList": {
         "title": "Chat list",
         "description": "Which contact detail you see next to the name."

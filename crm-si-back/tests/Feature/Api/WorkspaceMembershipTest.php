@@ -129,6 +129,33 @@ class WorkspaceMembershipTest extends TestCase
         $this->assertNull(Tenant::findOrFail($workspaceId)->trial_ends_at);
     }
 
+    public function test_only_the_owner_can_change_the_workspace_timezone(): void
+    {
+        $tenant = $this->createTenantWithRoles();
+        $owner = User::factory()->create(['tenant_id' => $tenant->id]);
+        $member = User::factory()->create(['tenant_id' => $tenant->id]);
+        $registrar = app(PermissionRegistrar::class);
+        $registrar->setPermissionsTeamId($tenant->id);
+        $owner->syncRoles(['Owner']);
+        $member->syncRoles(['Member']);
+        $name = $tenant->name;
+
+        Sanctum::actingAs($member);
+        $this->patchJson("/api/workspaces/{$tenant->id}", ['timezone' => 'America/Mexico_City'])->assertForbidden();
+
+        Sanctum::actingAs($owner);
+        $this->patchJson("/api/workspaces/{$tenant->id}", ['timezone' => 'Marte/Olympus'])->assertUnprocessable();
+        $this->patchJson("/api/workspaces/{$tenant->id}", [])->assertUnprocessable();
+        $this->patchJson("/api/workspaces/{$tenant->id}", ['timezone' => 'America/Mexico_City'])
+            ->assertOk()
+            ->assertJsonPath('data.timezone', 'America/Mexico_City')
+            ->assertJsonPath('data.name', $name);
+
+        $this->assertSame('America/Mexico_City', $tenant->fresh()->timezone);
+        // El front toma de acá la zona para los Períodos.
+        $this->getJson('/api/user')->assertOk()->assertJsonPath('user.tenant.timezone', 'America/Mexico_City');
+    }
+
     public function test_member_removal_requires_the_permission_in_the_target_workspace(): void
     {
         $source = $this->createTenantWithRoles('Origen');

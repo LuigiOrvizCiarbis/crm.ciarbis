@@ -80,6 +80,37 @@ class ProfileTest extends TestCase
             ->assertJsonPath('user.preferences.tasks_view.filters.deadline', 'this-week');
     }
 
+    public function test_task_view_preferences_accept_standard_periods_with_custom_range(): void
+    {
+        [$tenant] = $this->makeOwnerTenant();
+        $member = $this->makeMember($tenant);
+        Sanctum::actingAs($member);
+
+        $payload = fn (string $deadline) => [
+            'view' => 'lista',
+            'filters' => [
+                'status' => [],
+                'types' => [],
+                'assignee_ids' => [],
+                'deadline' => $deadline,
+                'deadline_from' => '2026-12-01',
+                'deadline_to' => '2026-12-31',
+            ],
+        ];
+
+        $this->putJson('/api/profile/task-view-preferences', $payload('personalizado'))->assertOk()
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline', 'personalizado')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_from', '2026-12-01')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_to', '2026-12-31');
+
+        // Fuera de Personalizado no se guardan las fechas.
+        $this->putJson('/api/profile/task-view-preferences', $payload('proxima-semana'))->assertOk()
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline', 'proxima-semana')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_from', null);
+
+        $this->putJson('/api/profile/task-view-preferences', $payload('cualquiera'))->assertStatus(422);
+    }
+
     public function test_task_view_preferences_reject_unknown_status(): void
     {
         [$tenant, $owner] = $this->makeOwnerTenant();

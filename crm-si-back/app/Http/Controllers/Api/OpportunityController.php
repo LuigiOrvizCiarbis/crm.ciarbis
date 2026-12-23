@@ -11,6 +11,7 @@ use App\Models\PipelineStage;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\OpportunityBoard;
+use App\Support\ReportPeriod;
 use App\Support\BranchRuleResolver;
 use App\Support\ContactOriginFilter;
 use Illuminate\Http\Request;
@@ -381,7 +382,8 @@ class OpportunityController extends Controller
             'value_max_ars' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'value_min_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'value_max_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
-            'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS])],
+            // Selector estándar de Períodos (ReportPeriod) y, por clientes viejos, las claves V5.11.
+            'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS, ...ReportPeriod::PAST])],
             'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             // Origen del contacto de la oportunidad (canal o manual), igual que en Contactos.

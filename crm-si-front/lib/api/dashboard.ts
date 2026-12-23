@@ -1,11 +1,7 @@
-export type DashboardPeriodo =
-  | "hoy"
-  | "esta-semana"
-  | "esta-quincena"
-  | "este-mes"
-  | "este-trimestre"
-  | "este-ano"
-  | "personalizado";
+import type { PastPeriod } from "@/lib/report-periods";
+
+/** Selector estándar de Períodos; "este-trimestre" queda por compatibilidad (el back lo sigue aceptando). */
+export type DashboardPeriodo = PastPeriod | "este-trimestre";
 
 export interface DashboardStage {
   id: number;

@@ -69,12 +69,27 @@ class WorkspaceController extends Controller
     public function update(Request $request, Tenant $workspace): JsonResponse
     {
         $this->assertOwner($request->user(), $workspace->id);
-        $validated = $request->validate(['name' => ['required', 'string', 'min:2', 'max:100']]);
-        $oldName = $workspace->name;
-        $workspace->update(['name' => trim($validated['name'])]);
-        $this->recordAudit($workspace->id, $request->user()->id, 'workspace.renamed', ['from' => $oldName, 'to' => $workspace->name]);
+        // Nombre y zona horaria se editan por separado desde Ajustes: llega uno u otro (o ambos).
+        $validated = $request->validate([
+            'name' => ['required_without:timezone', 'string', 'min:2', 'max:100'],
+            'timezone' => ['required_without:name', 'string', 'timezone:all'],
+        ]);
 
-        return response()->json(['data' => ['id' => $workspace->id, 'name' => $workspace->name]]);
+        if (array_key_exists('name', $validated)) {
+            $oldName = $workspace->name;
+            $workspace->update(['name' => trim($validated['name'])]);
+            $this->recordAudit($workspace->id, $request->user()->id, 'workspace.renamed', ['from' => $oldName, 'to' => $workspace->name]);
+        }
+
+        if (array_key_exists('timezone', $validated)) {
+            $oldTimezone = $workspace->timezone;
+            $workspace->update(['timezone' => $validated['timezone']]);
+            if ($oldTimezone !== $workspace->timezone) {
+                $this->recordAudit($workspace->id, $request->user()->id, 'workspace.timezone_changed', ['from' => $oldTimezone, 'to' => $workspace->timezone]);
+            }
+        }
+
+        return response()->json(['data' => ['id' => $workspace->id, 'name' => $workspace->name, 'timezone' => $workspace->timezone]]);
     }
 
     public function destroy(Request $request, Tenant $workspace): JsonResponse
