@@ -77,15 +77,15 @@ final class ReportPeriod
     }
 
     /**
-     * Zona del tenant. La columna nace en 'UTC' y nunca se cargaba: ese valor
-     * se toma como "sin definir" y cae a la de la app (Buenos Aires), que es
-     * como se venían calculando los rangos.
+     * Zona del tenant, la que elige el Owner en Ajustes › Workspace (V5.27.2:
+     * los que seguían en el 'UTC' de fábrica pasaron a Buenos Aires). Vacía o
+     * inválida, cae a la de la app.
      */
     public static function timezone(?Tenant $tenant): string
     {
         $timezone = (string) ($tenant?->timezone ?? '');
 
-        return $timezone !== '' && $timezone !== 'UTC' && in_array($timezone, timezone_identifiers_list(), true)
+        return $timezone !== '' && in_array($timezone, timezone_identifiers_list(), true)
             ? $timezone
             : (string) config('app.timezone');
     }

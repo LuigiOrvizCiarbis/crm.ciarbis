@@ -2321,7 +2321,12 @@
         "restoreDescription": "Este espacio está programado para eliminarse. Restauralo para volver a usarlo.",
         "restoreAction": "Restaurar",
         "restored": "Workspace restaurado"
-      }
+      },
+      "timezoneLabel": "Zona horaria",
+      "timezoneHint": "Los períodos de fecha (Hoy, Esta semana, Este mes…) se calculan en esta zona para todo el equipo.",
+      "timezoneOwnerOnly": "Sólo el Owner puede cambiar la zona horaria del workspace.",
+      "timezoneInvalid": "Elegí una zona horaria de la lista (ej. America/Argentina/Buenos_Aires).",
+      "timezoneSaved": "Zona horaria actualizada"
     },
     "navigationLabels": {
       "title": "Nombres de navegación",

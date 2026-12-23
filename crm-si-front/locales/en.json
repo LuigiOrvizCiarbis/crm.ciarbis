@@ -2321,7 +2321,12 @@
         "restoreDescription": "This space is scheduled for deletion. Restore it to use it again.",
         "restoreAction": "Restore",
         "restored": "Workspace restored"
-      }
+      },
+      "timezoneLabel": "Time zone",
+      "timezoneHint": "Date periods (Today, This week, This month…) are computed in this zone for the whole team.",
+      "timezoneOwnerOnly": "Only the Owner can change the workspace time zone.",
+      "timezoneInvalid": "Pick a time zone from the list (e.g. America/Argentina/Buenos_Aires).",
+      "timezoneSaved": "Time zone updated"
     },
     "navigationLabels": {
       "title": "Navigation names",

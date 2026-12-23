@@ -26,7 +26,6 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import type { StoredTaskView, TaskFilters, TaskViewMode } from "@/lib/types/task-filters"
 import { useAuthStore } from "@/store/useAuthStore"
 import { updateTaskViewPreferences } from "@/lib/api/profile"
-import { isSameDay } from "date-fns"
 import { PeriodPicker } from "@/components/reports/PeriodPicker"
 import { useTenantTimezone } from "@/hooks/useTenantTimezone"
 import { dateInZone, normalizePeriod, periodDays } from "@/lib/report-periods"
@@ -50,6 +49,23 @@ const TYPE_FILTER_OPTIONS: { value: TaskType; label: string }[] = [
   { value: "visita", label: "Visita" },
 ]
 const EMPTY_FILTERS: TaskFilters = { status: [], assigneeIds: [], types: [], deadline: null, deadlineFrom: "", deadlineTo: "" }
+const NO_CUSTOM_RANGE = { desde: "", hasta: "" }
+
+/** Hechas y canceladas: los períodos y los chips las dejan afuera salvo que el filtro de estado las pida. */
+function isClosedTask(task: { status: TaskStatus }): boolean {
+  return task.status === "hecho" || task.status === "cancelado"
+}
+
+/** ¿El vencimiento cae en el rango de días (yyyy-MM-dd, zona del tenant)? Sin vencimiento nunca cae. */
+function deadlineInDays(
+  task: { deadline?: Date | string | null },
+  range: { from: string | null; to: string | null },
+  timezone: string,
+): boolean {
+  if (!task.deadline) return false
+  const day = dateInZone(task.deadline, timezone)
+  return (!range.from || day >= range.from) && (!range.to || day <= range.to)
+}
 
 /** Vencimiento guardado → filtro vigente: valores viejos al período más parecido; "historico" es sin filtro. */
 function restoreDeadline(value: unknown): TaskFilters["deadline"] {
@@ -222,22 +238,21 @@ export default function TareasPage() {
 
     // Apply deadline filter
     // Selector estándar de Períodos sobre el vencimiento, por día en la zona del tenant.
-    // "Vencidas" compara con la hora exacta y deja afuera lo hecho o cancelado.
+    // Como antes, cualquier período deja afuera lo hecho o cancelado salvo que el
+    // filtro de estado lo pida. "Vencidas" compara con la hora exacta y nunca
+    // incluye cerradas: una tarea hecha no está vencida.
     const deadlineFilter = filters.deadline
     if (deadlineFilter === "no-date") {
       filtered = filtered.filter((task) => !task.deadline)
     } else if (deadlineFilter === "vencidas") {
       const now = new Date()
-      filtered = filtered.filter(
-        (task) => task.deadline && new Date(task.deadline) < now && task.status !== "hecho" && task.status !== "cancelado",
-      )
+      filtered = filtered.filter((task) => task.deadline && new Date(task.deadline) < now && !isClosedTask(task))
     } else if (deadlineFilter && deadlineFilter !== "historico") {
-      const { from, to } = periodDays(deadlineFilter, { desde: filters.deadlineFrom, hasta: filters.deadlineTo }, timezone)
-      filtered = filtered.filter((task) => {
-        if (!task.deadline) return false
-        const day = dateInZone(task.deadline, timezone)
-        return (!from || day >= from) && (!to || day <= to)
-      })
+      const range = periodDays(deadlineFilter, { desde: filters.deadlineFrom, hasta: filters.deadlineTo }, timezone)
+      filtered = filtered.filter(
+        (task) =>
+          deadlineInDays(task, range, timezone) && (!isClosedTask(task) || filters.status.includes(task.status)),
+      )
     }
 
     setFilteredTasks(filtered)
@@ -296,20 +311,16 @@ export default function TareasPage() {
   const overdueTasks = tasks.filter((task) => {
     if (!task.deadline) return false
     const deadline = new Date(task.deadline)
-    return deadline < new Date() && task.status !== "hecho" && task.status !== "cancelado"
+    return deadline < new Date() && !isClosedTask(task)
   })
 
-  const todayTasks = tasks.filter((task) => {
-    return Boolean(task.deadline && isSameDay(new Date(task.deadline), new Date()) && task.status !== "hecho")
-  })
+  // Los chips cuentan lo mismo que el selector de Períodos con el mismo nombre
+  // (sin filtro de estado): días en la zona del tenant, semana de lunes a domingo.
+  const todayRange = periodDays("hoy", NO_CUSTOM_RANGE, timezone)
+  const todayTasks = tasks.filter((task) => deadlineInDays(task, todayRange, timezone) && !isClosedTask(task))
 
-  const weekTasks = tasks.filter((task) => {
-    if (!task.deadline) return false
-    const now = new Date()
-    const weekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-    const deadline = new Date(task.deadline)
-    return deadline >= now && deadline <= weekFromNow && task.status !== "hecho" && task.status !== "cancelado"
-  })
+  const weekRange = periodDays("esta-semana", NO_CUSTOM_RANGE, timezone)
+  const weekTasks = tasks.filter((task) => deadlineInDays(task, weekRange, timezone) && !isClosedTask(task))
 
   const completedLast7Days = tasks.filter((task) => {
     if (!task.completedAt) return false

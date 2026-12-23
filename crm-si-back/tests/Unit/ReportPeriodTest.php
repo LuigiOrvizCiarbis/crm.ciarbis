@@ -95,10 +95,13 @@ class ReportPeriodTest extends TestCase
         $this->assertSame('America/Argentina/Buenos_Aires', $from->getTimezone()->getName());
         $this->assertSame('2026-12-23 02:59:59', $to->format('Y-m-d H:i:s'));
 
-        // 'UTC' es el valor de fábrica de la columna: cuenta como "sin definir" y usa la de la app.
-        $default = new Tenant(['timezone' => 'UTC']);
-        [$from] = ReportPeriod::resolve('hoy', $default, now: $now);
-        $this->assertSame('2026-12-23 00:00:00', $from->format('Y-m-d H:i:s'));
+        // UTC elegido a propósito se respeta: el "hoy" UTC (23/12 04:00 BA) arranca 22/12 21:00 en BA.
+        $utc = new Tenant(['timezone' => 'UTC']);
+        [$from] = ReportPeriod::resolve('hoy', $utc, now: $now);
+        $this->assertSame('2026-12-22 21:00:00', $from->format('Y-m-d H:i:s'));
+
+        // Vacía o inválida: la de la app.
         $this->assertSame('America/Argentina/Buenos_Aires', ReportPeriod::timezone(null));
+        $this->assertSame('America/Argentina/Buenos_Aires', ReportPeriod::timezone(new Tenant(['timezone' => 'Marte/Olympus'])));
     }
 }
