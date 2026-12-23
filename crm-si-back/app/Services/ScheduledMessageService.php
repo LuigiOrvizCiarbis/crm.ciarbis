@@ -10,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\ScheduledMessage;
 use App\Models\User;
 use App\Support\OutboundDocument;
+use App\Support\OutboundVideo;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -62,12 +63,88 @@ class ScheduledMessageService
     }
 
     /**
-     * Cambia texto y/o fecha. Un fallido vuelve a quedar programado.
+     * Fuera de las 24 h de WhatsApp: el mensaje queda esperando a que el cliente
+     * responda al saludo. Mismas reglas de adjuntos que un programado.
+     *
+     * @param  array{type: string, content?: ?string, voice?: bool}  $data
+     */
+    public function queueUntilReply(Conversation $conversation, User $user, array $data, ?UploadedFile $file): ScheduledMessage
+    {
+        $type = $data['type'];
+        $voice = (bool) ($data['voice'] ?? false);
+        $this->ensureSchedulable($conversation, $type, $voice, $file);
+
+        if ($type === 'video' && $file !== null
+            && ($reason = OutboundVideo::rejectionFor($conversation->channel?->type, $file->getMimeType(), $file->getSize())) !== null) {
+            throw new InvalidArgumentException($reason);
+        }
+
+        [$mediaPath, $mediaMime] = match (true) {
+            $file === null => [null, null],
+            $type === 'document' => OutboundDocument::store($file, $conversation->tenant_id),
+            $type === 'video' => OutboundVideo::store($file, $conversation->tenant_id),
+            default => $this->storeMedia($file, $conversation->tenant_id, $voice),
+        };
+
+        return $this->createAwaitingReply($conversation, $user, $type, $data['content'] ?? null, $mediaPath, $mediaMime, $voice);
+    }
+
+    /**
+     * Igual que queueUntilReply pero con un archivo que ya está en el disco
+     * `public` (la copia propia de un reenvío).
+     */
+    public function queueStoredUntilReply(
+        Conversation $conversation,
+        User $user,
+        string $type,
+        ?string $content,
+        ?string $mediaPath = null,
+        ?string $mediaMime = null,
+    ): ScheduledMessage {
+        if (! $conversation->isGroup() && $conversation->contact?->isBlocked()) {
+            throw new ContactBlockedException;
+        }
+
+        return $this->createAwaitingReply($conversation, $user, $type, $content, $mediaPath, $mediaMime, false);
+    }
+
+    private function createAwaitingReply(
+        Conversation $conversation,
+        User $user,
+        string $type,
+        ?string $content,
+        ?string $mediaPath,
+        ?string $mediaMime,
+        bool $voice,
+    ): ScheduledMessage {
+        $scheduledMessage = ScheduledMessage::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'user_id' => $user->id,
+            'message_type' => $type,
+            'content' => $this->normalizeContent($content),
+            'media_path' => $mediaPath,
+            'media_mime' => $mediaMime,
+            'voice' => $voice,
+            'scheduled_for' => null,
+            'status' => ScheduledMessageStatus::AwaitingReply,
+        ]);
+
+        return $this->announce($scheduledMessage);
+    }
+
+    /**
+     * Cambia texto y/o fecha. Un fallido vuelve a quedar programado; uno que
+     * espera respuesta sólo cambia el texto y sigue esperando.
      *
      * @param  array{content?: ?string, scheduled_for?: string}  $data
      */
     public function reschedule(ScheduledMessage $scheduledMessage, array $data): ScheduledMessage
     {
+        if ($scheduledMessage->status === ScheduledMessageStatus::AwaitingReply) {
+            return $this->editAwaitingReply($scheduledMessage, $data);
+        }
+
         $changes = ['status' => ScheduledMessageStatus::Scheduled, 'error_reason' => null, 'error_message' => null];
 
         if (array_key_exists('content', $data)) {
@@ -85,6 +162,31 @@ class ScheduledMessageService
         }
 
         $this->transition($scheduledMessage, $this->editableStatuses(), $changes);
+
+        return $this->announce($scheduledMessage->refresh());
+    }
+
+    /**
+     * Sólo mientras sigue esperando: si el cliente ya respondió y el mensaje
+     * salió (o está saliendo), el update condicional no encuentra nada.
+     *
+     * @param  array{content?: ?string, scheduled_for?: string}  $data
+     */
+    private function editAwaitingReply(ScheduledMessage $scheduledMessage, array $data): ScheduledMessage
+    {
+        if (isset($data['scheduled_for'])) {
+            throw new InvalidArgumentException('Este mensaje sale cuando el cliente responda: no se le pone hora.');
+        }
+        if (! array_key_exists('content', $data)) {
+            return $scheduledMessage;
+        }
+
+        $content = $this->normalizeContent($data['content']);
+        if ($content === null && $scheduledMessage->message_type === 'text') {
+            throw new InvalidArgumentException('El mensaje no puede quedar vacío.');
+        }
+
+        $this->transition($scheduledMessage, [ScheduledMessageStatus::AwaitingReply], ['content' => $content]);
 
         return $this->announce($scheduledMessage->refresh());
     }

@@ -12,9 +12,12 @@ export interface ForwardTargetResult {
   needs_template?: boolean;
   /** Fuera de la ventana de mensajería del canal (con o sin plantilla posible). */
   outside_window?: boolean;
+  /** WhatsApp fuera de las 24 h con saludo aprobado: sale el saludo y el mensaje queda en cola. */
+  queued?: boolean;
   channel_id?: number | null;
-  /** Cómo salió: copia del mensaje o plantilla. */
-  via?: "forward" | "template";
+  /** Cómo salió: copia del mensaje, plantilla o en cola hasta que responda. */
+  via?: "forward" | "template" | "queued";
+  scheduled_message_id?: number;
   message_id?: number;
 }
 

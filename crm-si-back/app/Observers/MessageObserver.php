@@ -13,6 +13,7 @@ use App\Services\Ai\LeadQualification\LeadQualifierTrigger;
 use App\Services\ConversationOpportunityService;
 use App\Services\HumanHandoffService;
 use App\Services\LinkPreviewService;
+use App\Services\OutsideWindowService;
 use App\Services\Observability\Langfuse\AiQualitySignals;
 
 class MessageObserver
@@ -37,6 +38,8 @@ class MessageObserver
 
         if ($message->direction === MessageDirection::INBOUND && $message->sender_type === SenderType::CONTACT) {
             NotifyInboundMessageJob::dispatch($message->id)->afterCommit();
+            // Se abrió la ventana: salen los mensajes que esperaban la respuesta.
+            app(OutsideWindowService::class)->onInbound($message);
         }
 
         // Cualquier mensaje humano saliente cierra la derivación: CRM,

@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { VariableButtons, useVariableInserter } from "@/components/chat/VariableButtons"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -62,6 +63,8 @@ export function MessageHotkeysCard() {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<MessageHotkey | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
+  const contentRef = useRef<HTMLTextAreaElement>(null)
+  const insertVariable = useVariableInserter(contentRef, form.content, (content) => setForm((f) => ({ ...f, content })))
 
   useEffect(() => {
     loadHotkeys()
@@ -253,6 +256,7 @@ export function MessageHotkeysCard() {
             <div className="space-y-2">
               <Label htmlFor="hotkey-content">{t("settings.hotkeys.content")}</Label>
               <Textarea
+                ref={contentRef}
                 id="hotkey-content"
                 value={form.content}
                 onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
@@ -261,6 +265,7 @@ export function MessageHotkeysCard() {
                 maxLength={4000}
                 placeholder={t("settings.hotkeys.contentPlaceholder")}
               />
+              <VariableButtons onInsert={insertVariable} />
             </div>
 
             {!editing && canManageTenant && (

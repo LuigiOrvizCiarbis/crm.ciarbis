@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Message, ScheduledMessage, ScheduledMessageStatus } from "@/data/types";
 import { listScheduledMessages, type MessagingWindow } from "@/lib/api/scheduled-messages";
 
@@ -17,7 +17,12 @@ interface ScheduledState {
   window: MessagingWindow | null;
 }
 
+/** Programados por fecha; los que esperan respuesta (sin fecha) al final, en el orden en que se escribieron. */
 function byScheduledFor(a: ScheduledMessage, b: ScheduledMessage): number {
+  if (a.scheduled_for === null || b.scheduled_for === null) {
+    if (a.scheduled_for !== b.scheduled_for) return a.scheduled_for === null ? 1 : -1;
+    return a.id - b.id;
+  }
   return a.scheduled_for.localeCompare(b.scheduled_for);
 }
 
@@ -98,8 +103,14 @@ export function useScheduledMessages(conversationId: number | null) {
 
   const isCurrent = conversationId !== null && state.conversationId === conversationId;
 
+  const items = isCurrent ? state.items : EMPTY;
+
   return {
-    items: isCurrent ? state.items : EMPTY,
+    items,
+    /** Programados con fecha (barra sobre el composer). */
+    scheduledItems: useMemo(() => items.filter((item) => item.scheduled_for !== null), [items]),
+    /** Escritos fuera de las 24 h: esperan que el cliente responda (burbujas al pie del chat). */
+    awaitingItems: useMemo(() => items.filter((item) => item.scheduled_for === null), [items]),
     window: isCurrent ? state.window : null,
     upsert,
     remove,

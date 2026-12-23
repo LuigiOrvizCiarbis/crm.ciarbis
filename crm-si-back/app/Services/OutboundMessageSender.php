@@ -7,6 +7,7 @@ use App\Exceptions\MetaApiException;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Support\MessageVariables;
 use InvalidArgumentException;
 
 /**
@@ -70,6 +71,8 @@ class OutboundMessageSender
         // para Instagram/Messenger. Spread de claves string = argumento con nombre.
         $tagArgs = $tag === null ? [] : ['messageTag' => $tag];
         $replyArgs = $replyTo === null ? [] : ['replyTo' => $replyTo];
+        // {{nombre}}, {{vendedor}}, {{empresa}}: los insertan los botones del composer y los atajos.
+        $content = MessageVariables::render($content, $conversation, $user);
 
         return match ($type) {
             'image' => $service->sendImageMessageFromCRM(
