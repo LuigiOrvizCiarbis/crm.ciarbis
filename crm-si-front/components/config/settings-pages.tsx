@@ -25,6 +25,7 @@ import {
 
 import { AutomationsSettings } from "@/components/config/AutomationsSettings"
 import { BillingTemplatesCard } from "@/components/config/BillingTemplatesCard"
+import { BILLING_SETTINGS_UI_ENABLED } from "@/lib/features"
 import { BusinessVerificationCard } from "@/components/config/BusinessVerificationCard"
 import { ChatListDisplayCard } from "@/components/config/ChatListDisplayCard"
 import { ChannelPermissionsCard } from "@/components/config/ChannelPermissionsCard"
@@ -166,7 +167,7 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
           { slug: "prioridades", key: "chatPriorities", icon: Flag, visible: canManageTags, multiBlock: true, render: () => <ChatPrioritiesCard /> },
           { slug: "automatizaciones", key: "automations", icon: Workflow, visible: canViewAutomations, render: () => <AutomationsSettings /> },
           { slug: "formularios", key: "flows", icon: ClipboardList, visible: canViewFlows, render: () => <WhatsAppFlowsCard /> },
-          { slug: "cobranza", key: "billing", icon: BadgeDollarSign, visible: canManageBilling, render: () => <BillingTemplatesCard /> },
+          { slug: "cobranza", key: "billing", icon: BadgeDollarSign, visible: BILLING_SETTINGS_UI_ENABLED && canManageBilling, render: () => <BillingTemplatesCard /> },
         ],
       },
       {
