@@ -574,6 +574,8 @@ class WhatsAppTemplateService
             // Sin el wamid los webhooks de estado (sent/delivered/failed) no
             // matchean este mensaje y los fallos quedan invisibles.
             'external_id' => $response->json('messages.0.id'),
+            // Para estimar el costo mientras Meta no manda el `pricing` del estado.
+            'template_category' => $template->category ? strtolower($template->category->value) : null,
         ]);
         if ($flowSession !== null) {
             app(WhatsAppFlowSessionService::class)->activate($flowSession, $message);

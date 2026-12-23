@@ -325,4 +325,29 @@ class WhatsAppStatusWebhookTest extends TestCase
 
         $this->assertDatabaseCount('messages', 0);
     }
+
+    public function test_status_pricing_from_meta_is_stored_on_the_message(): void
+    {
+        $message = $this->makeOutboundMessage('wamid.PRICED');
+
+        $payload = $this->statusPayload('wamid.PRICED', 'delivered');
+        $payload['entry'][0]['changes'][0]['value']['statuses'][0]['pricing'] = [
+            'billable' => true,
+            'pricing_model' => 'PMP',
+            'type' => 'regular',
+            'category' => 'MARKETING',
+        ];
+        $this->postJson('/api/whatsapp-webhook', $payload)->assertOk();
+
+        $message->refresh();
+        $this->assertTrue($message->pricing_billable);
+        $this->assertSame('marketing', $message->pricing_category);
+        $this->assertSame('PMP', $message->pricing_model);
+        $this->assertSame('regular', $message->pricing_type);
+        $this->assertTrue($message->isDelivered());
+
+        // Un estado sin pricing no borra lo guardado.
+        $this->postJson('/api/whatsapp-webhook', $this->statusPayload('wamid.PRICED', 'read'))->assertOk();
+        $this->assertTrue($message->fresh()->pricing_billable);
+    }
 }

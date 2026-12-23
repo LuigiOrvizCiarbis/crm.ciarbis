@@ -30,7 +30,8 @@ class BroadcastCampaignResource extends JsonResource
             'error_count' => (int) ($this->error_count ?? 0),
             'pending_count' => (int) ($this->pending_count ?? 0),
             'estimated_cost_usd' => (float) $this->estimated_cost_usd,
-            'actual_cost_usd' => (float) $this->actual_cost_usd,
+            // En el listado llega el costo calculado en el momento (live_cost_usd); si no, el guardado al cerrar.
+            'actual_cost_usd' => (float) ($this->resource->getAttribute('live_cost_usd') ?? $this->actual_cost_usd),
             'interval_seconds' => $this->interval_seconds,
             'scheduled_at' => $this->scheduled_at?->toIso8601String(),
             'started_at' => $this->started_at?->toIso8601String(),

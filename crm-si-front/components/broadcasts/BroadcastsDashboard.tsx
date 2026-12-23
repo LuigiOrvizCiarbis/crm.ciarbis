@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUpDown,
   Instagram,
+  Coins,
   Loader2,
   MessageCircle,
   Pencil,
@@ -307,6 +308,7 @@ function MobileSkeletonRows() {
 export function BroadcastsDashboard() {
   const { addToast } = useToast()
   const canSend = usePermission("templates.send")
+  const canViewCosts = usePermission("analytics.view")
   const canCreateTemplate = usePermission("templates.create")
   const canDeleteTemplate = usePermission("templates.delete")
   const canSyncTemplate = usePermission("templates.sync")
@@ -586,17 +588,29 @@ export function BroadcastsDashboard() {
   return (
     <>
       <PageHeader
-        actions={canSend && (
-          // En teléfonos el botón queda en ícono para que el selector de canal no se corte.
-          <Button
-            className="ml-auto shrink-0 max-sm:size-10 max-sm:p-0 md:h-8 md:px-3"
-            onClick={() => openDialog()}
-            disabled={!hasApprovedTemplate}
-            aria-label="Nueva difusión"
-          >
-            <Plus className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Nueva difusión</span>
-          </Button>
+        actions={(canSend || canViewCosts) && (
+          // En teléfonos los botones quedan en ícono para que el selector de canal no se corte.
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {canViewCosts && (
+              <Button asChild variant="outline" className="max-sm:size-10 max-sm:p-0 md:h-8 md:px-3">
+                <Link href="/dashboard/mensajes-costos" aria-label="Mensajes y costos">
+                  <Coins className="h-4 w-4 sm:mr-2" />
+                  <span className="hidden sm:inline">Mensajes y costos</span>
+                </Link>
+              </Button>
+            )}
+            {canSend && (
+              <Button
+                className="max-sm:size-10 max-sm:p-0 md:h-8 md:px-3"
+                onClick={() => openDialog()}
+                disabled={!hasApprovedTemplate}
+                aria-label="Nueva difusión"
+              >
+                <Plus className="h-4 w-4 sm:mr-2" />
+                <span className="hidden sm:inline">Nueva difusión</span>
+              </Button>
+            )}
+          </div>
         )}
       >
         {connectedChannels.length > 0 && (

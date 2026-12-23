@@ -21,6 +21,7 @@ import { TeamEfficiency } from "@/components/dashboard/TeamEfficiency"
 import { AiImpact } from "@/components/dashboard/AiImpact"
 import { RevenueSection } from "@/components/dashboard/RevenueSection"
 import { SellerPerformance } from "@/components/dashboard/SellerPerformance"
+import { MessageCostsSection } from "@/components/dashboard/MessageCostsSection"
 import { Button } from "@/components/ui/button"
 import { useDashboardMetrics } from "@/hooks/useDashboardMetrics"
 import { useDashboardOrder } from "@/hooks/useDashboardOrder"
@@ -158,6 +159,8 @@ export default function Dashboard() {
             }),
             // Pide sus datos y maneja sus errores por su cuenta.
             sellers: <SellerPerformance filters={filters} />,
+            // Tiene su propio período (por mes): no sigue el encabezado.
+            "message-costs": <MessageCostsSection />,
             ...(aiVisible && {
               ai: <AiImpact ai={data?.ai} isLoading={isLoading} ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE} />,
             }),

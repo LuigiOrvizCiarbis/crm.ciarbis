@@ -1,4 +1,27 @@
 {
+  "reportPeriods": {
+    "label": "Períodos",
+    "monthNav": "Navegar por mes",
+    "previousMonth": "Mes anterior",
+    "nextMonth": "Mes siguiente",
+    "from": "Desde",
+    "to": "Hasta",
+    "options": {
+      "hoy": "Hoy",
+      "ayer": "Ayer",
+      "esta-semana": "Esta semana",
+      "semana-pasada": "Semana pasada",
+      "quincena": "Quincena",
+      "este-mes": "Este mes",
+      "mes-pasado": "Mes pasado",
+      "ultimos-3-meses": "Últimos 3 meses",
+      "ultimos-6-meses": "Últimos 6 meses",
+      "este-ano": "Este año",
+      "ano-pasado": "Año pasado",
+      "historico": "Histórico",
+      "personalizado": "Personalizado"
+    }
+  },
   "calendarAvailability": {
     "entry": "Bloquear mi agenda",
     "title": "Bloquear mi agenda",
@@ -294,6 +317,43 @@
     }
   },
   "dashboard": {
+    "messageCosts": {
+      "title": "Mensajes y costos",
+      "description": "Mensajes enviados por agente y por número o canal, con lo que cobra Meta.",
+      "descriptionOwn": "Tus mensajes enviados y tus difusiones, con lo que cobra Meta.",
+      "kind": {
+        "individual": "Mensajes individuales",
+        "broadcast": "Difusión masiva"
+      },
+      "agent": {
+        "automatic": "IA y automatizaciones",
+        "phone": "Desde el celular"
+      },
+      "columns": {
+        "detail": "Detalle",
+        "messages": "Mensajes",
+        "cost": "Costo"
+      },
+      "messagesShort": "{{count}} msjs",
+      "messagesShortOne": "1 msj",
+      "notBilled": "Sin costo",
+      "estimated": "estimado",
+      "partlyEstimated": "incluye {{amount}} estimado",
+      "totals": {
+        "individual": "Total individuales",
+        "broadcast": "Total difusiones",
+        "total": "Total"
+      },
+      "empty": "No hay mensajes enviados en este período.",
+      "loadError": "No se pudieron cargar los mensajes y costos.",
+      "legend": {
+        "billing": "Meta cobra los mensajes de plantilla según la categoría y el país del contacto: marketing (difusiones incluidas) y autenticación siempre; utility sólo fuera de la ventana de 24 h. Los mensajes comunes dentro de la ventana de 24 h no se cobran. Instagram, Facebook y los demás canales no cobran por mensaje.",
+        "estimated": "«estimado»: Meta todavía no informó si ese mensaje se cobra (o es anterior a que lo guardáramos); se calcula con la tabla de tarifas. El resto usa lo que Meta informa en cada envío.",
+        "editRates": "Editar tarifas por país en Ajustes"
+      },
+      "backToMetrics": "Volver a Métricas",
+      "goToBroadcasts": "Ir a Difusiones"
+    },
     "title": "Métricas",
     "filters": {
       "branch": "Sucursal",
@@ -1992,6 +2052,26 @@
     }
   },
   "settings": {
+    "messageRates": {
+      "title": "Tarifas de mensajes de WhatsApp",
+      "description": "US$ por mensaje de plantilla, por país del contacto y categoría. Métricas › Mensajes y costos las usa para poner precio a lo que se cobra y para estimar lo que Meta todavía no informó.",
+      "usingDefaults": "Estás usando la tabla de referencia (precios aproximados de Meta, julio 2025). Revisala con la tabla vigente de tu cuenta de Meta y guardá.",
+      "country": "País (ISO)",
+      "otherCountries": "Resto de los países",
+      "categories": {
+        "marketing": "Marketing",
+        "utility": "Utility",
+        "authentication": "Autenticación"
+      },
+      "actions": "Acciones",
+      "remove": "Quitar {{country}}",
+      "add": "Agregar país",
+      "save": "Guardar tarifas",
+      "saved": "Tarifas guardadas",
+      "saveError": "No se pudieron guardar las tarifas",
+      "loadError": "No se pudieron cargar las tarifas.",
+      "hint": "Código de país de 2 letras (AR, UY, MX…). Los países que no estén en la lista usan «Resto de los países». Marketing y autenticación se cobran siempre; utility sólo fuera de la ventana de 24 h."
+    },
     "chatList": {
       "title": "Dato junto al nombre",
       "description": "Elegí qué dato del contacto querés ver al lado del nombre en la lista de chats. Es tu preferencia: no cambia lo que ven los demás.",
@@ -2903,6 +2983,10 @@
       }
     },
     "pages": {
+      "messageRates": {
+        "title": "Tarifas de mensajes",
+        "description": "Costo de WhatsApp por país y categoría para Mensajes y costos."
+      },
       "workspace": {
         "title": "Workspace",
         "description": "Nombre del espacio, salir o desactivarlo."
