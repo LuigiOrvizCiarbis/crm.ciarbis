@@ -148,6 +148,27 @@ class ContactTimelineControllerTest extends TestCase
         $this->assertEquals(['note'], $types);
     }
 
+    public function test_timeline_includes_tasks_scheduled_on_the_contacts_opportunity(): void
+    {
+        Sanctum::actingAs($this->user);
+        $contact = $this->makeContact();
+        $stage = PipelineStage::create(['tenant_id' => $this->tenant->id, 'name' => 'Calificado']);
+        $opportunity = Opportunity::create([
+            'tenant_id' => $this->tenant->id,
+            'contact_id' => $contact->id,
+            'pipeline_stage_id' => $stage->id,
+            'title' => 'Venta',
+            'status' => 'open',
+            'source_type' => 'manual',
+        ]);
+        // Agendada desde el panel del Embudo: sólo con la oportunidad, sin contacto ni chat.
+        Task::create(['tenant_id' => $this->tenant->id, 'opportunity_id' => $opportunity->id, 'name' => 'Recordatorio desde el Embudo']);
+
+        $names = collect($this->getJson("/api/contacts/{$contact->id}/timeline?types=task")->assertOk()->json('data'))->pluck('name')->all();
+
+        $this->assertSame(['Recordatorio desde el Embudo'], $names);
+    }
+
     public function test_timeline_only_includes_tasks_visible_to_the_user(): void
     {
         $member = User::factory()->create(['tenant_id' => $this->tenant->id]);

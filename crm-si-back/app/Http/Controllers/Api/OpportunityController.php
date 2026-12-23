@@ -202,10 +202,18 @@ class OpportunityController extends Controller
             // para que la venta que se informa a Meta ya lo lleve.
             'value' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'currency' => ['sometimes', Rule::in(Opportunity::CURRENCIES)],
+            // Qué compra ("Depto 2 amb. Güemes"): se carga junto con el monto.
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        if (array_key_exists('value', $validated) || array_key_exists('currency', $validated)) {
+        if (array_key_exists('value', $validated) || array_key_exists('currency', $validated) || array_key_exists('title', $validated)) {
             $this->authorize('update', $opportunity);
+        }
+        if (array_key_exists('title', $validated)) {
+            $validated['title'] = trim((string) $validated['title']);
+            if ($validated['title'] === '') {
+                unset($validated['title']);
+            }
         }
 
         $stage = $this->resolveStage($validated);
@@ -217,7 +225,7 @@ class OpportunityController extends Controller
         $opportunity->update([
             'pipeline_id' => $pipeline->id,
             'pipeline_stage_id' => $stage->id,
-            ...array_intersect_key($validated, ['value' => true, 'currency' => true]),
+            ...array_intersect_key($validated, ['value' => true, 'currency' => true, 'title' => true]),
         ]);
 
         $opportunity->load(self::EAGER_LOAD);
@@ -272,6 +280,15 @@ class OpportunityController extends Controller
                         $columns,
                     )), 2)])
                     ->all(),
+                // Promedio por moneda entre las que tienen valor (sin valor no bajan el promedio).
+                'value_avg_by_currency' => collect(Opportunity::CURRENCIES)
+                    ->mapWithKeys(function (string $currency) use ($columns) {
+                        $sum = array_sum(array_map(fn (array $column) => $column['value_by_currency'][$currency] ?? 0, $columns));
+                        $count = array_sum(array_map(fn (array $column) => $column['valued_by_currency'][$currency] ?? 0, $columns));
+
+                        return [$currency => $count > 0 ? round($sum / $count, 2) : 0.0];
+                    })
+                    ->all(),
             ],
             'value_bounds' => $this->valueBounds($request),
         ]]);
@@ -298,11 +315,14 @@ class OpportunityController extends Controller
      * del encabezado), para que el rango del filtro de valor sea coherente con
      * lo que hay cargado.
      *
-     * @return array<string, array{min: float, max: float, count: int}>
+     * Los cuartiles (25, 50 y 75 %) arman los atajos del filtro: cada tenant
+     * maneja montos muy distintos, así que los cortes salen de sus datos.
+     *
+     * @return array<string, array{min: float, max: float, count: int, avg: float, quantiles: list<float>}>
      */
     private function valueBounds(Request $request): array
     {
-        $rows = Opportunity::query()
+        $values = Opportunity::query()
             ->visibleTo($request->user())
             ->where('opportunities.pipeline_id', $request->integer('pipeline_id'))
             ->where('opportunities.status', '!=', 'archived')
@@ -310,16 +330,34 @@ class OpportunityController extends Controller
             ->where('opportunities.value', '>', 0)
             ->toBase()
             ->reorder()
-            ->selectRaw('opportunities.currency AS currency, MIN(opportunities.value) AS min_value, MAX(opportunities.value) AS max_value, COUNT(*) AS total')
-            ->groupBy('opportunities.currency')
+            ->select(['opportunities.currency', 'opportunities.value'])
             ->get()
-            ->keyBy('currency');
+            ->groupBy('currency')
+            ->map(fn ($rows) => $rows->pluck('value')->map(fn ($value) => (float) $value)->sort()->values());
 
-        return collect(Opportunity::CURRENCIES)->mapWithKeys(fn (string $currency) => [$currency => [
-            'min' => (float) ($rows->get($currency)?->min_value ?? 0),
-            'max' => (float) ($rows->get($currency)?->max_value ?? 0),
-            'count' => (int) ($rows->get($currency)?->total ?? 0),
-        ]])->all();
+        return collect(Opportunity::CURRENCIES)->mapWithKeys(function (string $currency) use ($values) {
+            $sorted = $values->get($currency, collect());
+            $count = $sorted->count();
+
+            return [$currency => [
+                'min' => (float) ($sorted->first() ?? 0),
+                'max' => (float) ($sorted->last() ?? 0),
+                'count' => $count,
+                'avg' => $count > 0 ? round($sorted->avg(), 2) : 0.0,
+                'quantiles' => $count > 0 ? array_map(fn (float $q) => self::quantile($sorted, $q), [0.25, 0.5, 0.75]) : [],
+            ]];
+        })->all();
+    }
+
+    /** Cuantil con interpolación lineal sobre valores ya ordenados. */
+    private static function quantile(\Illuminate\Support\Collection $sorted, float $q): float
+    {
+        $position = ($sorted->count() - 1) * $q;
+        $low = (int) floor($position);
+        $high = (int) ceil($position);
+        $value = $sorted[$low] + ($sorted[$high] - $sorted[$low]) * ($position - $low);
+
+        return round($value, 2);
     }
 
     private function boardFor(Request $request): OpportunityBoard
@@ -338,6 +376,11 @@ class OpportunityController extends Controller
             'currency' => ['sometimes', Rule::in(['all', ...Opportunity::CURRENCIES])],
             'value_min' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'value_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            // Rango por moneda: con "Ambas" cada moneda filtra sólo lo suyo.
+            'value_min_ars' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max_ars' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_min_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS])],
             'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],

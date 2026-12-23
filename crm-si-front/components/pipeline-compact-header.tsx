@@ -40,8 +40,10 @@ import { getChannels } from "@/lib/api/channels"
 import type { Channel } from "@/data/types"
 import { resolveScopeChannelIds, type ChannelScope } from "@/lib/chats/channel-scope"
 import type { OpportunityBoardFilters, OpportunityValueBounds } from "@/lib/api/opportunities"
-import { formatCurrency } from "@/lib/currency"
+import { formatCompactCurrency, formatCurrency, type CurrencyCode } from "@/lib/currency"
 import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
+import { niceRound, valueScale, ValueRangeSlider } from "@/components/opportunities/ValueRangeSlider"
+import { cn } from "@/lib/utils"
 
 /** Períodos del filtro de fecha (última actividad), en el orden del menú. */
 export const PIPELINE_PERIODS = [
@@ -75,15 +77,31 @@ export interface PipelineFilters {
   origins: number[]
   /** Id del vendedor asignado, "none" (sin asignar) o "all". */
   assignee: string
-  /** Moneda del valor estimado; el rango sólo se aplica con una moneda elegida. */
+  /** Moneda del valor estimado: AR$, US$ o "all" (Ambas, por defecto). */
   currency: "all" | "ARS" | "USD"
-  valueMin: number | null
-  valueMax: number | null
-  /** Período de la última actividad. */
+  /** Rango propio de cada moneda: AR$ y US$ no se comparan. Con "Ambas" se aplican los dos. */
+  valueRanges: Record<CurrencyCode, ValueRangeFilter>
   period: PipelinePeriod
   /** Con `period = custom`: AAAA-MM-DD, ambos incluidos. */
   dateFrom: string
   dateTo: string
+}
+
+/** null = sin límite de ese lado. */
+export interface ValueRangeFilter {
+  min: number | null
+  max: number | null
+}
+
+const OPEN_RANGE: ValueRangeFilter = { min: null, max: null }
+
+/** Las monedas cuyo rango cuenta con la moneda elegida ("all" = Ambas). */
+function currenciesInScope(currency: PipelineFilters["currency"]): CurrencyCode[] {
+  return currency === "all" ? ["ARS", "USD"] : [currency]
+}
+
+function hasRange(range: ValueRangeFilter): boolean {
+  return range.min !== null || range.max !== null
 }
 
 export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
@@ -94,8 +112,7 @@ export const EMPTY_PIPELINE_FILTERS: PipelineFilters = {
   origins: [],
   assignee: "all",
   currency: "all",
-  valueMin: null,
-  valueMax: null,
+  valueRanges: { ARS: OPEN_RANGE, USD: OPEN_RANGE },
   period: "all",
   dateFrom: "",
   dateTo: "",
@@ -107,7 +124,7 @@ export function countActiveFilters(filters: PipelineFilters): number {
     filters.channelScope !== null,
     filters.originScope !== null || filters.origins.length > 0,
     filters.assignee !== "all",
-    filters.currency !== "all",
+    filters.currency !== "all" || currenciesInScope(filters.currency).some((code) => hasRange(filters.valueRanges[code])),
     filters.period !== "all",
   ].filter(Boolean).length
 }
@@ -118,8 +135,12 @@ export function hasActiveFilters(filters: PipelineFilters): boolean {
 
 /** Los filtros como parámetros de la API del tablero. */
 export function toBoardFilters(filters: PipelineFilters, search: string): OpportunityBoardFilters {
-  const withCurrency = filters.currency !== "all"
   const custom = filters.period === "custom"
+  const scope = currenciesInScope(filters.currency)
+  const bound = (code: CurrencyCode, side: "min" | "max") => {
+    const value = scope.includes(code) ? filters.valueRanges[code][side] : null
+    return value === null ? "" : String(value)
+  }
   return {
     search,
     channel_ids: filters.channelScope === null ? "" : filters.channelIds || "0",
@@ -128,8 +149,10 @@ export function toBoardFilters(filters: PipelineFilters, search: string): Opport
     origins: filters.origins.join(","),
     assignee: filters.assignee,
     currency: filters.currency,
-    value_min: withCurrency && filters.valueMin !== null ? String(filters.valueMin) : "",
-    value_max: withCurrency && filters.valueMax !== null ? String(filters.valueMax) : "",
+    value_min_ars: bound("ARS", "min"),
+    value_max_ars: bound("ARS", "max"),
+    value_min_usd: bound("USD", "min"),
+    value_max_usd: bound("USD", "max"),
     // "Personalizado" sin fechas todavía no filtra.
     period: custom && !filters.dateFrom && !filters.dateTo ? "all" : filters.period,
     date_from: custom ? filters.dateFrom : "",
@@ -495,50 +518,98 @@ function ValueFilter({
 }) {
   const { t } = useTranslation()
   const currency = filters.currency
-  const range = currency !== "all" ? bounds?.[currency] : undefined
-  const parse = (raw: string): number | null => {
-    if (raw.trim() === "") return null
-    const value = Number(raw)
-    return Number.isFinite(value) && value >= 0 ? value : null
-  }
+  const options: { value: PipelineFilters["currency"]; label: string }[] = [
+    { value: "ARS", label: "AR$" },
+    { value: "USD", label: "US$" },
+    { value: "all", label: t("pipeline.filters.currencyBoth") },
+  ]
 
   return (
     <div>
-      <label htmlFor={`${fieldId}-currency`} className="text-sm font-medium mb-2 block">{t("pipeline.filters.valueRange")}</label>
-      <Select
-        value={currency}
-        // Cambiar de moneda vacía el rango: los montos de una no valen para la otra.
-        onValueChange={(value) => onFiltersChange({ ...filters, currency: value as PipelineFilters["currency"], valueMin: null, valueMax: null })}
-      >
-        <SelectTrigger id={`${fieldId}-currency`} className="text-base md:text-sm" aria-label={t("pipeline.filters.currency")}>
-          <SelectValue placeholder={t("pipeline.filters.currency")} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{t("pipeline.filters.currencyAll")}</SelectItem>
-          <SelectItem value="ARS">AR$ (pesos)</SelectItem>
-          <SelectItem value="USD">US$ (dólares)</SelectItem>
-        </SelectContent>
-      </Select>
-      {currency === "all" ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">{t("pipeline.filters.valuePickCurrency")}</p>
-      ) : range && range.count > 0 ? (
+      <p id={`${fieldId}-currency`} className="text-sm font-medium mb-2">{t("pipeline.filters.valueRange")}</p>
+      <div role="radiogroup" aria-labelledby={`${fieldId}-currency`} className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={currency === option.value}
+            onClick={() => onFiltersChange({ ...filters, currency: option.value })}
+            className={cn(
+              "h-9 rounded-md text-sm font-medium transition-colors md:h-8",
+              currency === option.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {currenciesInScope(currency).map((code) => (
+        <CurrencyValueRange
+          key={code}
+          code={code}
+          showTitle={currency === "all"}
+          range={bounds?.[code]}
+          value={filters.valueRanges[code]}
+          onChange={(next) => onFiltersChange({ ...filters, valueRanges: { ...filters.valueRanges, [code]: next } })}
+          fieldId={`${fieldId}-${code}`}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** Deslizador, atajos y mínimo/máximo de una moneda, con sus límites y promedio reales. */
+function CurrencyValueRange({
+  code,
+  showTitle,
+  range,
+  value,
+  onChange,
+  fieldId,
+}: {
+  code: CurrencyCode
+  showTitle: boolean
+  range: ValueRange | undefined
+  value: ValueRangeFilter
+  onChange: (value: ValueRangeFilter) => void
+  fieldId: string
+}) {
+  const { t } = useTranslation()
+  const parse = (raw: string): number | null => {
+    if (raw.trim() === "") return null
+    const number = Number(raw)
+    return Number.isFinite(number) && number >= 0 ? number : null
+  }
+
+  return (
+    <section className={cn("mt-3", showTitle && "rounded-lg border border-border p-3")} aria-label={CURRENCY_LABEL[code]}>
+      {showTitle && <p className="text-sm font-medium">{code === "ARS" ? "AR$ (pesos)" : "US$ (dólares)"}</p>}
+      {range && range.count > 0 ? (
         <>
+          <ValueRangeControls
+            range={range}
+            currency={code}
+            low={value.min}
+            high={value.max}
+            onChange={(min, max) => onChange({ min, max })}
+          />
           <div className="mt-2 grid grid-cols-2 gap-2">
-            {(["valueMin", "valueMax"] as const).map((key) => (
-              <div key={key} className="min-w-0 space-y-1">
-                <label htmlFor={`${fieldId}-${key}`} className="text-xs text-muted-foreground">
-                  {t(key === "valueMin" ? "pipeline.filters.valueMin" : "pipeline.filters.valueMax")} ({CURRENCY_LABEL[currency]})
+            {(["min", "max"] as const).map((side) => (
+              <div key={side} className="min-w-0 space-y-1">
+                <label htmlFor={`${fieldId}-${side}`} className="text-xs text-muted-foreground">
+                  {t(side === "min" ? "pipeline.filters.valueMin" : "pipeline.filters.valueMax")} ({CURRENCY_LABEL[code]})
                 </label>
                 <Input
-                  id={`${fieldId}-${key}`}
+                  id={`${fieldId}-${side}`}
                   type="number"
                   inputMode="decimal"
                   min={Math.floor(range.min)}
                   max={Math.ceil(range.max)}
                   step="any"
-                  placeholder={String(Math.round(key === "valueMin" ? range.min : range.max))}
-                  value={filters[key] ?? ""}
-                  onChange={(event) => onFiltersChange({ ...filters, [key]: parse(event.target.value) })}
+                  placeholder={String(Math.round(side === "min" ? range.min : range.max))}
+                  value={value[side] ?? ""}
+                  onChange={(event) => onChange({ ...value, [side]: parse(event.target.value) })}
                   className="h-10 min-w-0 tabular-nums text-base md:h-9 md:text-sm"
                 />
               </div>
@@ -546,14 +617,100 @@ function ValueFilter({
           </div>
           <p className="mt-1.5 text-xs text-muted-foreground">
             {t("pipeline.filters.valueBoundsHint", {
-              currency: CURRENCY_LABEL[currency],
-              min: formatCurrency(range.min, currency),
-              max: formatCurrency(range.max, currency),
+              currency: CURRENCY_LABEL[code],
+              min: formatCurrency(range.min, code),
+              max: formatCurrency(range.max, code),
             })}
+            {range.avg !== undefined && (
+              <> · {t("pipeline.filters.valueAvgHint", { count: range.count, avg: formatCurrency(range.avg, code) })}</>
+            )}
           </p>
         </>
       ) : (
-        <p className="mt-1.5 text-xs text-muted-foreground">{t("pipeline.filters.valueNoData", { currency: CURRENCY_LABEL[currency] })}</p>
+        <p className="mt-1.5 text-xs text-muted-foreground">{t("pipeline.filters.valueNoData", { currency: CURRENCY_LABEL[code] })}</p>
+      )}
+    </section>
+  )
+}
+
+type ValueRange = NonNullable<OpportunityValueBounds[keyof OpportunityValueBounds]>
+
+/**
+ * Deslizador de dos puntas sobre el rango real de la moneda (logarítmico si
+ * los montos están muy dispersos) más atajos por cuartiles: cada tenant ve
+ * tramos armados con sus propios presupuestos, no escalas fijas.
+ */
+function ValueRangeControls({
+  range,
+  currency,
+  low,
+  high,
+  onChange,
+}: {
+  range: ValueRange
+  currency: CurrencyCode
+  low: number | null
+  high: number | null
+  onChange: (low: number | null, high: number | null) => void
+}) {
+  const { t } = useTranslation()
+  const scale = valueScale(range.min, range.max)
+  const short = (value: number) => formatCompactCurrency(value, currency)
+
+  // Cortes redondeados y sin repetidos: con pocos montos los cuartiles coinciden.
+  const cuts = Array.from(new Set((range.quantiles ?? []).map(niceRound)))
+    .filter((cut) => cut > range.min && cut < range.max)
+    .sort((a, b) => a - b)
+  const shortcuts: { label: string; low: number | null; high: number | null }[] = []
+  if (cuts.length > 0) {
+    shortcuts.push({ label: t("pipeline.filters.valueShortcutUpTo", { value: short(cuts[0]) }), low: null, high: cuts[0] })
+    cuts.slice(1).forEach((cut, index) => {
+      shortcuts.push({
+        label: t("pipeline.filters.valueShortcutBetween", { from: short(cuts[index]), to: short(cut) }),
+        low: cuts[index],
+        high: cut,
+      })
+    })
+    shortcuts.push({ label: t("pipeline.filters.valueShortcutFrom", { value: short(cuts[cuts.length - 1]) }), low: cuts[cuts.length - 1], high: null })
+  }
+
+  return (
+    <div className="mt-3 space-y-3">
+      {range.max > range.min && (
+        <ValueRangeSlider
+          scale={scale}
+          low={low}
+          high={high}
+          onChange={onChange}
+          format={short}
+          labelLow={t("pipeline.filters.valueMin")}
+          labelHigh={t("pipeline.filters.valueMax")}
+        />
+      )}
+      {scale.log && <p className="text-[11px] text-muted-foreground">{t("pipeline.filters.valueLogScale")}</p>}
+      {shortcuts.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">{t("pipeline.filters.valueShortcuts")}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {[{ label: t("pipeline.filters.valueShortcutAll"), low: null, high: null }, ...shortcuts].map((shortcut) => {
+              const active = shortcut.low === low && shortcut.high === high
+              return (
+                <button
+                  key={shortcut.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChange(shortcut.low, shortcut.high)}
+                  className={cn(
+                    "h-8 rounded-full border px-3 text-xs tabular-nums transition-colors",
+                    active ? "border-primary bg-primary text-primary-foreground" : "bg-transparent hover:bg-muted",
+                  )}
+                >
+                  {shortcut.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       )}
     </div>
   )

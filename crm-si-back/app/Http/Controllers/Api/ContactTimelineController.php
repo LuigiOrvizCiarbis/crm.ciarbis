@@ -100,13 +100,16 @@ class ContactTimelineController extends Controller
     private function taskEvents(Contact $contact, Request $request): Collection
     {
         $conversationIds = $contact->conversations()->pluck('id')->all();
+        // Las tareas agendadas desde el Embudo quedan atadas a la oportunidad, no al contacto.
+        $opportunityIds = $contact->opportunities()->pluck('id')->all();
 
         return Task::query()
             ->visibleTo($request->user())
             ->where('tenant_id', $contact->tenant_id)
-            ->where(function ($query) use ($contact, $conversationIds) {
+            ->where(function ($query) use ($contact, $conversationIds, $opportunityIds) {
                 $query->where('contact_id', $contact->id)
-                    ->orWhereIn('conversation_id', $conversationIds);
+                    ->orWhereIn('conversation_id', $conversationIds)
+                    ->orWhereIn('opportunity_id', $opportunityIds);
             })
             ->with(['assignedUser:id,name', 'creator:id,name'])
             ->get()

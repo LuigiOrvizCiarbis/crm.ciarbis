@@ -409,9 +409,13 @@ class ConversationController extends Controller
             'pipeline_stage_id' => 'required|exists:pipeline_stages,id',
             // Monto de la oportunidad que se crea (p. ej. al ganar desde el chat).
             'value' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', \Illuminate\Validation\Rule::in(Opportunity::CURRENCIES)],
+            // Qué compra; sin él, la oportunidad se llama "Oportunidad - contacto".
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        if (array_key_exists('value', $validated) && ! $request->user()->can('opportunities.update')) {
+        if ((array_key_exists('value', $validated) || array_key_exists('currency', $validated) || array_key_exists('title', $validated))
+            && ! $request->user()->can('opportunities.update')) {
             abort(403, 'No tenés permiso para cargar el valor de la oportunidad.');
         }
 
@@ -428,7 +432,13 @@ class ConversationController extends Controller
             return response()->json(['message' => 'La etapa de este chat sigue a su oportunidad. Mové la oportunidad.'], 422);
         }
 
-        $stages->assign($conversation, $stage, isset($validated['value']) ? (float) $validated['value'] : null);
+        $stages->assign(
+            $conversation,
+            $stage,
+            isset($validated['value']) ? (float) $validated['value'] : null,
+            $validated['currency'] ?? null,
+            isset($validated['title']) ? trim((string) $validated['title']) : null,
+        );
 
         return response()->json($conversation->refresh());
     }
