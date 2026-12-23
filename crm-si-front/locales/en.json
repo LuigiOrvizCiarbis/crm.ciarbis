@@ -175,6 +175,7 @@
     "expandSidebar": "Expand sidebar",
     "collapseSidebar": "Collapse sidebar",
     "userMenu": "Open user menu",
+    "myDay": "My day",
     "more": "More",
     "mobileNavigation": "Main navigation"
   },
@@ -3930,6 +3931,64 @@
       "disabled": "WhatsApp alerts disabled"
     }
   },
+  "myDay": {
+    "title": "My day",
+    "shortcut": "My day",
+    "subtitle": "What you need to look at today.",
+    "subtitleTeam": "What the team needs to look at today.",
+    "seller": "Seller",
+    "allSellers": "Whole team",
+    "refresh": "Refresh",
+    "loadError": "We couldn't load My day.",
+    "retry": "Retry",
+    "showingFirst": "Showing {{shown}} of {{total}}",
+    "assignedTo": "{{name}}'s",
+    "tasks": {
+      "title": "Today's and overdue tasks",
+      "overdue": "Overdue",
+      "today": "Today",
+      "empty": "No tasks for today and nothing overdue.",
+      "dueAt": "due {{time}}",
+      "dueSince": "due {{when}}",
+      "viewAll": "View tasks"
+    },
+    "waiting": {
+      "title": "Chats waiting for a reply",
+      "empty": "No customer is waiting for a reply.",
+      "since": "waiting for {{when}}",
+      "viewAll": "Go to Chats"
+    },
+    "queued": {
+      "title": "Queued messages (outside 24 h)",
+      "hint": "They go out on their own when the customer replies.",
+      "empty": "No messages are waiting for the customer to reply.",
+      "attachment": "Attachment",
+      "since": "queued {{when}}"
+    },
+    "stalled": {
+      "title": "Stalled opportunities",
+      "hint": "Open with no activity for more than {{days}} days (same as \"Where it stalled\" in Metrics).",
+      "empty": "No stalled opportunities.",
+      "lastActivity": "no activity {{when}}",
+      "viewAll": "View in pipeline"
+    },
+    "birthdays": {
+      "title": "Birthdays",
+      "today": "Today",
+      "week": "This week",
+      "empty": "No birthdays today or this week.",
+      "turns": "turns {{age}}"
+    },
+    "funnel": {
+      "title": "Pipeline summary",
+      "open": "Open",
+      "openValue": "At stake",
+      "wonMonth": "Won this month",
+      "stalled": "{{count}} stalled",
+      "empty": "No open opportunities yet.",
+      "viewAll": "Go to pipeline"
+    }
+  },
   "notifications": {
     "title": "Notifications",
     "unread": "{{count}} unread",
@@ -3940,6 +3999,25 @@
     "emptyTitle": "You're all caught up",
     "emptyDescription": "We'll let you know here when a message comes in, something is assigned to you or a channel needs attention.",
     "unknownContact": "a contact",
+    "viewAll": "View all",
+    "page": {
+      "title": "Notifications",
+      "description": "All your alerts, filtered by type and period.",
+      "filterAll": "All",
+      "filterUnread": "Unread",
+      "typeLabel": "Type",
+      "allTypes": "All types",
+      "markRead": "Mark as read",
+      "empty": "No notifications match these filters.",
+      "loadError": "We couldn't load your notifications.",
+      "groups": {
+        "chats": "Chats and messages",
+        "tasks": "Tasks",
+        "birthdays": "Birthdays",
+        "pipeline": "Pipeline and AI",
+        "system": "Channels, imports and account"
+      }
+    },
     "types": {
       "message_received": {
         "label": "Incoming messages",
@@ -4021,6 +4099,27 @@
       "zonaprop_failed": {
         "label": "ZonaProp: search without results",
         "title": "We couldn't bring in your properties from ZonaProp"
+      },
+      "task_due_soon": {
+        "label": "Tasks due soon",
+        "title": "Due soon: “{{task}}”",
+        "body": "Due {{when}}"
+      },
+      "task_overdue": {
+        "label": "Overdue tasks",
+        "title": "“{{task}}” is overdue",
+        "body": "It was due {{when}}: reschedule it or mark it done"
+      },
+      "contact_birthday": {
+        "label": "Contact birthdays",
+        "title": "It's {{name}}'s birthday today",
+        "body": "A good moment to say hi."
+      },
+      "scheduled_message_released": {
+        "label": "Your queued message went out",
+        "title": "{{name}} replied and your queued message went out",
+        "titleMany": "{{name}} replied and your {{count}} queued messages went out",
+        "body": "Open the chat to keep the conversation going."
       },
       "trial_expiring": {
         "label": "Trial ending",

@@ -203,6 +203,21 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
     setSelectedTasks(new Set())
   }, [tasks])
 
+  // Link directo desde "Mi día" y la campana: /tareas?tarea={id} abre el detalle de esa tarea.
+  // Se lee de window (no useSearchParams) para no pedirle un Suspense a la página.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const linked = params.get("tarea")
+    if (!linked) return
+    const found = tasks.find((task) => String(task.id) === linked)
+    if (!found) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDetailTask(found)
+    params.delete("tarea")
+    const query = params.toString()
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`)
+  }, [tasks])
+
   // Autosave with debounce
   useEffect(() => {
     const timeoutId = setTimeout(() => {

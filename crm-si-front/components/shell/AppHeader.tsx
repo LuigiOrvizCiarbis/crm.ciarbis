@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { NotificationsBell } from "@/components/notifications-bell"
 import { FullscreenButton } from "@/components/shell/FullscreenButton"
 import { InstallAppButton } from "@/components/shell/InstallAppButton"
+import { MyDayButton } from "@/components/shell/MyDayButton"
 import { PageHeaderSlot } from "@/components/shell/PageHeader"
 import { RefreshButton, cleanRefreshParam } from "@/components/shell/RefreshButton"
 import { useAppSidebar } from "@/hooks/useAppSidebar"
@@ -56,6 +57,7 @@ export function AppHeader() {
 
       <div className="flex shrink-0 items-center gap-1">
         <InstallAppButton />
+        <MyDayButton />
         <NotificationsBell side="bottom" align="end" className="hover:bg-accent" />
         <FullscreenButton />
       </div>
