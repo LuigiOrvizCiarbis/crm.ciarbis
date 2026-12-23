@@ -22,6 +22,9 @@ use Illuminate\Validation\ValidationException;
  *   igual que el ancho del menú de la empresa.
  * - Capa propia: cualquier usuario, sólo para sí mismo.
  *
+ * Cada regla es de un tema (claro u oscuro): lo que se elige mirando en claro no se
+ * aplica en oscuro. Sin tema en el pedido (clientes viejos) se asume claro.
+ *
  * La precedencia (chat > canal > vista > general; en el mismo alcance, la propia sobre la
  * de la empresa; por propiedad) se resuelve en el front: acá se guardan las reglas.
  */
@@ -54,18 +57,20 @@ class ChatAppearanceController extends Controller
         ]);
 
         $ownerId = $this->layerOwnerId($user, $validated['layer']);
+        $theme = $validated['theme'] ?? 'light';
         $scopes = $this->validatedScopes($user, $validated['scopes']);
         $changes = $this->normalizeChanges($user, $validated['appearance']);
 
         $replacedImages = [];
-        DB::transaction(function () use ($user, $ownerId, $scopes, $changes, &$replacedImages): void {
+        DB::transaction(function () use ($user, $ownerId, $theme, $scopes, $changes, &$replacedImages): void {
             foreach ($scopes as [$type, $value]) {
-                $rule = $this->findRule($user->tenant_id, $ownerId, $type, $value)
+                $rule = $this->findRule($user->tenant_id, $ownerId, $type, $value, $theme)
                     ?? new ChatAppearanceRule([
                         'tenant_id' => $user->tenant_id,
                         'user_id' => $ownerId,
                         'scope_type' => $type,
                         'scope_value' => $value,
+                        'theme' => $theme,
                     ]);
 
                 $previousImage = $rule->background_image_path;
@@ -97,11 +102,12 @@ class ChatAppearanceController extends Controller
         $validated = $request->validate($this->scopeRules());
 
         $ownerId = $this->layerOwnerId($user, $validated['layer']);
+        $theme = $validated['theme'] ?? 'light';
         $scopes = $this->validatedScopes($user, $validated['scopes'], requireExisting: false);
 
         $removedImages = [];
         foreach ($scopes as [$type, $value]) {
-            $rule = $this->findRule($user->tenant_id, $ownerId, $type, $value);
+            $rule = $this->findRule($user->tenant_id, $ownerId, $type, $value, $theme);
             if ($rule === null) {
                 continue;
             }
@@ -141,6 +147,7 @@ class ChatAppearanceController extends Controller
     {
         return [
             'layer' => ['required', Rule::in(['user', 'tenant'])],
+            'theme' => ['sometimes', 'nullable', Rule::in(ChatAppearanceRule::THEMES)],
             'scopes' => ['required', 'array', 'min:1', 'max:100'],
             'scopes.*.type' => ['required', Rule::in(ChatAppearanceRule::SCOPES)],
             'scopes.*.value' => ['nullable'],
@@ -255,10 +262,11 @@ class ChatAppearanceController extends Controller
         return $changes;
     }
 
-    private function findRule(int $tenantId, ?int $ownerId, string $type, ?string $value): ?ChatAppearanceRule
+    private function findRule(int $tenantId, ?int $ownerId, string $type, ?string $value, string $theme): ?ChatAppearanceRule
     {
         return ChatAppearanceRule::query()
             ->where('tenant_id', $tenantId)
+            ->where('theme', $theme)
             ->where('scope_type', $type)
             ->when($ownerId === null, fn ($q) => $q->whereNull('user_id'), fn ($q) => $q->where('user_id', $ownerId))
             ->when($value === null, fn ($q) => $q->whereNull('scope_value'), fn ($q) => $q->where('scope_value', $value))

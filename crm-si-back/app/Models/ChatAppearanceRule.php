@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $user_id
  * @property string $scope_type
  * @property string|null $scope_value
+ * @property string $theme
  * @property string|null $incoming_bubble
  * @property string|null $outgoing_bubble
  * @property string|null $background_color
@@ -34,6 +35,9 @@ class ChatAppearanceRule extends Model
 
     public const SCOPES = [self::SCOPE_CHAT, self::SCOPE_CHANNEL, self::SCOPE_VIEW, self::SCOPE_GENERAL];
 
+    /** Cada regla es de un tema: lo elegido en claro no se aplica en oscuro y al revés. */
+    public const THEMES = ['light', 'dark'];
+
     /** Vistas de la bandeja que admiten apariencia propia ("Por revisar" son mails). */
     public const VIEWS = ['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived'];
 
@@ -53,6 +57,7 @@ class ChatAppearanceRule extends Model
         'user_id',
         'scope_type',
         'scope_value',
+        'theme',
         'incoming_bubble',
         'outgoing_bubble',
         'background_color',
@@ -97,6 +102,7 @@ class ChatAppearanceRule extends Model
             'layer' => $this->user_id === null ? 'tenant' : 'user',
             'scope_type' => $this->scope_type,
             'scope_value' => $this->scope_value,
+            'theme' => $this->theme,
             'incoming_bubble' => $this->incoming_bubble,
             'outgoing_bubble' => $this->outgoing_bubble,
             'background_color' => $this->background_color,

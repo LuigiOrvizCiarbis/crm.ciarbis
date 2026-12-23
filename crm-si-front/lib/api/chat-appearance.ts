@@ -1,4 +1,4 @@
-import type { AppearanceLayer, AppearanceScopeType, ChatAppearanceRule } from "@/lib/chat-appearance";
+import type { AppearanceLayer, AppearanceScopeType, AppearanceTheme, ChatAppearanceRule } from "@/lib/chat-appearance";
 import { throwApiError } from "./api-error";
 import { workspaceHeaders } from "./auth-token";
 
@@ -36,18 +36,23 @@ export async function saveChatAppearance(
   layer: AppearanceLayer,
   scopes: AppearanceScope[],
   appearance: Record<string, string | null>,
+  theme: AppearanceTheme,
 ): Promise<ChatAppearanceRule[]> {
   const payload = await request<{ data: ChatAppearanceRule[] }>("/api/chat-appearance", {
     method: "PUT",
-    body: JSON.stringify({ layer, scopes, appearance }),
+    body: JSON.stringify({ layer, theme, scopes, appearance }),
   });
   return payload.data ?? [];
 }
 
-export async function resetChatAppearance(layer: AppearanceLayer, scopes: AppearanceScope[]): Promise<ChatAppearanceRule[]> {
+export async function resetChatAppearance(
+  layer: AppearanceLayer,
+  scopes: AppearanceScope[],
+  theme: AppearanceTheme,
+): Promise<ChatAppearanceRule[]> {
   const payload = await request<{ data: ChatAppearanceRule[] }>("/api/chat-appearance/reset", {
     method: "POST",
-    body: JSON.stringify({ layer, scopes }),
+    body: JSON.stringify({ layer, theme, scopes }),
   });
   return payload.data ?? [];
 }

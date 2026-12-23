@@ -1168,6 +1168,10 @@
       "clear": "Clear priority filter"
     },
     "appearance": {
+      "themeLight": "Light theme: what you pick here doesn't change dark.",
+      "themeDark": "Dark theme: what you pick here doesn't change light.",
+      "wpTemplate": "WP template",
+      "wpTemplateHint": "The default one: go back to it in one click.",
       "button": "Appearance",
       "title": "Chat appearance",
       "hint": "Changes preview live. When saving you choose where they apply.",
