@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+
+import { HorizontalScrollbar } from "@/components/ui/horizontal-scrollbar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { ZoomIn, ZoomOut, Calendar } from "lucide-react"
@@ -30,6 +32,7 @@ const priorityColors = {
 }
 
 export function TaskGanttView({ tasks }: { tasks: Task[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState<ZoomLevel>("week")
   const [localTasks, setLocalTasks] = useState(tasks)
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
@@ -132,8 +135,12 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
       </div>
 
       {/* Gantt Chart */}
-      <div className="border border-border rounded-lg bg-card overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* overflow-clip y no hidden: así la barra de abajo queda pegada al piso (sticky). */}
+      <div className="border border-border rounded-lg bg-card overflow-clip">
+        <div
+          ref={scrollRef}
+          className="overflow-x-auto md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden"
+        >
           {/* relative: la línea de "Hoy" se posiciona y desplaza con el gráfico, no con la página. */}
           <div className="relative min-w-max">
             {/* Header */}
@@ -227,6 +234,7 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
             </div>
           </div>
         </div>
+        <HorizontalScrollbar targetRef={scrollRef} className="hidden bg-card px-2 md:block" />
       </div>
 
       <TaskDetailSheet
