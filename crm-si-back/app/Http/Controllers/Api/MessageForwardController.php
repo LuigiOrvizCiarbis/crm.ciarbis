@@ -34,15 +34,17 @@ class MessageForwardController extends Controller
 
         $results = $targets->map(function (Conversation $target) use ($source, $sourceProblem, $request) {
             $status = $sourceProblem !== null
-                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false]
+                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false, 'queued' => false]
                 : $this->forwarder->targetStatus($source, $target, $request->user());
 
             return [
                 'conversation_id' => $target->id,
                 'ok' => $status['problem'] === null,
                 'error' => $status['problem'],
-                // Fuera de las 24 h de WhatsApp: va con una plantilla de este canal.
+                // Fuera de las 24 h de WhatsApp: va el saludo y el mensaje sale cuando responda
+                // (queued); sin saludo aprobado, con una plantilla de este canal (needs_template).
                 'needs_template' => $status['needs_template'],
+                'queued' => $status['queued'],
                 'outside_window' => $status['outside_window'],
                 'channel_id' => $target->channel_id,
             ];
@@ -63,9 +65,11 @@ class MessageForwardController extends Controller
 
         $templates = $this->resolveTemplates($request, $targets);
 
-        $results = array_map(fn (array $result) => isset($result['message'])
-            ? ['conversation_id' => $result['conversation_id'], 'ok' => true, 'via' => $result['via'] ?? 'forward', 'message_id' => $result['message']->id]
-            : $result, $this->forwarder->forward($source, $targets, $request->user(), $templates));
+        $results = array_map(fn (array $result) => match (true) {
+            isset($result['message']) => ['conversation_id' => $result['conversation_id'], 'ok' => true, 'via' => $result['via'] ?? 'forward', 'message_id' => $result['message']->id],
+            isset($result['scheduled_message']) => ['conversation_id' => $result['conversation_id'], 'ok' => true, 'via' => 'queued', 'scheduled_message_id' => $result['scheduled_message']->id],
+            default => $result,
+        },$this->forwarder->forward($source, $targets, $request->user(), $templates));
 
         return response()->json(['data' => ['results' => array_merge($results, $missing)]]);
     }

@@ -22,8 +22,9 @@ use Illuminate\Support\Str;
  * audio o contactos) a otros chats. Cada destino usa el transporte y las reglas
  * de su canal, igual que un envío a mano: tag HUMAN_AGENT de Instagram/Messenger,
  * formatos y pesos de documento, audio y video admitidos.
- * Los chats de WhatsApp fuera de las 24 h reciben, en vez de la copia, la plantilla
- * aprobada que eligió el usuario (con sus variables).
+ * Los chats de WhatsApp fuera de las 24 h reciben el saludo de OutsideWindowService y la
+ * copia queda en cola hasta que respondan; si el número no tiene saludo aprobado, reciben
+ * la plantilla aprobada que eligió el usuario (con sus variables).
  * Un destino que no se puede no frena a los demás: vuelve con el motivo.
  */
 class MessageForwarder
@@ -44,6 +45,7 @@ class MessageForwarder
         private MessagingWindowService $messagingWindow,
         private WhatsAppMessageService $whatsAppService,
         private WhatsAppTemplateService $templateService,
+        private OutsideWindowService $outsideWindow,
     ) {}
 
     /** Motivo por el que el mensaje no se puede reenviar a ningún lado; null si se puede. */
@@ -81,11 +83,14 @@ class MessageForwarder
      * - outside_window: el chat está fuera de su ventana de mensajería (con o sin plantilla
      *   posible); el selector lo muestra en la sección de abajo.
      *
-     * @return array{problem: ?string, needs_template: bool, outside_window: bool}
+     * - queued: chat individual de WhatsApp fuera de las 24 h con saludo aprobado: sale el
+     *   saludo y el mensaje queda en cola hasta que el cliente responda (OutsideWindowService).
+     *
+     * @return array{problem: ?string, needs_template: bool, outside_window: bool, queued: bool}
      */
     public function targetStatus(Message $source, Conversation $target, User $user): array
     {
-        $fail = fn (string $problem, bool $outside = false) => ['problem' => $problem, 'needs_template' => false, 'outside_window' => $outside];
+        $fail = fn (string $problem, bool $outside = false) => ['problem' => $problem, 'needs_template' => false, 'outside_window' => $outside, 'queued' => false];
 
         if (! Gate::forUser($user)->allows('sendMessage', $target)) {
             return $fail('No tenés permiso para escribir en este chat.');
@@ -104,14 +109,20 @@ class MessageForwarder
             if ($target->channel?->type !== ChannelType::WHATSAPP || $target->isGroup()) {
                 return $fail($e->userMessage(), true);
             }
+            // El mismo saludo y la misma cola que el composer (los contactos no se encolan).
+            if ($source->message_type !== MessageType::Contacts && $this->outsideWindow->canQueue($target)) {
+                $problem = $this->formatProblem($source, $target);
+
+                return ['problem' => $problem, 'needs_template' => false, 'outside_window' => true, 'queued' => $problem === null];
+            }
             if (! Gate::forUser($user)->allows('send', WhatsAppTemplate::class)) {
                 return $fail('Está fuera de las 24 h y no tenés permiso para enviar plantillas.', true);
             }
 
-            return ['problem' => null, 'needs_template' => true, 'outside_window' => true];
+            return ['problem' => null, 'needs_template' => true, 'outside_window' => true, 'queued' => false];
         }
 
-        return ['problem' => $this->formatProblem($source, $target), 'needs_template' => false, 'outside_window' => false];
+        return ['problem' => $this->formatProblem($source, $target), 'needs_template' => false, 'outside_window' => false, 'queued' => false];
     }
 
     /** Motivo por el que no se puede reenviar a este chat tal cual (sin plantilla); null si se puede. */
@@ -161,10 +172,16 @@ class MessageForwarder
         $results = [];
         foreach ($targets as $target) {
             $status = ($sourceProblem = $this->sourceProblem($source)) !== null
-                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false]
+                ? ['problem' => $sourceProblem, 'needs_template' => false, 'outside_window' => false, 'queued' => false]
                 : $this->targetStatus($source, $target, $user);
             if ($status['problem'] !== null) {
                 $results[] = ['conversation_id' => $target->id, 'ok' => false, 'error' => $status['problem']];
+
+                continue;
+            }
+
+            if ($status['queued']) {
+                $results[] = $this->queueCopy($source, $target, $user);
 
                 continue;
             }
@@ -228,6 +245,39 @@ class MessageForwarder
 
             return ['conversation_id' => $target->id, 'ok' => false, 'error' => 'WhatsApp rechazó la plantilla. Revisá que esté aprobada y sus variables.'];
         }
+    }
+
+    /**
+     * Fuera de las 24 h con saludo aprobado: sale el saludo (si no salió ya) y la copia
+     * queda "pendiente, sale cuando responda".
+     *
+     * @return array{conversation_id: int, ok: bool, scheduled_message?: \App\Models\ScheduledMessage, error?: string}
+     */
+    private function queueCopy(Message $source, Conversation $target, User $user): array
+    {
+        $path = null;
+        try {
+            $path = $this->isMedia($source) ? $this->copyMedia($source, (int) $target->tenant_id) : null;
+            $caption = $source->message_type === MessageType::Text
+                ? (string) $source->content
+                : ($source->message_type !== MessageType::Audio ? $this->captionOf($source) : null);
+            $result = $this->outsideWindow->queueStored(
+                $target, $user, $source->message_type->value, $caption, $path,
+                $path !== null ? ($source->media_mime_type ?: 'application/octet-stream') : null,
+            );
+
+            return ['conversation_id' => $target->id, 'ok' => true, 'scheduled_message' => $result['scheduled']];
+        } catch (ContactBlockedException) {
+            $error = 'El contacto está bloqueado.';
+        } catch (\InvalidArgumentException $e) {
+            $error = $e->getMessage();
+        }
+
+        if ($path !== null) {
+            Storage::disk('public')->delete($path);
+        }
+
+        return ['conversation_id' => $target->id, 'ok' => false, 'error' => $error];
     }
 
     private function sendCopy(Message $source, Conversation $target, User $user): Message

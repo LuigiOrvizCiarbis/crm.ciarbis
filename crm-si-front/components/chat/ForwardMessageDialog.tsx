@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AlertCircle, Check, CheckCircle2, FileText, Forward, Loader2, Search, Users } from "lucide-react"
+import { AlertCircle, Check, CheckCircle2, Clock, FileText, Forward, Loader2, Search, Users } from "lucide-react"
 
 import { ContactAvatar } from "@/components/contact-avatar"
 import { ForwardTemplateChooser } from "@/components/chat/ForwardTemplateChooser"
@@ -38,6 +38,8 @@ const SEARCH_DEBOUNCE_MS = 300
 type TargetStatus =
   | { kind: "direct" }
   | { kind: "template"; channelId: number }
+  /** WhatsApp fuera de las 24 h con saludo aprobado: sale el saludo y el mensaje queda en cola. */
+  | { kind: "queued" }
   | { kind: "blocked"; reason: string; outside: boolean }
 
 /**
@@ -101,9 +103,11 @@ export function ForwardMessageDialog({ message, sourceConversationId, onOpenChan
               result.conversation_id,
               !result.ok
                 ? { kind: "blocked", reason: result.error ?? t("chats.forward.cantSend"), outside: Boolean(result.outside_window) }
-                : result.needs_template && result.channel_id
-                  ? { kind: "template", channelId: result.channel_id }
-                  : { kind: "direct" },
+                : result.queued
+                  ? { kind: "queued" }
+                  : result.needs_template && result.channel_id
+                    ? { kind: "template", channelId: result.channel_id }
+                    : { kind: "direct" },
             )
           })
           return next
@@ -196,7 +200,7 @@ export function ForwardMessageDialog({ message, sourceConversationId, onOpenChan
   }, [chats, selected])
   const isOutside = (chat: Conversation) => {
     const status = statuses.get(chat.id)
-    return status?.kind === "template" || (status?.kind === "blocked" && status.outside)
+    return status?.kind === "template" || status?.kind === "queued" || (status?.kind === "blocked" && status.outside)
   }
   const insideRows = rows.filter((chat) => !isOutside(chat))
   const outsideRows = rows
@@ -214,6 +218,7 @@ export function ForwardMessageDialog({ message, sourceConversationId, onOpenChan
         checking={status === undefined}
         reason={status?.kind === "blocked" ? status.reason : null}
         viaTemplate={status?.kind === "template"}
+        viaQueue={status?.kind === "queued"}
         result={results.get(chat.id)}
         onToggle={() => toggle(chat)}
       />
@@ -322,6 +327,7 @@ function ForwardRow({
   checking,
   reason,
   viaTemplate,
+  viaQueue,
   result,
   onToggle,
 }: {
@@ -331,6 +337,8 @@ function ForwardRow({
   reason: string | null
   /** Fuera de las 24 h de WhatsApp: se elige igual y recibe la plantilla. */
   viaTemplate: boolean
+  /** Fuera de las 24 h de WhatsApp con saludo: recibe el saludo y el mensaje sale cuando responda. */
+  viaQueue: boolean
   result?: ForwardTargetResult
   onToggle: () => void
 }) {
@@ -396,13 +404,18 @@ function ForwardRow({
               <FileText className="size-3 shrink-0" aria-hidden="true" />
               <span>{t("chats.forward.viaTemplate")}</span>
             </span>
+          ) : viaQueue && !sent ? (
+            <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+              <Clock className="size-3 shrink-0" aria-hidden="true" />
+              <span>{t("chats.forward.viaQueue")}</span>
+            </span>
           ) : null}
         </span>
         {checking && !sent && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label={t("chats.forward.checking")} />}
         {sent && (
           <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="size-3.5" aria-hidden="true" />
-            {result?.via === "template" ? t("chats.forward.sentTemplate") : t("chats.forward.sent")}
+            {result?.via === "template" ? t("chats.forward.sentTemplate") : result?.via === "queued" ? t("chats.forward.sentQueued") : t("chats.forward.sent")}
           </span>
         )}
       </button>

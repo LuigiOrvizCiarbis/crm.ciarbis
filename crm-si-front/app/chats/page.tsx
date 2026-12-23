@@ -149,6 +149,10 @@ import { useMessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { createScheduledMessage, supportsScheduledMessages } from "@/lib/api/scheduled-messages"
 import { attachmentKind } from "@/lib/chat-attachments"
 import { ScheduledMessagesBar } from "@/components/chat/ScheduledMessagesBar"
+import { PendingReplyMessages } from "@/components/chat/PendingReplyMessages"
+import { ScrollableFilterRow } from "@/components/chat/ScrollableFilterRow"
+import { useOutsideWindow } from "@/hooks/useOutsideWindow"
+import { requestGreetingTemplates, sendOutsideWindowMessage } from "@/lib/api/outside-window"
 import { EmptyState } from "@/components/EmptyState"
 import { SkeletonList } from "@/components/Skeleton"
 import {
@@ -964,6 +968,15 @@ export default function ChatsPage() {
   const scheduledMessages = useScheduledMessages(selectedConversationId);
   const { noteInbound } = scheduledMessages;
   const windowStatus = useMessagingWindowStatus(scheduledMessages.window);
+  // WhatsApp individual fuera de las 24 h: saludo automático + mensaje en cola.
+  const outsideWindow = useOutsideWindow(
+    selectedConversationId,
+    windowStatus === "closed"
+      && activeConversation?.channel?.type === ChannelType.WHATSAPP
+      && activeConversation?.kind !== "group",
+  );
+  const [outsideTemplate, setOutsideTemplate] = useState<{ conversationId: number | null; id: number | null }>({ conversationId: null, id: null });
+  const outsideTemplateId = outsideTemplate.conversationId === selectedConversationId ? outsideTemplate.id : null;
 
   const handleRealTimeMessage = useCallback((newMessage: Message) => {
     if (newMessage.direction === "inbound" && selectedConversationId === newMessage.conversation_id) {
@@ -2123,9 +2136,48 @@ export default function ChatsPage() {
     }
   }, [addToast, t, normalizeIncomingTemplateContent]);
 
+  /**
+   * Fuera de las 24 h: el back manda el saludo (o la plantilla sugerida elegida)
+   * y deja el mensaje "pendiente, sale cuando responda". El saludo llega al hilo
+   * por la respuesta y también por Reverb (se deduplica por id).
+   */
+  const handleQueueOutsideWindow = async (conversationId: number, content: string, media?: File, voice = false) => {
+    const previousDraft = content;
+    setMessage("");
+    setReplyingTo(null);
+    try {
+      const { scheduled, opener } = await sendOutsideWindowMessage(conversationId, { content, media, voice, templateId: outsideTemplateId });
+      scheduledMessages.upsert(scheduled);
+      if (opener) {
+        setCurrentConversation((prev) => {
+          if (!prev || prev.id !== conversationId || (prev.messages || []).some((m) => m.id === opener.id)) return prev;
+          return { ...prev, aiAutoreplyEnabled: false, messages: [...(prev.messages || []), opener] };
+        });
+      }
+      setOutsideTemplate({ conversationId: null, id: null });
+      outsideWindow.refresh();
+      addToast({ type: "success", title: t(opener ? "chats.outsideWindow.queuedWithGreetingToast" : "chats.outsideWindow.queuedToast") });
+    } catch (error) {
+      setMessage(previousDraft);
+      addToast({ type: "error", title: error instanceof Error ? error.message : t("chats.sendMessageError") });
+      outsideWindow.refresh();
+    }
+  };
+
+  const handleRequestGreeting = async () => {
+    const channelId = outsideWindow.status?.channel_id;
+    if (!channelId) return;
+    await requestGreetingTemplates(channelId);
+    outsideWindow.refresh();
+  };
+
   const handleSendMessage = async (content: string, media?: File, voice = false) => {
     if (!content && !media) return;
     if (!selectedConversationId) return;
+    if (outsideWindow.status && !editingMessage) {
+      await handleQueueOutsideWindow(selectedConversationId, content, media, voice);
+      return;
+    }
 
     const pending: PendingSend = {
       conversationId: selectedConversationId,
@@ -2660,7 +2712,10 @@ export default function ChatsPage() {
    */
   const renderListHeader = () => (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5 md:flex-nowrap md:gap-1.5 md:overflow-x-auto md:px-3 md:py-2 md:[scrollbar-width:none] md:[&_button]:h-7 md:[&_button]:shrink-0 md:[&_button]:gap-1 md:[&_button]:px-2 md:[&_button]:text-xs md:[&_button_svg]:size-3.5 md:[&>div]:shrink-0">
+      <ScrollableFilterRow
+        outerClassName="shrink-0 border-b border-border bg-card"
+        className="flex flex-wrap items-center gap-2 px-4 py-2.5 md:flex-nowrap md:gap-1.5 md:overflow-x-auto md:px-3 md:py-2 md:[scrollbar-width:none] md:[&_button]:h-7 md:[&_button]:shrink-0 md:[&_button]:gap-1 md:[&_button]:px-2 md:[&_button]:text-xs md:[&_button_svg]:size-3.5 md:[&>div]:shrink-0"
+      >
         {renderChannelScopeMenu("bar")}
         <TagFilterMenu
           selectedSlugs={tagFilterSlugs}
@@ -2682,7 +2737,7 @@ export default function ChatsPage() {
           counts={chatCounts?.ads}
           resultCount={viewResultCount}
         />
-      </div>
+      </ScrollableFilterRow>
       {renderViewTabs()}
     </>
   )
@@ -3016,9 +3071,11 @@ export default function ChatsPage() {
                 }}
                 onRenameContact={handleRenameContact}
                 onRenameGroup={handleRenameGroup}
-                // Sin IA configurada en el tenant no hay switch; pausada en Configuración o apagada en el canal, queda deshabilitado.
-                onToggleAiAutoreply={tenantAiStatus === "unconfigured" ? undefined : handleToggleAiAutoreply}
-                aiBlockedBy={tenantAiStatus === "paused"
+                // Siempre visible: sin IA configurada queda deshabilitado y al tocarlo explica qué falta.
+                onToggleAiAutoreply={handleToggleAiAutoreply}
+                aiBlockedBy={tenantAiStatus === "unconfigured"
+                  ? "unconfigured"
+                  : tenantAiStatus === "paused"
                   ? "tenant"
                   : isChannelAiEnabled(channels.find((c) => c.id === activeConversation.channelId)) ? null : "channel"}
                 onSearchMessages={() => handleThreadSearchOpenChange(true)}
@@ -3157,8 +3214,14 @@ export default function ChatsPage() {
                 />
               ) : (
                 <>
+                <PendingReplyMessages
+                  items={scheduledMessages.awaitingItems}
+                  currentUserId={currentUserId}
+                  onChanged={scheduledMessages.upsert}
+                  onRemoved={scheduledMessages.remove}
+                />
                 <ScheduledMessagesBar
-                  items={scheduledMessages.items}
+                  items={scheduledMessages.scheduledItems}
                   windowExpiresAt={scheduledMessages.window?.expiresAt ?? null}
                   currentUserId={currentUserId}
                   onChanged={scheduledMessages.upsert}
@@ -3197,6 +3260,10 @@ export default function ChatsPage() {
                   onRequestAiDraft={latestInboundMessage ? handleRequestAiDraft : undefined}
                   onCancelAiDraft={handleCancelAiDraft}
                   onUseAiDraft={handleUseAiDraft}
+                  outsideWindow={outsideWindow.status}
+                  outsideTemplateId={outsideTemplateId}
+                  onOutsideTemplateChange={(id) => setOutsideTemplate({ conversationId: selectedConversationId, id })}
+                  onRequestGreeting={handleRequestGreeting}
                 />
                 </>
               )}

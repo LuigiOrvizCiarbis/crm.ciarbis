@@ -72,6 +72,7 @@ use App\Http\Controllers\Api\ProductImportController;
 use App\Http\Controllers\Api\ProductMercadoLibreController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\OutsideWindowController;
 use App\Http\Controllers\Api\ScheduledMessageController;
 use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Api\TaskAiBookingController;
@@ -860,6 +861,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('conversations/{conversation}/scheduled-messages', [ScheduledMessageController::class, 'store']);
     Route::put('scheduled-messages/{scheduledMessage}', [ScheduledMessageController::class, 'update']);
     Route::delete('scheduled-messages/{scheduledMessage}', [ScheduledMessageController::class, 'destroy']);
+    Route::get('conversations/{conversation}/outside-window', [OutsideWindowController::class, 'show']);
+    Route::post('conversations/{conversation}/outside-window/messages', [OutsideWindowController::class, 'store']);
+    Route::post('channels/{channel}/greeting-templates', [OutsideWindowController::class, 'requestGreetings']);
 
     Route::get('invitations', [InvitationController::class, 'index']);
     Route::post('invitations', [InvitationController::class, 'store']);

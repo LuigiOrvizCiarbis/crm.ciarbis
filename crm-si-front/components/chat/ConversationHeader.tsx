@@ -40,7 +40,7 @@ interface ConversationHeaderProps {
    * Por qué el bot no contesta acá aunque el chat lo tenga prendido: IA pausada
    * en Configuración (`tenant`) o apagada en el canal (`channel`).
    */
-  aiBlockedBy?: "tenant" | "channel" | null
+  aiBlockedBy?: "unconfigured" | "tenant" | "channel" | null
   onSearchMessages: () => void
   /** Último anuncio de origen; viene del detalle de la conversación, no de la lista. */
   adReferral?: AdReferral | null
@@ -93,7 +93,8 @@ export function ConversationHeader({
   const aiBlocked = aiBlockedBy !== null
   const aiOn = !aiBlocked && Boolean(conversation.aiAutoreplyEnabled)
   const aiHint = t(
-    aiBlockedBy === "tenant" ? "chats.channelAi.tenantPaused"
+    aiBlockedBy === "unconfigured" ? "chats.channelAi.tenantUnconfigured"
+      : aiBlockedBy === "tenant" ? "chats.channelAi.tenantPaused"
       : aiBlockedBy === "channel" ? "chats.channelAi.conversationBlocked"
         : "chats.aiAutoreplyHint",
   )

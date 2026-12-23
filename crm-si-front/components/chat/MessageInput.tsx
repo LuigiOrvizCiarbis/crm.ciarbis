@@ -14,7 +14,7 @@ import dynamic from "next/dynamic"
 import Image from "next/image"
 import { Message, TranslationLanguage } from "@/data/types"
 import { getMessageHotkeys, type MessageHotkey } from "@/lib/api/message-hotkeys"
-import { expandHotkey, parseSlashCommand, type HotkeyExpansionContext } from "@/lib/utils/hotkeys"
+import { expandHotkey, expandMessageVariables, parseSlashCommand, type HotkeyExpansionContext } from "@/lib/utils/hotkeys"
 import { HotkeyAutocomplete } from "./HotkeyAutocomplete"
 import type { ManualAiDraft } from "@/lib/api/manual-ai-drafts"
 import { VoiceRecorder } from "./VoiceRecorder"
@@ -26,6 +26,9 @@ import { usePermission } from "@/hooks/usePermission"
 import type { SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ScheduleMessagePicker } from "./ScheduleMessagePicker"
 import { MessagingWindowBanner } from "./MessagingWindowBanner"
+import { OutsideWindowNotice } from "./OutsideWindowNotice"
+import { VariableButtons, focusAt, insertAtCursor } from "./VariableButtons"
+import type { OutsideWindowStatus } from "@/lib/api/outside-window"
 import { ContactBlockedBanner } from "./ContactBlockedBanner"
 import { useComposerStore } from "@/store/useComposerStore"
 import type { MessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
@@ -77,6 +80,16 @@ interface MessageInputProps {
   channelType?: ChannelType
   /** El backend rechaza cualquier envío: se apaga todo el composer (plantillas, flujos, catálogo, programar). */
   isContactBlocked?: boolean
+  /**
+   * WhatsApp fuera de las 24 h: en vez del cartel de error se escribe como siempre;
+   * sale un saludo y el mensaje queda en cola hasta que el cliente responda.
+   */
+  outsideWindow?: OutsideWindowStatus | null
+  /** Plantilla sugerida elegida en lugar del saludo automático (null = saludo). */
+  outsideTemplateId?: number | null
+  onOutsideTemplateChange?: (templateId: number | null) => void
+  /** Owner/admin: manda a aprobar el saludo del canal. */
+  onRequestGreeting?: () => Promise<void>
 }
 
 interface SlashState {
@@ -118,6 +131,10 @@ export function MessageInput({
   humanAgentExpiresAt,
   channelType,
   isContactBlocked = false,
+  outsideWindow = null,
+  outsideTemplateId = null,
+  onOutsideTemplateChange,
+  onRequestGreeting,
 }: MessageInputProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -125,9 +142,14 @@ export function MessageInput({
   // El borrador vive en el store del composer: escribir no re-renderiza la página.
   const value = useComposerStore((state) => state.draft)
   const onChange = useComposerStore((state) => state.setDraft)
+  // Fuera de las 24 h con saludo aprobado (o una plantilla sugerida elegida) se escribe igual.
+  const canQueueOutside = !!outsideWindow
+    && (outsideWindow.opener_sent || !!outsideWindow.greeting || outsideTemplateId !== null)
   const resolvedPlaceholder = isContactBlocked
     ? t("chats.contactBlockedPlaceholder")
-    : placeholder ?? t("chats.messagePlaceholder")
+    : canQueueOutside
+      ? t("chats.outsideWindow.placeholder")
+      : placeholder ?? t("chats.messagePlaceholder")
   const disabled = disabledProp || isContactBlocked
   const fileInputRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -153,7 +175,10 @@ export function MessageInput({
   const [isFlowDialogOpen, setIsFlowDialogOpen] = useState(false)
 
   const isEditing = !!editingMessage
-  const composerDisabled = disabled || windowStatus === "closed"
+  // Texto, adjuntos y voz: abiertos fuera de las 24 h si el mensaje puede ir a la cola.
+  const composerDisabled = disabled || (windowStatus === "closed" && !canQueueOutside)
+  // Catálogo, contactos y programar exigen la ventana abierta: no pasan por la cola.
+  const windowBlocked = disabled || windowStatus === "closed"
   const canOpenTemplates = !isContactBlocked && !!(supportsTemplates && channelId && conversationId && onSendTemplate)
   const canSendFlows = !isContactBlocked && !!(supportsFlows && channelId && onSendFlow) && hasFlowSendPermission
   const canSendCatalog = !isContactBlocked && !!(conversationId && onSendCatalog) && channelType === ChannelType.WHATSAPP && hasFlowSendPermission
@@ -322,8 +347,15 @@ export function MessageInput({
 
   const handleSend = () => {
     if (!value.trim() && !selectedMedia) return
-    onSend(value.trim(), selectedMedia || undefined)
+    // {{nombre}}, {{vendedor}}, {{empresa}}: lo que se ve en la burbuja es lo que le llega al cliente.
+    onSend(expandMessageVariables(value.trim(), expansionContext ?? {}), selectedMedia || undefined)
     resetComposerExtras()
+  }
+
+  const handleInsertVariable = (token: string) => {
+    const { next, cursor } = insertAtCursor(inputRef.current, value, token)
+    onChange(next)
+    focusAt(inputRef.current, cursor)
   }
 
   const handleSchedule = async (scheduledFor: Date) => {
@@ -429,7 +461,7 @@ export function MessageInput({
   const canSend = isAudio ? selectedMedia : value.trim() || selectedMedia
   const emojiPickerDisabled = composerDisabled || isAudio
   // Programar no cita: con una respuesta abierta se ofrece sólo el envío en vivo.
-  const canSchedule = !!onSchedule && !isEditing && !replyingTo && !composerDisabled && !!canSend
+  const canSchedule = !!onSchedule && !isEditing && !replyingTo && !windowBlocked && !!canSend
 
   const handleEmojiSelect = (emoji: string) => {
     const input = inputRef.current
@@ -566,7 +598,7 @@ export function MessageInput({
       label: t("chats.catalog.send"),
       Icon: ShoppingCart,
       tone: "bg-primary/10 text-primary",
-      disabled: composerDisabled || isSendingCatalog,
+      disabled: windowBlocked || isSendingCatalog,
       onClick: () => { setIsActionsOpen(false); void handleSendCatalog() },
     }] : []),
     {
@@ -621,6 +653,14 @@ export function MessageInput({
     <div className="border-t border-border bg-card sticky bottom-0 md:relative">
       {isContactBlocked ? (
         <ContactBlockedBanner />
+      ) : outsideWindow && windowStatus === "closed" ? (
+        <OutsideWindowNotice
+          status={outsideWindow}
+          selectedTemplateId={outsideTemplateId}
+          onSelectTemplate={onOutsideTemplateChange}
+          onRequestGreeting={onRequestGreeting}
+          onOpenTemplates={canOpenTemplates ? () => setIsTemplateDialogOpen(true) : undefined}
+        />
       ) : channelType != null && (windowStatus === "closed" || windowStatus === "human_agent") && (
         <MessagingWindowBanner
           status={windowStatus}
@@ -882,7 +922,7 @@ export function MessageInput({
                     variant="ghost"
                     size="sm"
                     className="sm:h-8 sm:w-auto sm:px-2.5"
-                    disabled={composerDisabled || isSendingCatalog}
+                    disabled={windowBlocked || isSendingCatalog}
                     onClick={() => void handleSendCatalog()}
                     aria-label={t("chats.catalog.send")}
                   >
@@ -896,7 +936,7 @@ export function MessageInput({
                   variant="ghost"
                   size="sm"
                   className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
-                  disabled={composerDisabled}
+                  disabled={windowBlocked}
                   onClick={() => setIsContactShareOpen(true)}
                   aria-label="Compartir contactos"
                   title="Compartir contactos"
@@ -1036,8 +1076,11 @@ export function MessageInput({
             {isEditing ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </Button>}
         </div>
+        {!isVoiceComposerActive && !isAudio && (
+          <VariableButtons className="mt-1.5 sm:pl-1" onInsert={handleInsertVariable} disabled={composerDisabled} />
+        )}
       </div>
-      {supportsContactSharing && onShareContacts && <ContactShareDialog open={isContactShareOpen} onOpenChange={setIsContactShareOpen} onSend={onShareContacts} disabled={composerDisabled} />}
+      {supportsContactSharing && onShareContacts && <ContactShareDialog open={isContactShareOpen} onOpenChange={setIsContactShareOpen} onSend={onShareContacts} disabled={windowBlocked} />}
       {canSendFlows && channelId && onSendFlow && <FlowPickerDialog open={isFlowDialogOpen} onOpenChange={setIsFlowDialogOpen} channelId={channelId} onSend={onSendFlow} windowClosed={windowStatus === "closed"} disabled={disabled} />}
     </div>
   )
