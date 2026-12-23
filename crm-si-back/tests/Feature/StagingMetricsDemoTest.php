@@ -63,7 +63,8 @@ class StagingMetricsDemoTest extends TestCase
         $fields = ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->get()->keyBy('key');
         $this->assertSame('Tipos de clientes', $fields[MetricsDemo::FIELD_CUSTOMER_TYPE]->label);
         $this->assertSame('multi_select', $fields[MetricsDemo::FIELD_INTEREST]->type->value);
-        $this->assertCount(2, $fields);
+        // Los campos fijos de Contactos (is_system) los crea el tenant, no el demo.
+        $this->assertCount(2, $fields->reject(fn (ContactField $field) => $field->is_system));
 
         $this->assertSame(80, AdReferral::withoutGlobalScopes()->where('tenant_id', $tenant->id)->count());
         // Cada anuncio coincide con la plataforma de su canal.
