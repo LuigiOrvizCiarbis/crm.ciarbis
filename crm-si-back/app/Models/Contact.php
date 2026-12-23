@@ -53,6 +53,8 @@ class Contact extends Model
         'marketing_consent_source',
         'marketing_consent_at',
         'marketing_consent_evidence',
+        'origin_channel_id',
+        'contact_origin_id',
     ];
 
     protected $attributes = [
@@ -109,6 +111,18 @@ class Contact extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    /** Canal por el que entró (su primer chat). */
+    public function originChannel(): BelongsTo
+    {
+        return $this->belongsTo(Channel::class, 'origin_channel_id')->withoutGlobalScopes();
+    }
+
+    /** Origen manual (Manual, Referido, Calle, Evento u otro del tenant). */
+    public function contactOrigin(): BelongsTo
+    {
+        return $this->belongsTo(ContactOrigin::class, 'contact_origin_id');
     }
 
     public function conversations(): HasMany

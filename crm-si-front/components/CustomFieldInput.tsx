@@ -30,6 +30,7 @@ import type { ProductField } from "@/lib/api/product-fields"
 import { RepeaterFieldInput } from "@/components/RepeaterFieldInput"
 import { CurrencyInput } from "@/components/CurrencyInput"
 import { ZonePickerInput } from "@/components/ZonePickerInput"
+import { CityPickerInput } from "@/components/CityPickerInput"
 
 /** Keeps the stored choice value stable while presenting a readable label. */
 export function formatCustomChoice(value: string): string {
@@ -100,6 +101,10 @@ export function CustomFieldInput({ field, value, onChange, disabled, className, 
         // Campo de zona (sugerido "busca zona"): ciudad y después barrio.
         if (field.options?.picker === "zone") {
           return <ZonePickerInput id={id} value={value} onChange={onChange} disabled={disabled} autoOpen={autoOpen} onPickerClose={onPickerClose} />
+        }
+        // Campo fijo "Ciudad": lista de ciudades de referencia o texto a mano.
+        if (field.options?.picker === "city") {
+          return <CityPickerInput id={id} value={value} onChange={onChange} disabled={disabled} autoOpen={autoOpen} onPickerClose={onPickerClose} />
         }
         return (
           <Input

@@ -4,19 +4,14 @@ import { useEffect, useState } from "react"
 import { Download, MoreHorizontal, Plus, Search, Upload, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
 import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
 import type { CustomFieldFilters } from "@/components/filters/customFieldFilters"
 import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactsAudience } from "@/components/contacts/contactFilters"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
+import type { ChannelScope } from "@/lib/chats/channel-scope"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
@@ -33,19 +28,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-/** Orígenes filtrables; los usa el select del header y la hoja de filtros de teléfono. */
-export const CONTACT_SOURCES = [
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "instagram", label: "Instagram" },
-  { value: "facebook", label: "Facebook" },
-  { value: "manual", label: "Manual" },
-] as const
 
 interface ContactsCompactHeaderProps {
   searchQuery?: string
   onSearch?: (query: string) => void
-  sourceFilter?: string
-  onSourceFilter?: (source: string) => void
+  /** Origen: canales (mismo selector que Chats y Embudo) y orígenes manuales. */
+  originScope?: ChannelScope
+  origins?: number[]
+  onOriginChange?: (next: { originScope: ChannelScope; origins: number[] }) => void
   tagFilterSlugs?: string[]
   onTagFilter?: (slugs: string[]) => void
   stageFilterKeys?: string[]
@@ -67,8 +57,9 @@ interface ContactsCompactHeaderProps {
 export function ContactsCompactHeader({
   searchQuery: searchQueryProp,
   onSearch,
-  sourceFilter = "all",
-  onSourceFilter,
+  originScope = null,
+  origins = [],
+  onOriginChange,
   tagFilterSlugs = [],
   onTagFilter,
   stageFilterKeys = [],
@@ -155,17 +146,12 @@ export function ContactsCompactHeader({
             </ToggleGroup>
           )}
 
-          <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
-            <SelectTrigger className="h-9 w-auto min-w-[140px] gap-2 hidden sm:flex md:max-xl:h-10" aria-label={t("contactsPage.filters.source")}>
-              <SelectValue placeholder={t("contactsPage.filters.source")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("contactsPage.filters.allSources")}</SelectItem>
-              {CONTACT_SOURCES.map((source) => (
-                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ContactOriginFilter
+            scope={originScope}
+            origins={origins}
+            onChange={(next) => onOriginChange?.(next)}
+            className="hidden sm:block"
+          />
 
           <TagFilterMenu
             selectedSlugs={tagFilterSlugs}
@@ -251,17 +237,12 @@ export function ContactsCompactHeader({
       }
       controls={
         <>
-          <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
-            <SelectTrigger className="h-8 w-[8.5rem] shrink-0 gap-1.5 px-2.5 text-sm max-lg:w-[7rem] [&>span]:truncate" aria-label={t("contactsPage.filters.source")}>
-              <SelectValue placeholder={t("contactsPage.filters.source")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("contactsPage.filters.allSources")}</SelectItem>
-              {CONTACT_SOURCES.map((source) => (
-                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ContactOriginFilter
+            scope={originScope}
+            origins={origins}
+            onChange={(next) => onOriginChange?.(next)}
+            className="max-w-[11rem] shrink-0 [&_button]:h-8"
+          />
           <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />
           <StageFilterMenu
             selected={stageFilterKeys}

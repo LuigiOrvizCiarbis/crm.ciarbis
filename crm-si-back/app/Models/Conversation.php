@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -84,6 +85,20 @@ class Conversation extends Model
             $conversation->assigned_to = Channel::withoutGlobalScopes()
                 ->whereKey($conversation->channel_id)
                 ->value('responsible_user_id');
+        });
+
+        // El origen del contacto es el canal por el que entró su primer chat.
+        static::created(function (Conversation $conversation) {
+            if ($conversation->contact_id === null || $conversation->channel_id === null) {
+                return;
+            }
+
+            // DB::table y no Eloquent: no debe mover updated_at ("Últ. contacto").
+            DB::table('contacts')
+                ->where('id', $conversation->contact_id)
+                ->whereNull('origin_channel_id')
+                ->whereNull('contact_origin_id')
+                ->update(['origin_channel_id' => $conversation->channel_id]);
         });
     }
 

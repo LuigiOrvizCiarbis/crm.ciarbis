@@ -1,0 +1,20 @@
+import { NextRequest, NextResponse } from "next/server";
+import { proxyResponse, proxyToLaravel } from "@/lib/api/proxy-helper";
+
+export const dynamic = "force-dynamic";
+
+/** Página, tamaño, orden y filtros de Contactos que se recuerdan por usuario. */
+export async function PUT(req: NextRequest) {
+  const authHeader = req.headers.get("authorization");
+  if (!authHeader) return NextResponse.json({ message: "No auth" }, { status: 401 });
+
+  try {
+    const { data, status } = await proxyToLaravel("/api/contacts/list-state", authHeader, {
+      method: "PUT",
+      body: JSON.stringify(await req.json()),
+    });
+    return proxyResponse(data, status);
+  } catch {
+    return NextResponse.json({ message: "No reachable backend" }, { status: 503 });
+  }
+}

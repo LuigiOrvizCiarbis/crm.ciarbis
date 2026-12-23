@@ -55,7 +55,15 @@ class ContactResource extends JsonResource
                 'id' => $conversation->id,
                 'last_message_at' => $conversation->last_message_at?->toIso8601String(),
                 'last_message_content' => $conversation->last_message_content,
+                // Agente: responsable del chat más reciente (columna "Agente" de Contactos).
+                'channel_id' => $conversation->channel_id,
+                'assigned_to' => $conversation->assigned_to,
+                'assigned_user_name' => $conversation->relationLoaded('assignedUser') ? $conversation->assignedUser?->name : null,
             ])),
+            'origin_channel_id' => $this->origin_channel_id,
+            'contact_origin_id' => $this->contact_origin_id,
+            // Origen legible: el canal real (nombre y tipo) o el origen manual del tenant.
+            'origin' => $this->originPayload(),
             'opportunities' => $this->whenLoaded('opportunities', fn () => $this->opportunities->map(fn ($opportunity) => [
                 'id' => $opportunity->id,
                 'title' => $opportunity->title,
@@ -78,5 +86,31 @@ class ContactResource extends JsonResource
             ])->values()),
             'ad_referrals' => AdReferralResource::collection($this->whenLoaded('adReferrals')),
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function originPayload(): ?array
+    {
+        if ($this->origin_channel_id !== null && $this->relationLoaded('originChannel') && $this->originChannel) {
+            $type = $this->originChannel->type;
+
+            return [
+                'kind' => 'channel',
+                'id' => $this->originChannel->id,
+                'name' => $this->originChannel->name,
+                'channel_type' => $type instanceof \BackedEnum ? $type->value : $type,
+            ];
+        }
+
+        if ($this->contact_origin_id !== null && $this->relationLoaded('contactOrigin') && $this->contactOrigin) {
+            return [
+                'kind' => $this->contactOrigin->kind,
+                'id' => $this->contactOrigin->id,
+                'name' => $this->contactOrigin->name,
+                'channel_type' => null,
+            ];
+        }
+
+        return null;
     }
 }

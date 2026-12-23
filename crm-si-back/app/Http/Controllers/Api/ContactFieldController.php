@@ -98,6 +98,9 @@ class ContactFieldController extends Controller
             abort(403);
         }
 
+        // Los campos fijos (apellido, empresa, puesto…) se renombran pero no se borran.
+        abort_if($contactField->is_system, 422, 'Este campo es fijo: se puede renombrar pero no borrar.');
+
         $contactField->delete();
 
         return response()->json(['message' => 'Campo eliminado.']);
@@ -211,7 +214,7 @@ class ContactFieldController extends Controller
             'options' => $field->options,
             'is_required' => $field->is_required,
             'is_unique' => $field->is_unique,
-            'is_system' => false,
+            'is_system' => (bool) $field->is_system,
             'display_order' => $field->display_order,
             'created_at' => $field->created_at?->toIso8601String(),
             'updated_at' => $field->updated_at?->toIso8601String(),

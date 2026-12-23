@@ -156,6 +156,7 @@ class DashboardBreakdownTest extends TestCase
 
     public function test_custom_fields_count_each_choice_with_percent(): void
     {
+        ContactField::withoutGlobalScopes()->where('tenant_id', $this->tenant->id)->forceDelete(); // tenant sin los campos fijos
         ContactField::create([
             'tenant_id' => $this->tenant->id,
             'key' => 'tipo_cliente',

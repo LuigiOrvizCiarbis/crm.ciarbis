@@ -654,9 +654,26 @@
       "contact": "Contact",
       "phone": "Phone",
       "email": "Email",
-      "source": "Source",
+      "source": "Origin",
+      "name": "Name",
+      "origin": "Origin",
+      "agent": "Agent",
       "lastContact": "Last contact",
       "actions": "Actions"
+    },
+    "columns": {
+      "menu": "Columns",
+      "noPermission": "Your role can't change column order or width.",
+      "usingOwn": "You're using your own column view.",
+      "usingWorkspace": "You're using the team's column view. Moving or resizing a column makes it your own view.",
+      "saveWorkspace": "Use this view for the whole team",
+      "backToWorkspace": "Back to the team view",
+      "workspaceSaved": "Done: this is now the team's column view",
+      "saveError": "Couldn't save the column view"
+    },
+    "origin": {
+      "otherOrigins": "Other origins",
+      "count": "{{count}} origins"
     },
     "bulk": {
       "editFields": "Edit fields",
@@ -2914,6 +2931,10 @@
         "title": "Custom fields",
         "description": "Your own data for contacts and products."
       },
+      "contactOrigins": {
+        "title": "Contact origins",
+        "description": "Where each contact comes from: channels, Manual and your own."
+      },
       "tags": {
         "title": "Tags",
         "description": "Colors and cleanup for your team's tags."
@@ -3122,6 +3143,7 @@
       "contacts.delete": "Delete contacts",
       "contacts.import": "Import contacts from CSV",
       "contacts.view_history": "View contact history",
+      "contacts.customize_columns": "Change Contacts column order and width",
       "contact_fields.view": "View contact fields",
       "contact_fields.manage": "Manage contact fields",
       "document_extraction.use": "Extract data from documents",

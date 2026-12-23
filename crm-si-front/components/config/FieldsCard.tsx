@@ -718,6 +718,11 @@ function SortableRow({
           <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
             {typeLabel}
           </Badge>
+          {"is_system" in field && field.is_system ? (
+            <Badge variant="outline" className="text-xs font-normal text-muted-foreground" title="Campo fijo de todos los contactos: se renombra pero no se borra">
+              Fijo
+            </Badge>
+          ) : null}
           {field.is_required ? (
             <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
               {requiredBadge}
@@ -736,15 +741,17 @@ function SortableRow({
           <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={onEdit} aria-label={editLabel}>
             <Pencil className="size-4" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-8 text-muted-foreground hover:text-destructive"
-            onClick={onDelete}
-            aria-label={deleteLabel}
-          >
-            <Trash2 className="size-4" />
-          </Button>
+          {"is_system" in field && field.is_system ? null : (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 text-muted-foreground hover:text-destructive"
+              onClick={onDelete}
+              aria-label={deleteLabel}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          )}
         </div>
       ) : null}
     </li>

@@ -68,6 +68,10 @@ export interface OpportunityBoardFilters {
   search: string
   /** Ids de canal separados por coma; vacío = todos los canales. */
   channel_ids: string
+  /** Origen del contacto de la oportunidad, como en Contactos: tipos, canales y orígenes manuales. */
+  origin_types: string
+  origin_channels: string
+  origins: string
   assignee: string
   currency: string
   value_min: string

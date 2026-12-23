@@ -5,7 +5,8 @@ import { useTranslation } from "@/hooks/useTranslation"
 import type { ContactField } from "@/lib/api/contact-fields"
 import { getTags, type Tag } from "@/lib/api/tags"
 import { useStageNames } from "@/hooks/usePipelineCatalog"
-import { CONTACT_SOURCES } from "@/components/contacts-compact-header"
+import { useContactOrigins } from "@/hooks/useContactOrigins"
+import { hasOriginFilter } from "@/components/contacts/contactFilters"
 import { ActiveFilterChips, type StaticFilterChip } from "@/components/filters/ActiveFilterChips"
 import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, EMPTY_CONTACT_FILTERS, type ContactFilters } from "./contactFilters"
 
@@ -46,18 +47,25 @@ interface ActiveFiltersBarProps {
 export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: ActiveFiltersBarProps) {
   const { t } = useTranslation()
   const tagNames = useTagNames(filters.tags)
+  const { origins: manualOrigins, channels: originChannels } = useContactOrigins()
   const stageNames = useStageNames(filters.stages, t("contactsPage.stage.filterNone"))
   const summarizeList = (names: string[]) =>
     names.length <= 2 ? names.join(", ") : t("fieldFilters.summary.more", { first: names[0], count: names.length - 1 })
 
   const staticChips: StaticFilterChip[] = []
 
-  if (filters.source !== "all") {
+  if (hasOriginFilter(filters)) {
+    const typeLabels: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", facebook: "Facebook", mail: "Email" }
+    const names = [
+      ...(filters.originScope?.types ?? []).map((type) => t("chats.channelScope.allOfType", { type: typeLabels[type] ?? type })),
+      ...(filters.originScope?.channel_ids ?? []).map((id) => originChannels.find((channel) => channel.id === id)?.name ?? `#${id}`),
+      ...filters.origins.map((id) => manualOrigins.find((origin) => origin.id === id)?.name ?? `#${id}`),
+    ]
     staticChips.push({
       id: "source",
       label: t("contactsPage.filters.source"),
-      summary: CONTACT_SOURCES.find((source) => source.value === filters.source)?.label ?? filters.source,
-      onRemove: () => onChange({ ...filters, source: "all" }),
+      summary: summarizeList(names),
+      onRemove: () => onChange({ ...filters, originScope: null, origins: [] }),
     })
   }
 
