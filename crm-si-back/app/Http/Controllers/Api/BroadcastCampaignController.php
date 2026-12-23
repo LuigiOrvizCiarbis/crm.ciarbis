@@ -19,6 +19,7 @@ use App\Services\BroadcastAudienceService;
 use App\Services\Dashboard\MessageCostReport;
 use App\Services\WhatsAppMessagingLimitService;
 use App\Support\PhoneNumberNormalizer;
+use App\Support\ReportPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -36,8 +37,19 @@ class BroadcastCampaignController extends Controller
     public function index(Request $request)
     {
         abort_unless($request->user()?->can('templates.view'), 403);
+        $request->validate(ReportPeriod::listRules());
 
-        $campaigns = $this->campaignQuery()
+        $query = $this->campaignQuery();
+        // Selector de Períodos (V5.28) sobre la fecha de envío; si todavía no
+        // salió, la programada. Sin período o con Histórico, todas.
+        ReportPeriod::applyRange($query, 'COALESCE(broadcast_campaigns.started_at, broadcast_campaigns.scheduled_at)', ReportPeriod::listRange(
+            $request->query('periodo'),
+            $request->user()->tenant,
+            $request->query('desde'),
+            $request->query('hasta'),
+        ));
+
+        $campaigns = $query
             ->latest('scheduled_at')
             ->paginate(min((int) $request->query('per_page', 20), 100));
 

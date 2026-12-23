@@ -22,6 +22,7 @@ use App\Support\BranchRuleResolver;
 use App\Support\ContactCustomDataNormalizer;
 use App\Support\ContactOriginFilter;
 use App\Support\CustomFieldFilterQuery;
+use App\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -220,6 +221,8 @@ class ContactController extends Controller
 
         CustomFieldFilterQuery::apply($q, $request, fn () => ContactField::forCurrentTenant());
 
+        $this->applyDateFilter($q, $request);
+
         // Un contacto cuenta como cliente con ciclo de cobranza activo cuando
         // tiene el campo de estado cargado con alguno de los valores que el
         // motor entiende (BillingConfig::STATUSES). No hay flag ni tabla
@@ -241,6 +244,40 @@ class ContactController extends Controller
         }
 
         return $q;
+    }
+
+    /** Sobre qué fecha corre el selector de Períodos: alta del contacto o su último mensaje. */
+    public const DATE_BASES = ['alta', 'mensaje'];
+
+    /**
+     * Selector estándar de Períodos (V5.28): `periodo` (+ `desde`/`hasta` en
+     * Personalizado) sobre `fecha=alta` (created_at, por defecto) o
+     * `fecha=mensaje` (el último mensaje de cualquiera de sus chats). Sin
+     * período o con Histórico no filtra. Lo comparten index, los conteos y
+     * "Saltar a", así todos ven el mismo universo.
+     */
+    private function applyDateFilter(Builder $q, Request $request): void
+    {
+        $request->validate([
+            ...ReportPeriod::listRules(),
+            'fecha' => ['sometimes', 'nullable', Rule::in(self::DATE_BASES)],
+        ]);
+
+        $range = ReportPeriod::listRange(
+            $request->query('periodo'),
+            $request->user()->tenant,
+            $request->query('desde'),
+            $request->query('hasta'),
+        );
+        if ($range === null) {
+            return;
+        }
+
+        $expression = $request->query('fecha') === 'mensaje'
+            ? '(SELECT MAX(conversations.last_message_at) FROM conversations WHERE conversations.contact_id = contacts.id)'
+            : 'contacts.created_at';
+
+        ReportPeriod::applyRange($q, $expression, $range);
     }
 
     private function perPage(Request $request): int

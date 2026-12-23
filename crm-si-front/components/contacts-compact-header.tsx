@@ -8,7 +8,9 @@ import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
 import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
 import type { CustomFieldFilters } from "@/components/filters/customFieldFilters"
-import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactsAudience } from "@/components/contacts/contactFilters"
+import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactDateBasis, type ContactsAudience } from "@/components/contacts/contactFilters"
+import { ContactDateFilter } from "@/components/contacts/ContactDateFilter"
+import { HISTORIC_PERIOD, type ListPeriod } from "@/lib/report-periods"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 import type { ChannelScope } from "@/lib/chats/channel-scope"
@@ -51,6 +53,10 @@ interface ContactsCompactHeaderProps {
   onAudienceChange?: (audience: ContactsAudience) => void
   /** El control de audiencia solo tiene sentido si el tenant usa cobranzas. */
   billingAvailable?: boolean
+  /** Filtro de fecha (Períodos) sobre el alta o el último mensaje. */
+  period?: ListPeriod
+  dateBasis?: ContactDateBasis
+  onDateFilterChange?: (next: { period: ListPeriod; dateBasis: ContactDateBasis }) => void
   onExportCSV?: () => void
   onImportCSV?: () => void
   onNewContact?: () => void
@@ -75,6 +81,9 @@ export function ContactsCompactHeader({
   audience = "all",
   onAudienceChange,
   billingAvailable = false,
+  period = HISTORIC_PERIOD,
+  dateBasis = "alta",
+  onDateFilterChange,
   onExportCSV,
   onImportCSV,
   onNewContact,
@@ -90,6 +99,17 @@ export function ContactsCompactHeader({
   const [searchQueryInternal, setSearchQueryInternal] = useState("")
   const isSearchControlled = searchQueryProp !== undefined
   const searchQuery = isSearchControlled ? searchQueryProp : searchQueryInternal
+
+  // En el header de escritorio va sólo el ícono (resaltado si filtra): el chip de filtros activos dice cuál.
+  const dateFilter = (className?: string, iconOnly = false) => (
+    <ContactDateFilter
+      iconOnly={iconOnly}
+      period={period}
+      dateBasis={dateBasis}
+      onChange={(next) => onDateFilterChange?.(next)}
+      className={className}
+    />
+  )
 
   const handleSearchChange = (value: string): void => {
     if (!isSearchControlled) setSearchQueryInternal(value)
@@ -176,6 +196,9 @@ export function ContactsCompactHeader({
             />
           )}
 
+          {/* En teléfono, sólo el ícono junto a Etiquetas: la fila del buscador ya va justa. */}
+          {isMobile ? dateFilter("size-10 shrink-0 px-0", true) : dateFilter("h-9 md:max-xl:h-10")}
+
           {/* En teléfono "Campos" va junto al buscador (ver /contactos): acá desbordaba la fila del título. */}
           {!isMobile && (
             <CustomFieldFilterMenu
@@ -259,6 +282,7 @@ export function ContactsCompactHeader({
             showSelection={false}
             triggerClassName="h-8"
           />
+          {dateFilter("size-8 shrink-0 px-0", true)}
           <CustomFieldFilterMenu
             triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
             fields={contactFields}

@@ -1,5 +1,6 @@
 import { throwApiError } from "./api-error"
 import { workspaceHeaders } from "./auth-token"
+import { appendListPeriod, type ListPeriod } from "@/lib/report-periods"
 
 export interface MyDayTask {
   id: number
@@ -67,6 +68,8 @@ export interface MyDay {
   scope: { team: boolean; owner_id: number | null }
   sellers: { id: number; name: string }[]
   generated_at: string
+  /** Día o rango mirado (V5.28); Histórico sin límites. */
+  period: { periodo: string; from: string | null; to: string | null }
   tasks: { overdue_count: number; today_count: number; overdue: MyDayTask[]; today: MyDayTask[] }
   waiting_chats: { total: number; items: MyDayWaitingChat[] }
   queued_messages: { total: number; items: MyDayQueuedMessage[] }
@@ -82,10 +85,16 @@ export interface MyDay {
   }
 }
 
-/** owner: id del vendedor (sólo Owner/Admin); null = todo el equipo. */
-export async function getMyDay(owner: number | null): Promise<MyDay> {
-  const query = owner ? `?owner=${owner}` : ""
-  const response = await fetch(`/api/my-day${query}`, {
+/**
+ * owner: id del vendedor (sólo Owner/Admin); null = todo el equipo.
+ * period: día o rango que se mira (tareas y cumpleaños); el back arranca en Hoy.
+ */
+export async function getMyDay(owner: number | null, period?: ListPeriod | null): Promise<MyDay> {
+  const params = new URLSearchParams()
+  if (owner) params.set("owner", String(owner))
+  appendListPeriod(params, period, true)
+  const query = params.toString()
+  const response = await fetch(`/api/my-day${query ? `?${query}` : ""}`, {
     headers: { Accept: "application/json", ...workspaceHeaders() },
     cache: "no-store",
   })

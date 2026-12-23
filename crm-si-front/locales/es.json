@@ -740,6 +740,11 @@
         "label": "Audiencia",
         "all": "Todos",
         "clients": "Clientes"
+      },
+      "date": {
+        "basisLabel": "Filtrar por fecha de",
+        "alta": "Alta",
+        "mensaje": "Último mensaje"
       }
     },
     "actions": {
@@ -4094,7 +4099,12 @@
       "empty": "No tenés tareas para hoy ni vencidas.",
       "dueAt": "vence {{time}}",
       "dueSince": "venció {{when}}",
-      "viewAll": "Ver tareas"
+      "viewAll": "Ver tareas",
+      "titlePeriod": "Tareas: {{period}} y vencidas",
+      "emptyPeriod": "No tenés tareas pendientes en este período ni vencidas.",
+      "titleOverdue": "Tareas vencidas",
+      "titleAll": "Tareas pendientes y vencidas",
+      "upcoming": "Próximas"
     },
     "waiting": {
       "title": "Chats esperando respuesta",
@@ -4121,7 +4131,8 @@
       "today": "Hoy",
       "week": "Esta semana",
       "empty": "No hay cumpleaños hoy ni esta semana.",
-      "turns": "cumple {{age}}"
+      "turns": "cumple {{age}}",
+      "emptyPeriod": "No hay cumpleaños en este período."
     },
     "funnel": {
       "title": "Resumen del embudo",

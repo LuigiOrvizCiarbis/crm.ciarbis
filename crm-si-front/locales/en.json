@@ -740,6 +740,11 @@
         "label": "Audience",
         "all": "All",
         "clients": "Clients"
+      },
+      "date": {
+        "basisLabel": "Filter by date of",
+        "alta": "Created",
+        "mensaje": "Last message"
       }
     },
     "actions": {
@@ -4094,7 +4099,12 @@
       "empty": "No tasks for today and nothing overdue.",
       "dueAt": "due {{time}}",
       "dueSince": "due {{when}}",
-      "viewAll": "View tasks"
+      "viewAll": "View tasks",
+      "titlePeriod": "Tasks: {{period}} and overdue",
+      "emptyPeriod": "No pending tasks in this period and nothing overdue.",
+      "titleOverdue": "Overdue tasks",
+      "titleAll": "Pending and overdue tasks",
+      "upcoming": "Upcoming"
     },
     "waiting": {
       "title": "Chats waiting for a reply",
@@ -4121,7 +4131,8 @@
       "today": "Today",
       "week": "This week",
       "empty": "No birthdays today or this week.",
-      "turns": "turns {{age}}"
+      "turns": "turns {{age}}",
+      "emptyPeriod": "No birthdays in this period."
     },
     "funnel": {
       "title": "Pipeline summary",

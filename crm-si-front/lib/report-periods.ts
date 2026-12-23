@@ -192,3 +192,60 @@ export function reportPeriodQuery(value: ReportPeriodValue): URLSearchParams {
   }
   return params
 }
+
+/**
+ * Filtro de fecha de un listado (Contactos, Chats, Difusiones, Mi día, V5.28):
+ * lo filtra el back, así funciona con la paginación. Mismo formato que el
+ * valor del PeriodPicker.
+ */
+export interface ListPeriod {
+  periodo: Period
+  /** AAAA-MM-DD; sólo con "personalizado" (alcanza con uno de los dos). */
+  desde: string
+  hasta: string
+}
+
+/** Sin filtro: el valor por defecto de los listados (Mi día arranca en Hoy). */
+export const HISTORIC_PERIOD: ListPeriod = { periodo: "historico", desde: "", hasta: "" }
+
+/** ¿Filtra algo? Histórico o Personalizado sin fechas, no. */
+export function isListPeriodActive(value: ListPeriod | null | undefined): value is ListPeriod {
+  if (!value || value.periodo === "historico") return false
+  return value.periodo !== "personalizado" || Boolean(value.desde || value.hasta)
+}
+
+/**
+ * Suma `periodo` (y `desde`/`hasta` en Personalizado) a la query. Sin filtro
+ * no agrega nada, salvo `always` (Mi día manda siempre el que se mira).
+ */
+export function appendListPeriod(params: URLSearchParams, value: ListPeriod | null | undefined, always = false): void {
+  if (!value || (!always && !isListPeriodActive(value))) return
+  params.set("periodo", value.periodo)
+  if (value.periodo === "personalizado") {
+    if (value.desde) params.set("desde", value.desde)
+    if (value.hasta) params.set("hasta", value.hasta)
+  }
+}
+
+/** Lee el filtro de una URL o de un filtro guardado; valores viejos van al más parecido. */
+export function listPeriodFromParams(params: Pick<URLSearchParams, "get">, fallback: ListPeriod = HISTORIC_PERIOD): ListPeriod {
+  const periodo = normalizePeriod(params.get("periodo"))
+  if (!periodo) return fallback
+  const day = (value: string | null) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "")
+  return periodo === "personalizado"
+    ? { periodo, desde: day(params.get("desde")), hasta: day(params.get("hasta")) }
+    : { periodo, desde: "", hasta: "" }
+}
+
+/**
+ * ¿El instante cae en el período? Por día en la zona del tenant, como el back.
+ * Lo usan las listas que reciben chats nuevos en vivo para no mostrar uno que
+ * ya no corresponde.
+ */
+export function isInListPeriod(date: Date | string | null | undefined, value: ListPeriod | null | undefined, timezone?: string | null): boolean {
+  if (!isListPeriodActive(value)) return true
+  if (!date) return false
+  const { from, to } = periodDays(value.periodo, { desde: value.desde, hasta: value.hasta }, timezone)
+  const day = dateInZone(date, timezone)
+  return (!from || day >= from) && (!to || day <= to)
+}

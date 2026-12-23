@@ -19,6 +19,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { PageHeader } from "@/components/shell/PageHeader"
+import { PeriodPicker, usePeriodLabel } from "@/components/reports/PeriodPicker"
+import type { ListPeriod } from "@/lib/report-periods"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -37,17 +39,25 @@ const birthdayHref = (birthday: MyDayBirthday) =>
 
 const ALL = "todos"
 
+/** Mi día arranca en Hoy; el selector cambia el día o rango de tareas y cumpleaños (V5.28). */
+const TODAY: ListPeriod = { periodo: "hoy", desde: "", hasta: "" }
+
 /** "Mi día": lo pendiente de hoy en una pantalla. Se abre desde el atajo del header (no está en el menú). */
 export function MyDayView() {
   const { t, language } = useTranslation()
   const dateLocale = language === "en" ? enUS : es
   const [owner, setOwner] = useState<number | null>(null)
+  const [period, setPeriod] = useState<ListPeriod>(TODAY)
+  const periodLabel = usePeriodLabel()
+  const isToday = period.periodo === "hoy"
+  // Con Histórico y Vencidas los cumpleaños siguen siendo los de esta semana (como Hoy).
+  const birthdaysThisWeek = isToday || period.periodo === "historico" || period.periodo === "vencidas"
   const [data, setData] = useState<MyDay | null>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
 
-  const load = useCallback((selected: number | null) => {
+  const load = useCallback((selected: number | null, looked: ListPeriod) => {
     setStatus("loading")
-    getMyDay(selected)
+    getMyDay(selected, looked)
       .then((day) => {
         setData(day)
         setStatus("ready")
@@ -56,13 +66,26 @@ export function MyDayView() {
   }, [])
 
   useEffect(() => {
-    load(owner)
-  }, [load, owner])
+    load(owner, period)
+  }, [load, owner, period])
 
   const ago = (iso: string | null) => (iso ? formatDistanceToNow(new Date(iso), { addSuffix: true, locale: dateLocale }) : "")
   const waitingFor = (iso: string | null) => (iso ? formatDistanceToNow(new Date(iso), { locale: dateLocale }) : "")
   const time = (iso: string | null) =>
     iso ? new Date(iso).toLocaleTimeString(language === "en" ? "en-US" : "es-AR", { hour: "2-digit", minute: "2-digit" }) : ""
+  // Fuera de Hoy la hora sola no alcanza: va el día.
+  const when = (iso: string | null) =>
+    !iso ? "" : isToday ? time(iso) : new Date(iso).toLocaleString(language === "en" ? "en-US" : "es-AR", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
+  const lookedLabel = periodLabel(period)
+  // Título y grupo de tareas: Vencidas no repite la palabra y Histórico son todas las pendientes.
+  const tasksTitle = isToday
+    ? t("myDay.tasks.title")
+    : period.periodo === "vencidas"
+      ? t("myDay.tasks.titleOverdue")
+      : period.periodo === "historico"
+        ? t("myDay.tasks.titleAll")
+        : t("myDay.tasks.titlePeriod", { period: lookedLabel })
+  const tasksGroup = isToday ? t("myDay.tasks.today") : period.periodo === "historico" ? t("myDay.tasks.upcoming") : lookedLabel
 
   const team = data?.scope.team ?? false
   const showOwner = team && owner === null
@@ -82,8 +105,12 @@ export function MyDayView() {
     </Select>
   ) : null
 
+  const periodFilter = (
+    <PeriodPicker id="my-day-period" value={period} onChange={setPeriod} future requireBothDates={false} className="max-w-[12rem]" />
+  )
+
   const refresh = (
-    <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => load(owner)} disabled={status === "loading"}>
+    <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => load(owner, period)} disabled={status === "loading"}>
       <RefreshCw className={cn("size-3.5", status === "loading" && "animate-spin")} aria-hidden="true" />
       <span className="hidden sm:inline">{t("myDay.refresh")}</span>
     </Button>
@@ -97,7 +124,7 @@ export function MyDayView() {
       href={`/tareas?tarea=${task.id}`}
       title={task.name}
       meta={[
-        overdue ? t("myDay.tasks.dueSince", { when: ago(task.deadline) }) : t("myDay.tasks.dueAt", { time: time(task.deadline) }),
+        overdue ? t("myDay.tasks.dueSince", { when: ago(task.deadline) }) : t("myDay.tasks.dueAt", { time: when(task.deadline) }),
         task.contact_name,
         showOwner && task.assigned_name ? t("myDay.assignedTo", { name: task.assigned_name }) : null,
       ]}
@@ -110,7 +137,7 @@ export function MyDayView() {
       <PageHeader
         title={t("myDay.title")}
         description={subtitle}
-        controls={<div className="flex items-center gap-2">{sellerFilter}{refresh}</div>}
+        controls={<div className="flex items-center gap-2">{periodFilter}{sellerFilter}{refresh}</div>}
         mobile={
           <div className="space-y-3">
             <div className="flex items-center gap-2">
@@ -118,7 +145,7 @@ export function MyDayView() {
               <h1 className="text-xl font-semibold">{t("myDay.title")}</h1>
             </div>
             <p className="text-sm text-muted-foreground">{subtitle}</p>
-            <div className="flex flex-wrap items-center gap-2">{sellerFilter}{refresh}</div>
+            <div className="flex flex-wrap items-center gap-2">{periodFilter}{sellerFilter}{refresh}</div>
           </div>
         }
       />
@@ -126,7 +153,7 @@ export function MyDayView() {
       {status === "error" && !data ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-8 text-center">
           <p className="text-sm text-muted-foreground">{t("myDay.loadError")}</p>
-          <Button size="sm" onClick={() => load(owner)}>{t("myDay.retry")}</Button>
+          <Button size="sm" onClick={() => load(owner, period)}>{t("myDay.retry")}</Button>
         </div>
       ) : (
         <>
@@ -135,13 +162,13 @@ export function MyDayView() {
           <div className={cn("grid gap-4 lg:grid-cols-2", status === "loading" && data && "opacity-60 transition-opacity")}>
             <Section
               icon={CalendarClock}
-              title={t("myDay.tasks.title")}
+              title={tasksTitle}
               count={data ? data.tasks.overdue_count + data.tasks.today_count : undefined}
               action={{ href: "/tareas", label: t("myDay.tasks.viewAll") }}
               loading={loading}
             >
               {data && data.tasks.overdue.length + data.tasks.today.length === 0 ? (
-                <Empty>{t("myDay.tasks.empty")}</Empty>
+                <Empty>{isToday ? t("myDay.tasks.empty") : t("myDay.tasks.emptyPeriod", { period: lookedLabel })}</Empty>
               ) : data ? (
                 <div className="space-y-3">
                   {data.tasks.overdue.length > 0 && (
@@ -150,7 +177,7 @@ export function MyDayView() {
                     </Group>
                   )}
                   {data.tasks.today.length > 0 && (
-                    <Group label={t("myDay.tasks.today")} count={data.tasks.today_count} shown={data.tasks.today.length}>
+                    <Group label={tasksGroup} count={data.tasks.today_count} shown={data.tasks.today.length}>
                       {data.tasks.today.map((task) => taskRow(task, false))}
                     </Group>
                   )}
@@ -245,7 +272,7 @@ export function MyDayView() {
 
             <Section icon={Cake} title={t("myDay.birthdays.title")} count={data ? data.birthdays.today.length + data.birthdays.week.length : undefined} loading={loading}>
               {data && data.birthdays.today.length + data.birthdays.week.length === 0 ? (
-                <Empty>{t("myDay.birthdays.empty")}</Empty>
+                <Empty>{birthdaysThisWeek ? t("myDay.birthdays.empty") : t("myDay.birthdays.emptyPeriod", { period: lookedLabel })}</Empty>
               ) : data ? (
                 <div className="space-y-3">
                   {data.birthdays.today.length > 0 && (
@@ -262,7 +289,7 @@ export function MyDayView() {
                     </Group>
                   )}
                   {data.birthdays.week.length > 0 && (
-                    <Group label={t("myDay.birthdays.week")} count={data.birthdays.week.length} shown={data.birthdays.week.length}>
+                    <Group label={birthdaysThisWeek ? t("myDay.birthdays.week") : lookedLabel} count={data.birthdays.week.length} shown={data.birthdays.week.length}>
                       {data.birthdays.week.map((birthday) => (
                         <ItemLink
                           key={birthday.contact_id}

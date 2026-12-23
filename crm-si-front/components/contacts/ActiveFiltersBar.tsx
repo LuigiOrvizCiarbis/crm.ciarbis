@@ -7,6 +7,8 @@ import { getTags, type Tag } from "@/lib/api/tags"
 import { useStageNames } from "@/hooks/usePipelineCatalog"
 import { useContactOrigins } from "@/hooks/useContactOrigins"
 import { hasOriginFilter } from "@/components/contacts/contactFilters"
+import { usePeriodLabel } from "@/components/reports/PeriodPicker"
+import { HISTORIC_PERIOD, isListPeriodActive } from "@/lib/report-periods"
 import { ActiveFilterChips, type StaticFilterChip } from "@/components/filters/ActiveFilterChips"
 import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, EMPTY_CONTACT_FILTERS, type ContactFilters } from "./contactFilters"
 
@@ -49,6 +51,7 @@ export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: 
   const tagNames = useTagNames(filters.tags)
   const { origins: manualOrigins, channels: originChannels } = useContactOrigins()
   const stageNames = useStageNames(filters.stages, t("contactsPage.stage.filterNone"))
+  const periodLabel = usePeriodLabel()
   const summarizeList = (names: string[]) =>
     names.length <= 2 ? names.join(", ") : t("fieldFilters.summary.more", { first: names[0], count: names.length - 1 })
 
@@ -75,6 +78,15 @@ export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: 
       label: t("contactsPage.filters.audience.label"),
       summary: t("contactsPage.filters.audience.clients"),
       onRemove: () => onChange({ ...filters, audience: "all" }),
+    })
+  }
+
+  if (isListPeriodActive(filters.period)) {
+    staticChips.push({
+      id: "period",
+      label: t(`contactsPage.filters.date.${filters.dateBasis}`),
+      summary: periodLabel(filters.period),
+      onRemove: () => onChange({ ...filters, period: HISTORIC_PERIOD }),
     })
   }
 

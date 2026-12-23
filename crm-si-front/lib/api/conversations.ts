@@ -1,5 +1,6 @@
 import type { Conversation, ConversationAd, ConversationView, TranslationLanguage } from "@/data/types";
 import { throwApiError } from "./api-error";
+import { appendListPeriod, type ListPeriod } from "@/lib/report-periods";
 
 function mapConversation(c: any): Conversation {
   return {
@@ -87,6 +88,8 @@ export type ConversationListFilters = {
   groupsOnly?: boolean;
   /** Nombre o teléfono del contacto, grupo, canal o último mensaje. */
   term?: string;
+  /** Selector de Períodos sobre el último mensaje (V5.28); Histórico = sin filtro. */
+  period?: ListPeriod;
 };
 
 function setListFilters(params: URLSearchParams, filters: ConversationListFilters = {}) {
@@ -97,6 +100,7 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
   if (filters.channelIds?.length) params.set("channel_ids", filters.channelIds.join(","));
   if (filters.groupsOnly) params.set("groups_only", "1");
   if (filters.term) params.set("term", filters.term);
+  appendListPeriod(params, filters.period);
 }
 
 /** Una página para la bandeja; no descarga todas las conversaciones del tenant. */
