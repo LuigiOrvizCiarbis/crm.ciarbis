@@ -81,7 +81,6 @@ export const useChatAppearanceStore = create<ChatAppearanceState>((set, get) => 
   context: EMPTY_CONTEXT,
   draft: null,
   theme: "light",
-  chatOwn: EMPTY_APPEARANCE,
   ...derive({
     rules: [],
     context: EMPTY_CONTEXT,
