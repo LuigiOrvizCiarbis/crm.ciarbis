@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { differenceInCalendarDays, parseISO } from "date-fns"
 import { CalendarDays, ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -45,6 +45,18 @@ interface PeriodPickerProps {
   requireBothDates?: boolean
   /** Rango máximo de Personalizado, en días (el Panel acepta hasta 366). */
   maxDays?: number
+  /** Arriba de la grilla, p. ej. "sobre qué fecha" en Contactos. */
+  header?: ReactNode
+  /** Antes del nombre del período en el botón (p. ej. "Alta: "). */
+  labelPrefix?: string
+  /**
+   * Para filas angostas (Chats): sin filtro (Histórico) el botón es sólo el
+   * ícono; con filtro muestra el nombre del período, recortado. "icon": sólo
+   * el ícono siempre, resaltado si filtra (fila del buscador en el celular).
+   */
+  compact?: boolean | "icon"
+  /** Alineación del popover de escritorio respecto del botón. */
+  align?: "start" | "center" | "end"
   id?: string
   className?: string
 }
@@ -77,7 +89,7 @@ export function usePeriodLabel() {
  * grilla agrupada (Días, Últimos, Semana, Quincena, Mes, Año…). En el celular la grilla sube en
  * una hoja desde abajo. Personalizado pide Desde/Hasta y se aplica con un botón.
  */
-export function PeriodPicker({ value, onChange, future = false, extras, requireBothDates = true, maxDays, id, className }: PeriodPickerProps) {
+export function PeriodPicker({ value, onChange, future = false, extras, requireBothDates = true, maxDays, header, labelPrefix, compact = false, align = "start", id, className }: PeriodPickerProps) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
   const labelFor = usePeriodLabel()
@@ -123,6 +135,7 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
 
   const grid = (
     <div className="space-y-3" role="group" aria-label={t("reportPeriods.label")}>
+      {header}
       {groups.map((group) => (
         <div key={group.key} className={cn("gap-x-3 gap-y-1.5", isMobile ? "space-y-1.5" : "grid grid-cols-[5rem_1fr] items-start")}>
           <p className={cn("text-xs font-medium text-muted-foreground", !isMobile && "pt-2")}>{t(`reportPeriods.groups.${group.key}`)}</p>
@@ -209,18 +222,27 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
     </div>
   )
 
+  const label = `${labelPrefix ?? ""}${labelFor(value, extras)}`
+  const filtering = hasExtraSelected || (value !== null && value.periodo !== "historico")
+  const iconOnly = compact === "icon" || (compact && !filtering)
   const trigger = (
     <Button
       id={id}
       type="button"
       variant="outline"
       size="sm"
-      className={cn("h-8 max-w-full justify-between gap-1.5 px-2.5 font-normal", className)}
-      aria-label={value || extras?.some((option) => option.selected) ? `${t("reportPeriods.label")}: ${labelFor(value, extras)}` : t("reportPeriods.label")}
+      className={cn(
+        "h-8 max-w-full justify-between gap-1.5 px-2.5 font-normal",
+        compact && filtering && "border-primary/50 bg-primary/5 text-primary",
+        iconOnly && "px-2",
+        className,
+      )}
+      title={compact ? label : undefined}
+      aria-label={value || hasExtraSelected ? `${t("reportPeriods.label")}: ${label}` : t("reportPeriods.label")}
     >
-      <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-      <span className="truncate">{labelFor(value, extras)}</span>
-      <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
+      <CalendarDays className={cn("size-4", compact && filtering ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
+      {!iconOnly && <span className={cn("truncate", compact && "max-w-[9rem]")}>{label}</span>}
+      {!iconOnly && <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />}
     </Button>
   )
 
@@ -228,7 +250,7 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
     return (
       <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent side="bottom" className="gap-3 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <SheetContent side="bottom" className="max-h-[90dvh] gap-3 overflow-y-auto px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetHeader className="p-0 pr-10 text-left">
             <SheetTitle>{t("reportPeriods.chooseTitle")}</SheetTitle>
             <SheetDescription className="sr-only">{t("reportPeriods.label")}</SheetDescription>
@@ -242,7 +264,7 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className="w-[min(34rem,calc(100vw-1rem))] p-3">
+      <PopoverContent align={align} collisionPadding={8} className="w-[min(34rem,calc(100vw-1rem))] p-3">
         {grid}
       </PopoverContent>
     </Popover>

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Tenant;
 use Carbon\CarbonImmutable;
+use Illuminate\Validation\Rule;
 
 /**
  * Selector estándar de "Períodos" del CRM (V5.27). Lo usan Métricas, Embudo,
@@ -152,6 +153,74 @@ final class ReportPeriod
             ],
             default => self::month($mes, $now),
         };
+    }
+
+    /**
+     * Valores que acepta el filtro de fecha de un listado (Contactos, Chats,
+     * Difusiones, Mi día), con los legados. `$future` suma Mañana, Próxima
+     * semana, Próximo mes y Vencidas.
+     *
+     * @return list<string>
+     */
+    public static function listValues(bool $future = false): array
+    {
+        return [...self::PAST, ...($future ? self::FUTURE : []), ...array_keys(self::LEGACY)];
+    }
+
+    /**
+     * Reglas de validación del filtro de fecha de un listado (`periodo`,
+     * `desde`, `hasta`), con prefijo opcional (p. ej. `matching.`).
+     *
+     * @return array<string, mixed>
+     */
+    public static function listRules(bool $future = false, string $prefix = ''): array
+    {
+        return [
+            $prefix.'periodo' => ['sometimes', 'nullable', 'string', Rule::in(self::listValues($future))],
+            $prefix.'desde' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            $prefix.'hasta' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ];
+    }
+
+    /**
+     * Rango para filtrar un listado, en la hora de la app. null = sin filtro:
+     * vacío, Histórico, un valor desconocido o Personalizado sin fechas.
+     *
+     * @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable}|null
+     */
+    public static function listRange(?string $periodo, ?Tenant $tenant, ?string $desde = null, ?string $hasta = null, ?CarbonImmutable $now = null): ?array
+    {
+        $periodo = self::normalize($periodo);
+        if ($periodo === null || $periodo === 'historico' || ! in_array($periodo, [...self::PAST, ...self::FUTURE], true)) {
+            return null;
+        }
+
+        [$from, $to] = self::resolve($periodo, $tenant, null, $desde, $hasta, $now);
+
+        return $from === null && $to === null ? null : [$from, $to];
+    }
+
+    /**
+     * Aplica el rango a una columna o expresión SQL de confianza (nunca un
+     * valor del request). Las fechas viajan como texto en la hora de la app,
+     * igual que se guardan.
+     *
+     * @param  \Illuminate\Contracts\Database\Query\Builder  $query
+     * @param  array{0: ?CarbonImmutable, 1: ?CarbonImmutable}|null  $range
+     */
+    public static function applyRange($query, string $expression, ?array $range): void
+    {
+        if ($range === null) {
+            return;
+        }
+
+        [$from, $to] = $range;
+        if ($from !== null) {
+            $query->whereRaw("{$expression} >= ?", [$from->toDateTimeString()]);
+        }
+        if ($to !== null) {
+            $query->whereRaw("{$expression} <= ?", [$to->toDateTimeString()]);
+        }
     }
 
     private static function validDate(?string $value): bool

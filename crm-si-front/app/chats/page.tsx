@@ -124,6 +124,9 @@ import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu, matchesStageFilter } from "@/components/chat/StageFilterMenu"
 import { AdFilterMenu, matchesAdFilter } from "@/components/chat/AdFilterMenu"
 import { PriorityFilterMenu, matchesPriorityFilter } from "@/components/chat/PriorityFilterMenu"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { useTenantTimezone } from "@/hooks/useTenantTimezone"
+import { HISTORIC_PERIOD, isInListPeriod, isListPeriodActive, type ListPeriod } from "@/lib/report-periods"
 import { useContactPriorities } from "@/hooks/useContactPriorities"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { useSSEMessages, type MessageStatusUpdate, type MessageReactionUpdate, type HumanHandoffUpdate } from "@/hooks/useSSEMessages"
@@ -462,6 +465,10 @@ export default function ChatsPage() {
   const [adFilter, setAdFilter] = useState<string[]>([])
   // Prioridad del cliente (ids); sin prioridad cuenta como Baja.
   const [priorityFilter, setPriorityFilter] = useState<string[]>([])
+  // Fecha del último mensaje (Períodos, V5.28); Histórico = sin filtro. La filtra el back.
+  const [periodFilter, setPeriodFilter] = useState<ListPeriod>(HISTORIC_PERIOD)
+  const periodActive = isListPeriodActive(periodFilter)
+  const timezone = useTenantTimezone()
   const { priorities: contactPriorities } = useContactPriorities()
   const [viewType, setViewType] = useState<ConversationView>("inbox")
   const [mailReviewCount, setMailReviewCount] = useState(0)
@@ -748,8 +755,8 @@ export default function ChatsPage() {
 
   // Filtros que aplica el backend: así la lista y los conteos cubren todos los chats, no sólo las páginas cargadas.
   const listFilters = useMemo<ConversationListFilters>(
-    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, priorities: priorityFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch }),
-    [tagFilterSlugs, stageFilter, adFilter, priorityFilter, listChannelIds, groupsOnly, settledSearch],
+    () => ({ tags: tagFilterSlugs, stages: stageFilter, ads: adFilter, priorities: priorityFilter, channelIds: listChannelIds, groupsOnly, term: settledSearch, period: periodFilter }),
+    [tagFilterSlugs, stageFilter, adFilter, priorityFilter, listChannelIds, groupsOnly, settledSearch, periodFilter],
   )
   const listFiltersRef = useRef(listFilters)
   const viewTypeRef = useRef(viewType)
@@ -1269,7 +1276,7 @@ export default function ChatsPage() {
 
 
   const tagFilteredConversations = useMemo(() => {
-    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0 && priorityFilter.length === 0) return conversations
+    if (tagFilterSlugs.length === 0 && stageFilter.length === 0 && adFilter.length === 0 && priorityFilter.length === 0 && !periodActive) return conversations
 
     const selected = new Set(tagFilterSlugs)
     const stages = new Set(stageFilter)
@@ -1280,8 +1287,10 @@ export default function ChatsPage() {
       && matchesStageFilter(conversation, stages)
       && matchesAdFilter(conversation, ads)
       && matchesPriorityFilter(conversation, priorityKeys, contactPriorities)
+      // Un chat que se movió en vivo (mensaje nuevo) puede salir del período elegido.
+      && isInListPeriod(conversation.last_message_at || conversation.created_at, periodFilter, timezone)
     ))
-  }, [conversations, tagFilterSlugs, stageFilter, adFilter, priorityFilter, contactPriorities])
+  }, [conversations, tagFilterSlugs, stageFilter, adFilter, priorityFilter, contactPriorities, periodActive, periodFilter, timezone])
 
   const conversationViewCounts = {
     inbox: chatCounts?.views.inbox ?? null,
@@ -2804,6 +2813,14 @@ export default function ChatsPage() {
           counts={chatCounts?.ads}
           resultCount={viewResultCount}
         />
+        {/* Último: sin filtro es sólo el ícono, así no estira la fila de 460 px. */}
+        <PeriodPicker
+          id="chats-period-filter"
+          value={periodFilter}
+          onChange={setPeriodFilter}
+          requireBothDates={false}
+          compact
+        />
       </ScrollableFilterRow>
       {renderViewTabs()}
     </>
@@ -3026,7 +3043,7 @@ export default function ChatsPage() {
             emptyState={
               searchQuery
                 ? { title: t("chats.noSearchResults"), description: t("chats.noSearchResultsDesc") }
-                : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0 || priorityFilter.length > 0
+                : tagFilterSlugs.length > 0 || stageFilter.length > 0 || groupsOnly || adFilter.length > 0 || priorityFilter.length > 0 || periodActive
                 ? {
                     title: t("chats.noSearchResults"),
                     description: t("chats.noFilterMatchesDesc"),
@@ -3038,6 +3055,7 @@ export default function ChatsPage() {
                         setGroupsOnly(false)
                         setAdFilter([])
                         setPriorityFilter([])
+                        setPeriodFilter(HISTORIC_PERIOD)
                       },
                     },
                   }

@@ -6,8 +6,12 @@ import {
   type CustomFieldFilters,
 } from "@/components/filters/customFieldFilters"
 import { SCOPE_CHANNEL_TYPES, type ChannelScope, type ScopeChannelType } from "@/lib/chats/channel-scope"
+import { appendListPeriod, HISTORIC_PERIOD, isListPeriodActive, listPeriodFromParams, type ListPeriod } from "@/lib/report-periods"
 
 export type ContactsAudience = "all" | "clients"
+
+/** Sobre qué fecha corre el filtro de Períodos: alta del contacto o su último mensaje. */
+export type ContactDateBasis = "alta" | "mensaje"
 
 /** La barra de filtros activos devuelve el foco al botón "Campos" al quitar el último chip. */
 export const CONTACTS_CUSTOM_FILTER_TRIGGER_ID = "contacts-custom-filter-trigger"
@@ -27,6 +31,9 @@ export interface ContactFilters {
   stages: string[]
   audience: ContactsAudience
   custom: CustomFieldFilters
+  /** Selector estándar de Períodos (V5.28); Histórico = sin filtro. */
+  period: ListPeriod
+  dateBasis: ContactDateBasis
 }
 
 export const EMPTY_CONTACT_FILTERS: ContactFilters = {
@@ -37,6 +44,8 @@ export const EMPTY_CONTACT_FILTERS: ContactFilters = {
   stages: [],
   audience: "all",
   custom: {},
+  period: HISTORIC_PERIOD,
+  dateBasis: "alta",
 }
 
 export function hasOriginFilter(filters: Pick<ContactFilters, "originScope" | "origins">): boolean {
@@ -50,7 +59,8 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     filters.tags.length > 0 ||
     filters.stages.length > 0 ||
     filters.audience === "clients" ||
-    Object.values(filters.custom).some(isCustomFilterActive)
+    Object.values(filters.custom).some(isCustomFilterActive) ||
+    isListPeriodActive(filters.period)
   )
 }
 
@@ -63,6 +73,10 @@ const FILTER_PARAM_NAMES: Record<string, true> = {
   tags: true,
   stages: true,
   billing: true,
+  periodo: true,
+  desde: true,
+  hasta: true,
+  fecha: true,
 }
 
 /** True para los parámetros que maneja este módulo; el resto de la URL se respeta. */
@@ -84,6 +98,9 @@ export function contactFiltersToParams(filters: ContactFilters): URLSearchParams
   if (filters.stages.length > 0) params.set("stages", filters.stages.join(","))
   if (filters.audience === "clients") params.set("billing", "clients")
   appendCustomFilterParams(params, filters.custom)
+  appendListPeriod(params, filters.period)
+  // La base sólo importa con un período elegido; "alta" es la de siempre.
+  if (isListPeriodActive(filters.period) && filters.dateBasis === "mensaje") params.set("fecha", "mensaje")
   return params
 }
 
@@ -108,5 +125,7 @@ export function contactFiltersFromParams(params: Pick<URLSearchParams, "get" | "
     stages: (params.get("stages") ?? "").split(",").map((key) => key.trim()).filter(Boolean),
     audience: params.get("billing") === "clients" ? "clients" : "all",
     custom: customFiltersFromParams(params),
+    period: listPeriodFromParams(params),
+    dateBasis: params.get("fecha") === "mensaje" ? "mensaje" : "alta",
   }
 }

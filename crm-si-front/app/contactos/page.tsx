@@ -106,6 +106,9 @@ function ContactosView() {
         audience={filters.audience}
         onAudienceChange={(audience) => patchFilters({ audience })}
         billingAvailable={billingAvailable}
+        period={filters.period}
+        dateBasis={filters.dateBasis}
+        onDateFilterChange={patchFilters}
         onExportCSV={handleExportCSV}
         onImportCSV={handleImportCSV}
         onNewContact={handleNewContact}

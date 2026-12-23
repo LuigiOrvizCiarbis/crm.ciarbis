@@ -6,6 +6,7 @@ use App\Enums\MessageDirection;
 use App\Models\ContactPriority;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rule;
 
@@ -38,6 +39,8 @@ class ConversationListQuery
             'priorities' => 'sometimes|string|max:1000',
             'term' => 'sometimes|nullable|string|max:100',
             'exclude_term' => 'sometimes|nullable|string|max:100',
+            // Selector de Períodos sobre el último mensaje del chat (V5.28).
+            ...ReportPeriod::listRules(),
         ];
 
         return collect($rules)->mapWithKeys(fn ($rule, string $key) => [$prefix.$key => $rule])->all();
@@ -103,6 +106,17 @@ class ConversationListQuery
         $excludedTerm = trim((string) ($params['exclude_term'] ?? ''));
         if ($excludedTerm !== '') {
             $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
+        }
+
+        // Fecha del último mensaje, con el mismo COALESCE que ordena la bandeja
+        // (un chat sin mensajes cuenta desde que se creó). En la zona del tenant.
+        if (! in_array('periodo', $except, true)) {
+            ReportPeriod::applyRange($query, 'COALESCE(conversations.last_message_at, conversations.created_at)', ReportPeriod::listRange(
+                isset($params['periodo']) ? (string) $params['periodo'] : null,
+                $user->tenant,
+                isset($params['desde']) ? (string) $params['desde'] : null,
+                isset($params['hasta']) ? (string) $params['hasta'] : null,
+            ));
         }
 
         if ($this->filled($params, 'priorities') && ! in_array('priorities', $except, true)) {

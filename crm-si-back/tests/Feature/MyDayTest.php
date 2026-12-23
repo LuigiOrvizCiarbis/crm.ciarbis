@@ -157,6 +157,57 @@ class MyDayTest extends TestCase
             ->assertJsonPath('tasks.overdue.0.name', 'Del otro');
     }
 
+    public function test_period_changes_the_tasks_and_birthdays_looked_at(): void
+    {
+        // Miércoles 23/12/2026 11:00: la semana va del lunes 21 al domingo 27.
+        $this->task($this->seller, 'Vieja', '2026-12-10 10:00:00');
+        $this->task($this->seller, 'Ayer', '2026-12-22 10:00:00');
+        $this->task($this->seller, 'Hoy tarde', '2026-12-23 15:00:00');
+        $this->task($this->seller, 'Mañana', '2026-12-24 10:00:00');
+        $this->task($this->seller, 'Viernes', '2026-12-25 10:00:00');
+        $this->task($this->seller, 'Próxima semana', '2026-12-29 10:00:00');
+        $this->task($this->seller, 'Hecha mañana', '2026-12-24 12:00:00', TaskStatus::DONE);
+        $this->contact('Cumple ayer', '1990-12-22');
+        $this->contact('Cumple hoy', '23/12/1980');
+        $this->contact('Cumple el 30', '1990-12-30');
+
+        Sanctum::actingAs($this->owner);
+        $day = fn (string $query = '') => $this->getJson('/api/my-day'.$query)->assertOk();
+        $names = fn ($response, string $key) => collect($response->json($key))->pluck('name')->all();
+
+        $today = $day();
+        $today->assertJsonPath('period.periodo', 'hoy')
+            ->assertJsonPath('tasks.overdue_count', 2)
+            ->assertJsonPath('tasks.today_count', 1)
+            ->assertJsonPath('tasks.today.0.name', 'Hoy tarde')
+            ->assertJsonPath('birthdays.today.0.name', 'Cumple hoy');
+        $this->assertSame([], $names($today, 'birthdays.week'));
+
+        $tomorrow = $day('?periodo=manana');
+        $tomorrow->assertJsonPath('period.periodo', 'manana')->assertJsonPath('tasks.overdue_count', 2);
+        $this->assertSame(['Mañana'], $names($tomorrow, 'tasks.today'));
+
+        $week = $day('?periodo=esta-semana');
+        $this->assertSame(['Hoy tarde', 'Mañana', 'Viernes'], $names($week, 'tasks.today'));
+        $this->assertSame(['Cumple ayer'], $names($week, 'birthdays.week'));
+
+        $next = $day('?periodo=proxima-semana');
+        $this->assertSame(['Próxima semana'], $names($next, 'tasks.today'));
+        $this->assertSame(['Cumple el 30'], $names($next, 'birthdays.week'));
+        $this->assertSame([], $names($next, 'birthdays.today'));
+
+        // Un período que ya terminó: sólo lo que quedó vencido de ese período.
+        $yesterday = $day('?periodo=ayer');
+        $yesterday->assertJsonPath('tasks.today_count', 0)->assertJsonPath('tasks.overdue_count', 1);
+        $this->assertSame(['Ayer'], $names($yesterday, 'tasks.overdue'));
+        $this->assertSame(['Cumple ayer'], $names($yesterday, 'birthdays.week'));
+
+        $day('?periodo=vencidas')->assertJsonPath('tasks.overdue_count', 2)->assertJsonPath('tasks.today_count', 0);
+        $day('?periodo=historico')->assertJsonPath('tasks.overdue_count', 2)->assertJsonPath('tasks.today_count', 4);
+        $this->assertSame(['Mañana', 'Viernes'], $names($day('?periodo=personalizado&desde=2026-12-24&hasta=2026-12-25'), 'tasks.today'));
+        $this->getJson('/api/my-day?periodo=pasado-manana')->assertUnprocessable();
+    }
+
     public function test_queued_messages_outside_24h_are_listed_for_their_author(): void
     {
         ScheduledMessage::create([

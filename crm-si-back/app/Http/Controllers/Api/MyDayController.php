@@ -14,6 +14,7 @@ use App\Models\ScheduledMessage;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\Birthdays;
+use App\Support\ReportPeriod;
 use App\Support\WorkspaceMembers;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,9 +39,14 @@ class MyDayController extends Controller
 
     private const LIMIT = 30;
 
+    public const DEFAULT_PERIOD = 'hoy';
+
+    /** Tope de días de cumpleaños que se buscan en un período largo (Este año, Histórico). */
+    private const BIRTHDAY_MAX_DAYS = 62;
+
     public function __invoke(Request $request, WorkspaceMembers $members): JsonResponse
     {
-        $request->validate(['owner' => ['nullable', 'string', 'max:20']]);
+        $request->validate(['owner' => ['nullable', 'string', 'max:20'], ...ReportPeriod::listRules(future: true)]);
 
         $user = $request->user();
         $team = $user->can('analytics.view_team');
@@ -53,18 +59,49 @@ class MyDayController extends Controller
 
         $ownerId = $team ? $this->requestedOwner($request, $sellers->pluck('id')->all()) : (int) $user->id;
         $now = CarbonImmutable::now();
+        $period = $this->period($request, $now);
 
         return response()->json([
             'scope' => ['team' => $team, 'owner_id' => $ownerId],
             'sellers' => $sellers,
             'generated_at' => $now->toIso8601String(),
-            'tasks' => $this->tasks($user, $ownerId, $now),
+            'period' => [
+                'periodo' => $period['periodo'],
+                'from' => $period['from']?->toIso8601String(),
+                'to' => $period['to']?->toIso8601String(),
+            ],
+            'tasks' => $this->tasks($user, $ownerId, $now, $period),
             'waiting_chats' => $this->waitingChats($user, $ownerId),
             'queued_messages' => $this->queuedMessages($user, $ownerId),
             'stalled_opportunities' => $this->stalledOpportunities($user, $ownerId, $now),
-            'birthdays' => $this->birthdays($user, $ownerId, $now),
+            'birthdays' => $this->birthdays($user, $ownerId, $now, $period),
             'funnel' => $this->funnel($user, $ownerId, $now),
         ]);
+    }
+
+    /**
+     * Día o rango que se mira (V5.28): Hoy por defecto, con los Períodos
+     * estándar y los de a futuro, en la zona del tenant. Histórico no tiene
+     * límites. Chats en espera, mensajes en cola, oportunidades trabadas y el
+     * embudo son el estado actual y no dependen del período.
+     *
+     * @return array{periodo: string, from: ?CarbonImmutable, to: ?CarbonImmutable}
+     */
+    private function period(Request $request, CarbonImmutable $now): array
+    {
+        $periodo = ReportPeriod::normalize($request->query('periodo')) ?? self::DEFAULT_PERIOD;
+        if ($periodo === 'historico') {
+            return ['periodo' => $periodo, 'from' => null, 'to' => null];
+        }
+
+        $range = ReportPeriod::listRange($periodo, $request->user()->tenant, $request->query('desde'), $request->query('hasta'), $now);
+        if ($range === null) {
+            // Personalizado sin fechas: vuelve a Hoy.
+            $periodo = self::DEFAULT_PERIOD;
+            $range = ReportPeriod::listRange($periodo, $request->user()->tenant, null, null, $now);
+        }
+
+        return ['periodo' => $periodo, 'from' => $range[0], 'to' => $range[1]];
     }
 
     /** @param  list<int>  $memberIds */
@@ -79,7 +116,14 @@ class MyDayController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function tasks(User $user, ?int $ownerId, CarbonImmutable $now): array
+    /**
+     * Tareas abiertas. `overdue`: vencidas (todas; si el período ya terminó,
+     * sólo las de ese período). `today`: las que vencen en el período y todavía
+     * no vencieron (con Hoy, de ahora al fin del día, como siempre).
+     *
+     * @param  array{periodo: string, from: ?CarbonImmutable, to: ?CarbonImmutable}  $period
+     */
+    private function tasks(User $user, ?int $ownerId, CarbonImmutable $now, array $period): array
     {
         $base = Task::query()
             ->visibleTo($user)
@@ -87,8 +131,17 @@ class MyDayController extends Controller
             ->whereNotIn('status', [TaskStatus::DONE->value, TaskStatus::CANCELED->value])
             ->when($ownerId !== null, fn (Builder $q) => $q->where('assigned_to', $ownerId));
 
-        $overdue = (clone $base)->where('deadline', '<', $now);
-        $today = (clone $base)->whereBetween('deadline', [$now, $now->endOfDay()]);
+        ['periodo' => $periodo, 'from' => $from, 'to' => $to] = $period;
+        $past = $periodo !== 'vencidas' && $to !== null && $to->lessThan($now);
+
+        $overdue = (clone $base)->where('deadline', '<', $now)
+            ->when($past && $from !== null, fn (Builder $q) => $q->where('deadline', '>=', $from))
+            ->when($past, fn (Builder $q) => $q->where('deadline', '<=', $to));
+
+        $start = $from !== null && $from->greaterThan($now) ? $from : $now;
+        $today = (clone $base)->where('deadline', '>=', $start)
+            ->when($to !== null, fn (Builder $q) => $q->where('deadline', '<=', $to))
+            ->when($periodo === 'vencidas' || $past, fn (Builder $q) => $q->whereRaw('1 = 0'));
 
         $map = fn (Task $task) => [
             'id' => $task->id,
@@ -202,11 +255,28 @@ class MyDayController extends Controller
         return ['total' => $query->count(), 'stale_after_days' => self::STALE_AFTER_DAYS, 'items' => $items];
     }
 
-    /** Cumpleaños de hoy y de los próximos 6 días (campo fijo Cumpleaños de Contactos). */
-    private function birthdays(User $user, ?int $ownerId, CarbonImmutable $now): array
+    /**
+     * Cumpleaños (campo fijo Cumpleaños de Contactos). Con Hoy, Histórico o
+     * Vencidas: hoy y los próximos 6 días, como siempre. Con otro período, los
+     * días del período (hasta BIRTHDAY_MAX_DAYS). `today` son los de hoy y
+     * `week` el resto.
+     *
+     * @param  array{periodo: string, from: ?CarbonImmutable, to: ?CarbonImmutable}  $period
+     */
+    private function birthdays(User $user, ?int $ownerId, CarbonImmutable $now, array $period): array
     {
-        $today = $now->startOfDay();
-        $days = collect(range(0, 6))->map(fn (int $offset) => $today->addDays($offset));
+        $timezone = ReportPeriod::timezone($user->tenant);
+        $today = $now->setTimezone($timezone)->startOfDay();
+        $first = $today;
+        $last = $today->addDays(6);
+        if (! in_array($period['periodo'], [self::DEFAULT_PERIOD, 'historico', 'vencidas'], true) && $period['from'] !== null && $period['to'] !== null) {
+            $first = $period['from']->setTimezone($timezone)->startOfDay();
+            $last = $period['to']->setTimezone($timezone)->startOfDay();
+            if ($first->diffInDays($last) >= self::BIRTHDAY_MAX_DAYS) {
+                $last = $first->addDays(self::BIRTHDAY_MAX_DAYS - 1);
+            }
+        }
+        $days = collect(range(0, (int) $first->diffInDays($last)))->map(fn (int $offset) => $first->addDays($offset));
 
         $contacts = Birthdays::onDays(Contact::query()->visibleTo($user), $days)
             ->when($ownerId !== null, fn (Builder $q) => $q->where(fn (Builder $mine) => $mine
@@ -216,11 +286,12 @@ class MyDayController extends Controller
             ->limit(200)
             ->get(['id', 'name', 'phone', 'custom_data']);
 
-        $rows = $contacts->map(function (Contact $contact) use ($today) {
+        $rows = $contacts->map(function (Contact $contact) use ($first, $last) {
             $stored = (string) data_get($contact->custom_data, Birthdays::KEY);
-            $next = Birthdays::next($stored, $today);
+            // El cumpleaños que cae dentro de los días mirados (también en un período pasado).
+            $next = Birthdays::next($stored, $first);
 
-            return $next === null ? null : [
+            return $next === null || $next->greaterThan($last) ? null : [
                 'contact_id' => $contact->id,
                 'name' => $contact->name ?: $contact->phone,
                 'phone' => $contact->phone,

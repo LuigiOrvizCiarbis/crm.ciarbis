@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { PageHeader as ShellPageHeader } from "@/components/shell/PageHeader"
 import {
@@ -43,6 +43,8 @@ import { ChannelType } from "@/data/enums"
 import { getChannels } from "@/lib/api/channels"
 import { deleteTemplate, getManagedTemplates, syncTemplates } from "@/lib/api/templates"
 import { BroadcastCampaign, getBroadcasts } from "@/lib/api/broadcasts"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { HISTORIC_PERIOD, isListPeriodActive, type ListPeriod } from "@/lib/report-periods"
 import { getPipelineStages, PipelineStage } from "@/lib/api/pipeline"
 import { getTags, Tag } from "@/lib/api/tags"
 import { ContactField, getContactFields } from "@/lib/api/contact-fields"
@@ -336,9 +338,28 @@ export function BroadcastsDashboard() {
   const [templatesError, setTemplatesError] = useState<string | null>(null)
   const [templatesReloadKey, setTemplatesReloadKey] = useState(0)
 
-  const loadCampaigns = useCallback(async () => {
-    setCampaigns(await getBroadcasts())
+  // Historial por fecha de envío (o programada si todavía no salió), V5.28. Histórico = todas.
+  const [historyPeriod, setHistoryPeriod] = useState<ListPeriod>(HISTORIC_PERIOD)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const historyRequest = useRef(0)
+  const historyPeriodActive = isListPeriodActive(historyPeriod)
+
+  const fetchCampaigns = useCallback(async (period: ListPeriod) => {
+    const request = ++historyRequest.current
+    const loaded = await getBroadcasts(period)
+    // Sólo la última pedida: un período elegido antes no pisa al actual.
+    if (request === historyRequest.current) setCampaigns(loaded)
   }, [])
+
+  const loadCampaigns = useCallback(() => fetchCampaigns(historyPeriod), [fetchCampaigns, historyPeriod])
+
+  const changeHistoryPeriod = (next: ListPeriod) => {
+    setHistoryPeriod(next)
+    setHistoryLoading(true)
+    fetchCampaigns(next)
+      .catch((error) => addToast({ type: "error", title: "No se pudo cargar el historial", description: error instanceof Error ? error.message : undefined }))
+      .finally(() => setHistoryLoading(false))
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -361,6 +382,7 @@ export function BroadcastsDashboard() {
 
   const retryLoad = () => {
     setLoadError(null)
+    setHistoryPeriod(HISTORIC_PERIOD)
     setLoading(true)
     setReloadKey((key) => key + 1)
   }
@@ -573,7 +595,9 @@ export function BroadcastsDashboard() {
   ]
 
   // Sin plantilla aprobada el botón de nueva difusión queda deshabilitado; el vacío explica por qué.
-  const historyEmptyMessage = hasApprovedTemplate || selectedChannel?.type !== ChannelType.WHATSAPP
+  const historyEmptyMessage = historyPeriodActive
+    ? "No hay difusiones enviadas ni programadas en este período."
+    : hasApprovedTemplate || selectedChannel?.type !== ChannelType.WHATSAPP
     ? "Todavía no hay difusiones. La primera puede salir hoy."
     : "Todavía no hay difusiones. Para enviar la primera necesitás una plantilla aprobada por Meta."
 
@@ -643,6 +667,14 @@ export function BroadcastsDashboard() {
 
         <section className="mt-10">
           <SectionHeading title={HISTORY_TITLE} description={HISTORY_DESCRIPTION}>
+            <div className={cn("flex items-center gap-2 max-md:w-full", historyLoading && "opacity-60")}>
+            <PeriodPicker
+              id="broadcasts-period-filter"
+              value={historyPeriod}
+              onChange={changeHistoryPeriod}
+              requireBothDates={false}
+              className="max-md:h-10 max-md:flex-1 md:h-9"
+            />
             {campaigns.length > 1 && (
               <Select
                 value={MOBILE_HISTORY_SORTS.some((item) => sortKey(item.sort) === sortKey(historySort)) ? sortKey(historySort) : ""}
@@ -665,6 +697,7 @@ export function BroadcastsDashboard() {
                 </SelectContent>
               </Select>
             )}
+            </div>
           </SectionHeading>
 
           {/* Teléfonos: lista de filas; la tabla de siete columnas no entra en 390px. */}
