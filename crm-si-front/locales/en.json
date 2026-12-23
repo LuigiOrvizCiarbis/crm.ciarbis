@@ -347,7 +347,7 @@
       "empty": "No messages sent in this period.",
       "loadError": "Messages and costs could not be loaded.",
       "legend": {
-        "billing": "Meta charges template messages sent outside the 24-hour window, by category (marketing, utility, authentication) and the contact's country. Messages inside the 24-hour window are free. Instagram, Facebook and other channels don't charge per message.",
+        "billing": "Meta charges template messages by category and the contact's country: marketing (broadcasts included) and authentication always; utility only outside the 24-hour window. Regular messages inside the 24-hour window are free. Instagram, Facebook and other channels don't charge per message.",
         "estimated": "“estimated”: Meta hasn't reported yet whether that message is billed (or it predates when we started storing it); it's computed with the rate table. The rest uses what Meta reports for each message.",
         "editRates": "Edit rates per country in Settings"
       },
@@ -2028,7 +2028,7 @@
       "saved": "Rates saved",
       "saveError": "Rates could not be saved",
       "loadError": "Rates could not be loaded.",
-      "hint": "Two-letter country code (AR, UY, MX…). Countries not listed use “Rest of the world”. Service messages, inside the 24-hour window, are free."
+      "hint": "Two-letter country code (AR, UY, MX…). Countries not listed use “Rest of the world”. Marketing and authentication are always billed; utility only outside the 24-hour window."
     },
     "chatList": {
       "title": "Detail next to the name",

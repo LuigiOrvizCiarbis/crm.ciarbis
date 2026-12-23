@@ -7,14 +7,16 @@
 | cada workspace los corrige en Ajustes › Tarifas de mensajes con la tabla
 | vigente de su cuenta. "*" = resto de los países.
 |
-| Los mensajes de servicio (dentro de la ventana de 24 h) no se cobran.
+| Marketing y autenticación se cobran siempre; utility sólo fuera de la ventana
+| de 24 h; los mensajes de servicio (dentro de la ventana) no se cobran.
 */
 
 return [
     'categories' => ['marketing', 'utility', 'authentication'],
 
     'defaults' => [
-        'AR' => ['marketing' => 0.0618, 'utility' => 0.0260, 'authentication' => 0.0260],
+        // Argentina: tarifa real que cobra Meta (marketing y utility, confirmadas por Luigi el 22.12.26; sin cambios desde que se usa).
+        'AR' => ['marketing' => 0.0650, 'utility' => 0.0240, 'authentication' => 0.0260],
         'BR' => ['marketing' => 0.0625, 'utility' => 0.0068, 'authentication' => 0.0068],
         'CL' => ['marketing' => 0.0889, 'utility' => 0.0200, 'authentication' => 0.0200],
         'CO' => ['marketing' => 0.0125, 'utility' => 0.0008, 'authentication' => 0.0008],

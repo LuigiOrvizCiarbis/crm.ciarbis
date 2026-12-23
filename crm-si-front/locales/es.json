@@ -347,7 +347,7 @@
       "empty": "No hay mensajes enviados en este período.",
       "loadError": "No se pudieron cargar los mensajes y costos.",
       "legend": {
-        "billing": "Meta cobra los mensajes de plantilla enviados fuera de la ventana de 24 h, según la categoría (marketing, utility, autenticación) y el país del contacto. Los mensajes dentro de la ventana de 24 h no se cobran. Instagram, Facebook y los demás canales no cobran por mensaje.",
+        "billing": "Meta cobra los mensajes de plantilla según la categoría y el país del contacto: marketing (difusiones incluidas) y autenticación siempre; utility sólo fuera de la ventana de 24 h. Los mensajes comunes dentro de la ventana de 24 h no se cobran. Instagram, Facebook y los demás canales no cobran por mensaje.",
         "estimated": "«estimado»: Meta todavía no informó si ese mensaje se cobra (o es anterior a que lo guardáramos); se calcula con la tabla de tarifas. El resto usa lo que Meta informa en cada envío.",
         "editRates": "Editar tarifas por país en Ajustes"
       },
@@ -2028,7 +2028,7 @@
       "saved": "Tarifas guardadas",
       "saveError": "No se pudieron guardar las tarifas",
       "loadError": "No se pudieron cargar las tarifas.",
-      "hint": "Código de país de 2 letras (AR, UY, MX…). Los países que no estén en la lista usan «Resto de los países». Los mensajes de servicio, dentro de la ventana de 24 h, no se cobran."
+      "hint": "Código de país de 2 letras (AR, UY, MX…). Los países que no estén en la lista usan «Resto de los países». Marketing y autenticación se cobran siempre; utility sólo fuera de la ventana de 24 h."
     },
     "chatList": {
       "title": "Dato junto al nombre",

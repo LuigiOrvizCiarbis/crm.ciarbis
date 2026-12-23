@@ -16,6 +16,7 @@ use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\WhatsAppTemplate;
 use App\Services\BroadcastAudienceService;
+use App\Services\Dashboard\MessageCostReport;
 use App\Services\WhatsAppMessagingLimitService;
 use App\Support\PhoneNumberNormalizer;
 use Illuminate\Http\JsonResponse;
@@ -40,7 +41,28 @@ class BroadcastCampaignController extends Controller
             ->latest('scheduled_at')
             ->paginate(min((int) $request->query('per_page', 20), 100));
 
+        $this->attachLiveCosts($campaigns->getCollection()->all());
+
         return BroadcastCampaignResource::collection($campaigns);
+    }
+
+    /**
+     * Costo de cada difusión calculado ahora, con la tabla de tarifas y el `pricing`
+     * que Meta fue mandando después del envío: así «Inversión registrada» da lo mismo
+     * que Métricas › Mensajes y costos. Una sola consulta para toda la página.
+     *
+     * @param  list<BroadcastCampaign>  $campaigns
+     */
+    private function attachLiveCosts(array $campaigns): void
+    {
+        if ($campaigns === []) {
+            return;
+        }
+        // Todas son del workspace activo (TenantScope): se toma el de la difusión, no users.tenant_id.
+        $costs = app(MessageCostReport::class)->campaignCosts((int) $campaigns[0]->tenant_id, array_map(fn (BroadcastCampaign $campaign) => $campaign->id, $campaigns));
+        foreach ($campaigns as $campaign) {
+            $campaign->live_cost_usd = $costs[$campaign->id] ?? 0.0;
+        }
     }
 
     public function results(Request $request, int $id): JsonResponse
@@ -68,6 +90,8 @@ class BroadcastCampaignController extends Controller
                 }))->count(),
             'interacted_count' => (clone $recipients)->whereHas('interactions')->distinct('broadcast_recipients.id')->count('broadcast_recipients.id'),
         ];
+
+        $this->attachLiveCosts([$campaign]);
 
         return response()->json(['data' => [
             'results_available' => true,

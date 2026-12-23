@@ -6,6 +6,7 @@ use App\Enums\BroadcastRecipientStatus;
 use App\Enums\BroadcastStatus;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasTimezoneAwareDates;
+use App\Services\Dashboard\MessageCostReport;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -145,7 +146,8 @@ class BroadcastCampaign extends Model
 
         $this->update([
             'status' => $status,
-            'actual_cost_usd' => round($sent * (float) config('broadcasts.cost_per_message_usd'), 2),
+            // Misma tabla y regla que Métricas › Mensajes y costos (el listado lo recalcula en vivo).
+            'actual_cost_usd' => round(app(MessageCostReport::class)->campaignCosts((int) $this->tenant_id, [$this->id])[$this->id] ?? 0.0, 2),
             'completed_at' => now(),
         ]);
     }

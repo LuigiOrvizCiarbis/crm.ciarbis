@@ -18,10 +18,12 @@ use libphonenumber\PhoneNumberUtil;
  * Costo de WhatsApp:
  * - Con el `pricing` que manda Meta en el webhook de estado: se cobra si
  *   billable = true, a la tarifa de su categoría y del país del contacto.
- * - Sin ese dato (mensajes viejos o estado que no llegó) se ESTIMA: una
- *   plantilla fuera de la ventana de 24 h se cobra según su categoría; dentro
- *   de la ventana, gratis. Lo estimado se informa aparte.
+ * - Sin ese dato (mensajes viejos o estado que no llegó) se ESTIMA por la
+ *   categoría de la plantilla (la de la difusión si el mensaje no la tiene):
+ *   marketing y autenticación se cobran siempre, utility sólo fuera de la
+ *   ventana de 24 h. Lo estimado se informa aparte.
  * Meta no manda el precio: el monto sale de la tabla de tarifas (Ajustes).
+ * Difusiones usa campaignCosts() para su «Inversión registrada»: mismo cálculo.
  */
 class MessageCostReport
 {
@@ -119,7 +121,7 @@ class MessageCostReport
         return $rates;
     }
 
-    /** Mensajes salientes del alcance: enviados (no fallidos ni borrados). */
+    /** Mensajes salientes del alcance: enviados y no fallidos. Los borrados del chat cuentan: Meta ya los cobró. */
     private function base(User $user, ?CarbonImmutable $from, CarbonImmutable $to): Builder
     {
         $query = DB::table('messages as m')
@@ -129,7 +131,6 @@ class MessageCostReport
             ->leftJoin('broadcast_campaigns as bc', 'bc.id', '=', 'br.broadcast_campaign_id')
             ->where('m.tenant_id', $user->tenant_id)
             ->where('m.direction', 'outbound')
-            ->whereNull('m.deleted_at')
             ->whereNull('m.failed_at')
             ->when($from !== null, fn (Builder $q) => $q->where('m.created_at', '>=', $from))
             ->where('m.created_at', '<=', $to);
@@ -166,11 +167,54 @@ class MessageCostReport
      */
     private function billableQuery(User $user, ?CarbonImmutable $from, CarbonImmutable $to): Builder
     {
+        return $this->billable($this->base($user, $from, $to));
+    }
+
+    /**
+     * Costo en US$ de cada difusión, con la misma regla y la misma tabla que
+     * Métricas › Mensajes y costos: lo que muestra Difusiones como «Inversión
+     * registrada» suma igual que las filas de «Difusión masiva». Cuenta los
+     * mensajes enviados y no fallidos (aunque se hayan borrado del chat) vinculados a la difusión.
+     *
+     * @param  list<int>  $campaignIds
+     * @return array<int, float> id de difusión → US$
+     */
+    public function campaignCosts(int $tenantId, array $campaignIds): array
+    {
+        $costs = array_fill_keys($campaignIds, 0.0);
+        if ($campaignIds === []) {
+            return $costs;
+        }
+
+        $rates = $this->rates($tenantId);
+        $base = DB::table('messages as m')
+            ->join('conversations as c', 'c.id', '=', 'm.conversation_id')
+            ->join('channels as ch', 'ch.id', '=', 'c.channel_id')
+            ->join('broadcast_recipients as br', 'br.message_id', '=', 'm.id')
+            ->join('broadcast_campaigns as bc', 'bc.id', '=', 'br.broadcast_campaign_id')
+            ->where('m.tenant_id', $tenantId)
+            ->where('bc.tenant_id', $tenantId)
+            ->whereIn('bc.id', $campaignIds)
+            ->where('m.direction', 'outbound')
+            ->whereNull('m.failed_at');
+
+        foreach ($this->billable($base)->addSelect('bc.id as campaign_id')->cursor() as $row) {
+            [$billable, $category] = $this->classify($row);
+            if ($billable) {
+                $costs[(int) $row->campaign_id] += $this->price($rates, $this->country($row->phone), $category);
+            }
+        }
+
+        return array_map(fn (float $cost) => round($cost, 4), $costs);
+    }
+
+    private function billable(Builder $base): Builder
+    {
         $windowStart = DB::getDriverName() === 'sqlite'
             ? "datetime(m.created_at, '-24 hours')"
             : "m.created_at - interval '24 hours'";
 
-        return $this->base($user, $from, $to)
+        return $base
             ->leftJoin('users as u', fn ($join) => $join->on('u.id', '=', 'm.sender_id')->where('m.sender_type', '=', 'user'))
             ->leftJoin('whatsapp_templates as wt', 'wt.id', '=', 'bc.whatsapp_template_id')
             ->leftJoin('contacts as ct', 'ct.id', '=', 'c.contact_id')
@@ -207,7 +251,15 @@ class MessageCostReport
 
         $category = $this->normalizeCategory($row->template_category ?? $row->campaign_template_category);
 
-        return [! (bool) $row->in_window && $category !== 'service', $category, true];
+        // Como cobra Meta por mensaje: marketing y autenticación siempre; utility sólo
+        // fuera de la ventana de 24 h; servicio nunca.
+        $billable = match ($category) {
+            'marketing', 'authentication' => true,
+            'utility' => ! (bool) $row->in_window,
+            default => false,
+        };
+
+        return [$billable, $category, true];
     }
 
     /** Meta usa variantes (marketing_lite, authentication_international…): van a la tarifa base. */

@@ -6,6 +6,7 @@ use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
 use App\Enums\SenderType;
 use App\Enums\UserRole;
+use App\Models\BroadcastCampaign;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -114,30 +115,59 @@ class MessageCostReportTest extends TestCase
     public function test_cost_uses_meta_pricing_and_estimates_the_rest(): void
     {
         $chat = $this->conversation($this->whatsapp, '5491122223333'); // Argentina
-        // Meta dice: cobrable, utility → tarifa AR utility (0,026).
+        // Meta dice: cobrable, utility → tarifa AR utility (0,024).
         $this->message($chat, $this->seller, '2026-12-05 10:00', ['pricing_billable' => true, 'pricing_category' => 'utility']);
         // Meta dice: gratis (dentro de la ventana).
         $this->message($chat, $this->seller, '2026-12-05 10:01', ['pricing_billable' => false, 'pricing_category' => 'service']);
-        // Sin dato: plantilla de marketing fuera de la ventana → estimada a 0,0618.
+        // Sin dato: plantilla de marketing → estimada a 0,065.
         $this->message($chat, $this->seller, '2026-12-06 10:00', ['template_category' => 'marketing']);
-        // Sin dato: plantilla dentro de la ventana (el contacto escribió hace 1 h) → gratis.
+        // Sin dato, con el contacto escribiendo hace 1 h (dentro de la ventana):
+        // utility → gratis; marketing → se cobra igual (0,065).
         $this->message($chat, null, '2026-12-07 09:00', ['direction' => MessageDirection::INBOUND, 'sender_type' => SenderType::CONTACT]);
-        $this->message($chat, $this->seller, '2026-12-07 10:00', ['template_category' => 'marketing']);
-        // Difusión sin dato: marketing de la campaña, fuera de ventana → 2 × 0,0618 estimados.
+        $this->message($chat, $this->seller, '2026-12-07 10:00', ['template_category' => 'utility']);
+        $this->message($chat, $this->seller, '2026-12-07 10:05', ['template_category' => 'marketing']);
+        // Difusión sin dato: marketing de la campaña → 2 × 0,065 estimados.
         $this->broadcast(2, '2026-12-08 15:00');
 
         $data = $this->report(['mes' => '2026-12'])->json();
 
         $alvaro = $this->row($data, 'individual', $this->whatsapp->id, $this->seller->id);
-        $this->assertSame(4, $alvaro['messages']);
-        $this->assertSame(2, $alvaro['billable_messages']);
-        $this->assertEqualsWithDelta(0.026 + 0.0618, $alvaro['cost_usd'], 0.00001);
-        $this->assertEqualsWithDelta(0.0618, $alvaro['estimated_cost_usd'], 0.00001);
+        $this->assertSame(5, $alvaro['messages']);
+        $this->assertSame(3, $alvaro['billable_messages']);
+        $this->assertEqualsWithDelta(0.024 + 2 * 0.065, $alvaro['cost_usd'], 0.00001);
+        $this->assertEqualsWithDelta(2 * 0.065, $alvaro['estimated_cost_usd'], 0.00001);
 
         $broadcast = $this->row($data, 'broadcast', $this->whatsapp->id);
-        $this->assertEqualsWithDelta(2 * 0.0618, $broadcast['cost_usd'], 0.00001);
-        $this->assertEqualsWithDelta(2 * 0.0618, $broadcast['estimated_cost_usd'], 0.00001);
-        $this->assertEqualsWithDelta(0.026 + 3 * 0.0618, $data['totals']['cost_usd'], 0.00001);
+        $this->assertEqualsWithDelta(2 * 0.065, $broadcast['cost_usd'], 0.00001);
+        $this->assertEqualsWithDelta(2 * 0.065, $broadcast['estimated_cost_usd'], 0.00001);
+        $this->assertEqualsWithDelta(0.024 + 4 * 0.065, $data['totals']['cost_usd'], 0.00001);
+    }
+
+    public function test_broadcast_investment_matches_the_report(): void
+    {
+        // Difusión de 4: dos sin dato (marketing estimado), uno que Meta marcó gratis
+        // (entrada gratuita) y uno a Uruguay que Meta cobró como marketing.
+        $campaignId = $this->broadcast(2, '2026-12-08 15:00');
+        $free = $this->message($this->conversation($this->whatsapp, '5491155556666'), $this->owner, '2026-12-08 15:00', ['pricing_billable' => false, 'pricing_category' => 'marketing']);
+        $uruguay = $this->message($this->conversation($this->whatsapp, '59899123456'), $this->owner, '2026-12-08 15:00', ['pricing_billable' => true, 'pricing_category' => 'marketing']);
+        foreach ([$free, $uruguay] as $message) {
+            DB::table('broadcast_recipients')->insert([
+                'broadcast_campaign_id' => $campaignId, 'conversation_id' => $message->conversation_id, 'contact_id' => $message->conversation->contact_id,
+                'message_id' => $message->id, 'status' => 'sent', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        // Uno se borró del chat después: Meta ya lo cobró, sigue contando.
+        DB::table('messages')->where('id', DB::table('broadcast_recipients')->where('broadcast_campaign_id', $campaignId)->value('message_id'))->update(['deleted_at' => now()]);
+        $expected = 2 * 0.065 + 0.074;
+
+        Sanctum::actingAs($this->owner);
+        $listed = collect($this->getJson('/api/broadcasts?per_page=100')->assertOk()->json('data'))->firstWhere('id', $campaignId);
+        $this->assertEqualsWithDelta($expected, $listed['actual_cost_usd'], 0.00001);
+        $this->assertEqualsWithDelta($expected, $this->row($this->report(['periodo' => 'historico'])->json(), 'broadcast', $this->whatsapp->id)['cost_usd'], 0.00001);
+
+        // Al cerrar la difusión se guarda el mismo valor (redondeado a centavos).
+        BroadcastCampaign::withoutGlobalScopes()->findOrFail($campaignId)->refreshDeliveryStatus();
+        $this->assertSame(number_format(round($expected, 2), 2, '.', ''), BroadcastCampaign::withoutGlobalScopes()->findOrFail($campaignId)->actual_cost_usd);
     }
 
     public function test_seller_sees_only_own_messages_and_broadcasts(): void
@@ -241,7 +271,7 @@ class MessageCostReportTest extends TestCase
         return $message;
     }
 
-    private function broadcast(int $recipients, string $at, ?User $creator = null): void
+    private function broadcast(int $recipients, string $at, ?User $creator = null): int
     {
         $campaignId = DB::table('broadcast_campaigns')->insertGetId([
             'tenant_id' => $this->tenant->id, 'channel_id' => $this->whatsapp->id, 'whatsapp_template_id' => $this->templateId,
@@ -257,5 +287,7 @@ class MessageCostReportTest extends TestCase
                 'message_id' => $message->id, 'status' => 'sent', 'created_at' => $at, 'updated_at' => $at,
             ]);
         }
+
+        return $campaignId;
     }
 }
