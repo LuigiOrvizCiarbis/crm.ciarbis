@@ -3604,6 +3604,10 @@
     "optionsPlaceholder": "S\nM\nL",
     "optionColor": "Color de la opción {option}",
     "optionsColorHint": "Elegí un color para identificar cada opción en el selector.",
+    "factoryChoices": "Opciones de fábrica",
+    "factoryChoicesHint": "No se pueden borrar ni renombrar. Desactivá las que no uses: no se ofrecen al cargar un contacto y los que ya la tienen la conservan.",
+    "factoryChoiceActive": "{option} activa",
+    "ownChoices": "Opciones propias (una por línea)",
     "suggested": {
       "title": "Sugeridos",
       "subtitle": "Campos listos por rubro. Sumalos con un clic y después editalos como cualquier otro: renombrar, sacar o sumar opciones.",

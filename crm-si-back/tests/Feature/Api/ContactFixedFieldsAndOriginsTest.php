@@ -54,7 +54,9 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
         $own->refresh();
         $this->assertTrue($own->is_system);
         $this->assertSame('select', $own->type->value);
-        $this->assertSame(['AA', 'C'], $own->options['choices']);
+        // Sus opciones quedan primero; las de fábrica se suman desactivadas.
+        $this->assertSame(['AA', 'C', ...ContactFieldRegistry::TIPO_CLIENTE_CHOICES], $own->options['choices']);
+        $this->assertSame(ContactFieldRegistry::TIPO_CLIENTE_CHOICES, $own->options['disabled_choices']);
         $restored = ContactField::withoutGlobalScopes()->find($deleted->id);
         $this->assertNull($restored->deleted_at, 'el borrado se restaura');
         $this->assertSame('city', $restored->options['picker'], 'Ciudad usa el selector de ciudades');

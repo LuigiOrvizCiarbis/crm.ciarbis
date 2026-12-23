@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ContactFieldType;
 use App\Models\Concerns\BelongsToTenant;
 use App\Support\ContactFieldRegistry;
+use App\Support\FixedFieldChoices;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -131,6 +132,23 @@ class ContactField extends Model
             $picker = $definition['options']['picker'] ?? null;
             if ($picker !== null && $field->type?->value === $definition['type'] && empty($field->options['picker'])) {
                 $field->options = [...($field->options ?? []), 'picker' => $picker];
+            }
+
+            // Opciones de fábrica (Tipo de cliente): las que falten se suman. Si el
+            // tenant ya tenía sus opciones, las nuevas entran desactivadas para no
+            // cambiarle lo que ve; el owner las activa en Ajustes › Campos.
+            $factory = (array) ($definition['options']['choices'] ?? []);
+            if ($factory !== [] && in_array($field->type?->value, ['select', 'multi_select'], true)) {
+                $options = $field->options ?? [];
+                $current = array_values((array) ($options['choices'] ?? []));
+                $add = FixedFieldChoices::missing($current, $factory);
+                if ($add !== []) {
+                    $options['choices'] = [...$current, ...$add];
+                    if ($field->exists && $current !== []) {
+                        $options['disabled_choices'] = array_values(array_unique([...(array) ($options['disabled_choices'] ?? []), ...$add]));
+                    }
+                    $field->options = $options;
+                }
             }
 
             $field->is_system = true;

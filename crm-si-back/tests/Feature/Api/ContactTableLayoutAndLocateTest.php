@@ -24,7 +24,10 @@ class ContactTableLayoutAndLocateTest extends TestCase
         $this->assertSame($layout, $tenant->fresh()->contacts_table_layout);
 
         $member = $this->member($tenant);
-        Sanctum::actingAs($member);
+        // Member arranca sin el permiso; el owner se lo activa al rol.
+        $member->roles()->first()->givePermissionTo('contacts.customize_columns');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        Sanctum::actingAs($member->fresh());
         $this->putJson('/api/contacts/table-layout/default', $layout)->assertForbidden();
 
         $this->getJson('/api/contacts/table-layout')->assertOk()
@@ -41,18 +44,20 @@ class ContactTableLayoutAndLocateTest extends TestCase
         $this->getJson('/api/contacts/table-layout')->assertJsonPath('data.user', null);
     }
 
-    public function test_member_without_permission_cannot_customize_columns(): void
+    public function test_only_owner_and_admin_customize_columns_by_default(): void
     {
         [, $tenant] = $this->owner();
         $member = $this->member($tenant);
-        $member->revokePermissionTo('contacts.customize_columns');
-        $role = $member->roles()->first();
-        $role?->revokePermissionTo('contacts.customize_columns');
-        app(PermissionRegistrar::class)->forgetCachedPermissions();
-        Sanctum::actingAs($member->fresh());
+        Sanctum::actingAs($member);
 
         $this->putJson('/api/contacts/table-layout', ['order' => ['name'], 'widths' => []])->assertForbidden();
         $this->getJson('/api/contacts/table-layout')->assertJsonPath('data.can_customize', false);
+
+        $admin = User::factory()->create(['tenant_id' => $tenant->id]);
+        $admin->assignRole('Admin');
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/contacts/table-layout')->assertJsonPath('data.can_customize', true);
+        $this->putJson('/api/contacts/table-layout', ['order' => ['name'], 'widths' => []])->assertOk();
     }
 
     public function test_layout_rejects_bad_ids(): void

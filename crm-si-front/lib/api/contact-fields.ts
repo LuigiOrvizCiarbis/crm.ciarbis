@@ -19,6 +19,8 @@ export interface ContactFieldOptions {
   choices?: string[];
   /** Color opcional por valor de los campos select/multi_select. */
   choice_colors?: Record<string, string>;
+  /** Opciones de fábrica desactivadas (campo fijo): no se ofrecen al cargar, pero los contactos que ya las tienen las conservan. */
+  disabled_choices?: string[];
   /** Divisa de un campo tipo moneda (ARS | USD). El valor guardado es el importe pelado. */
   currency?: string;
   /** Campo de texto con selector propio: "zone" = ciudad y después barrio; "city" = solo la ciudad. */
@@ -48,6 +50,8 @@ export interface ContactField {
   is_required: boolean;
   is_unique: boolean;
   is_system: boolean;
+  /** Opciones de fábrica de un campo fijo: no se borran ni renombran, se desactivan. */
+  locked_choices?: string[];
   display_order: number;
   created_at?: string;
   updated_at?: string;

@@ -269,7 +269,6 @@ class PermissionCatalog
             'contacts.create',
             'contacts.update',
             'contacts.view_history',
-            'contacts.customize_columns',
             'contact_fields.view',
             'billing.view',
             'document_extraction.use',
