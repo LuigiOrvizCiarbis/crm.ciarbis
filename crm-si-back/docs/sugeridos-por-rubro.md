@@ -70,7 +70,7 @@ Ranking por población: aglomerados urbanos del Censo 2022 de INDEC, tomados del
 - **Mar del Plata, orden Relevantes.** Es la misma lista para todas las empresas. La arma `classify_mdp.py` (fuera del repo) cruzando los polígonos oficiales de barrios con las avenidas y rutas de OpenStreetMap. Grupos, en este orden:
   1. Top: Chauvín, Plaza Colón, Plaza Mitre, Macrocentro, Microcentro, Güemes (área entre Av. Libertad, Av. Independencia, Av. Juan José Paso y la costa), Los Troncos, Playa Grande, Varese, Lomas de Stella Maris y San Carlos. Siguen Cerca del mar y Vista al mar.
   2. La Perla, Villa Primera, Nueva Pompeya, Parque Luro y Los Pinares.
-  3. Entre Av. Constitución y Acevedo, de la costa a Carballo: Constitución, Caisamar y Zacagnini. Acevedo es paralela a Constitución, unas 6 cuadras al norte, y no está en OpenStreetMap con ese nombre: se usa una franja de 650 m desde Constitución y entra el barrio con al menos el 30 % de su superficie en ella.
+  3. Entre Av. Constitución y Joaquina Acevedo (paralela, unas 6 cuadras al norte), de la costa a Carballo: Constitución y Caisamar. Entra el barrio con al menos el 25 % de su superficie entre las dos calles; Zacagnini queda al norte de Acevedo y va al resto.
   4. De Av. Independencia a Av. Jara, entre Av. Libertad y Av. Juan B. Justo.
   5. El resto: primero lo que queda del área del grupo 1 y después por distancia a Plaza San Martín.
   6. Zonas de ruta: Ruta 11 (hasta Chapadmalal), Ruta 2, Ruta 226, Batán, Sierra de los Padres, Estación Camet, Estación Chapadmalal y Santa Clara del Mar (partido de Mar Chiquita).
