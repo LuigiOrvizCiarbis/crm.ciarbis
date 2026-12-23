@@ -57,7 +57,7 @@ Ranking por población: aglomerados urbanos del Censo 2022 de INDEC, tomados del
 
 | Ciudad | Barrios | Fuente |
 |---|---|---|
-| Mar del Plata | 146 (orden Relevantes, ver abajo) | [Municipalidad de General Pueyrredon, datos abiertos, Barrios 2024](https://datos.mardelplata.gob.ar/?q=dataset/barrios) |
+| Mar del Plata | 147 (orden Relevantes, ver abajo) | [Municipalidad de General Pueyrredon, datos abiertos, Barrios 2024](https://datos.mardelplata.gob.ar/?q=dataset/barrios) |
 | Ciudad Autónoma de Buenos Aires | 48 | [GCBA, datos abiertos, Barrios](https://data.buenosaires.gob.ar/dataset/barrios) |
 | Gran Buenos Aires | 24 partidos (no barrios) | Definición de INDEC de los 24 partidos del GBA |
 | Córdoba | 452 | [Municipalidad de Córdoba, Gobierno Abierto, Barrios de la ciudad](https://gobiernoabierto.cordoba.gob.ar/data/datos-abiertos/categoria/geografia-y-mapas/barrios-de-la-ciudad/118), vía la copia en [OpenDataCordoba/barrios](https://github.com/OpenDataCordoba/barrios) |
@@ -68,14 +68,14 @@ Ranking por población: aglomerados urbanos del Censo 2022 de INDEC, tomados del
 ### Notas sobre los datos
 
 - **Mar del Plata, orden Relevantes.** Es la misma lista para todas las empresas. La arma `classify_mdp.py` (fuera del repo) cruzando los polígonos oficiales de barrios con las avenidas y rutas de OpenStreetMap. Grupos, en este orden:
-  1. Los 6 más relevantes entre Av. Libertad, Av. Independencia, Av. Juan José Paso y la costa: Chauvín, Plaza Colón, Plaza Mitre, Macrocentro, Microcentro, Güemes. Siguen Cerca del mar y Vista al mar.
-  2. De Av. Constitución hasta Carballo.
-  3. De Av. Juan José Paso a Av. Juan B. Justo, entre Av. Independencia y la costa.
+  1. Top: Chauvín, Plaza Colón, Plaza Mitre, Macrocentro, Microcentro, Güemes (área entre Av. Libertad, Av. Independencia, Av. Juan José Paso y la costa), Los Troncos, Playa Grande, Varese, Lomas de Stella Maris y San Carlos. Siguen Cerca del mar y Vista al mar.
+  2. La Perla, Nueva Pompeya, Parque Luro y Los Pinares.
+  3. Entre Av. Constitución y Acevedo, de la costa a Carballo: Constitución, Caisamar y Zacagnini. Acevedo no está en OpenStreetMap en esa zona; el límite norte sale del extremo norte de Carballo.
   4. De Av. Independencia a Av. Jara, entre Av. Libertad y Av. Juan B. Justo.
   5. El resto: primero lo que queda del área del grupo 1 y después por distancia a Plaza San Martín.
   6. Zonas de ruta: Ruta 11 (hasta Chapadmalal), Ruta 2, Ruta 226, Batán, Sierra de los Padres, Estación Camet, Estación Chapadmalal y Santa Clara del Mar (partido de Mar Chiquita).
   
-  Si un barrio cae en dos grupos, va en el primero. Chauvín, Plaza Colón, Macrocentro, Microcentro, Güemes, Los Troncos, Cerca del mar, Vista al mar y Santa Clara del Mar no son barrios oficiales del municipio.
+  Si un barrio cae en dos grupos, va en el primero. Chauvín, Plaza Colón, Macrocentro, Microcentro, Güemes, Los Troncos, Varese, Cerca del mar, Vista al mar y Santa Clara del Mar no son barrios oficiales del municipio.
 - **Córdoba y Bahía Blanca.** Las fuentes vienen en mayúsculas y sin tildes. Se pasaron a mayúscula inicial, pero las tildes no se agregaron.
 - **Bahía Blanca.** Se descartó un nombre ilegible en la fuente (`B%%D RIVADAVIA`).
 - **Rosario.** La fuente repite tres nombres en polígonos distintos (Bella Vista, Parque Casado, Antártida Argentina). Quedan una sola vez cada uno.
