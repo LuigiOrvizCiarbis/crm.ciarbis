@@ -41,6 +41,8 @@ interface ContactsCompactHeaderProps {
   stageFilterKeys?: string[]
   onStageFilter?: (keys: string[]) => void
   stageCounts?: Map<string, number>
+  /** Query string sin el filtro de Origen, para los conteos del filtro de Origen. */
+  originCountsQuery?: string
   stageCountsLoading?: boolean
   onStageMenuOpenChange?: (open: boolean) => void
   customFilters?: CustomFieldFilters
@@ -65,6 +67,7 @@ export function ContactsCompactHeader({
   stageFilterKeys = [],
   onStageFilter,
   stageCounts,
+  originCountsQuery,
   stageCountsLoading = false,
   onStageMenuOpenChange,
   customFilters = {},
@@ -150,6 +153,7 @@ export function ContactsCompactHeader({
             scope={originScope}
             origins={origins}
             onChange={(next) => onOriginChange?.(next)}
+            countsQuery={originCountsQuery}
             className="hidden sm:block"
           />
 
@@ -241,6 +245,7 @@ export function ContactsCompactHeader({
             scope={originScope}
             origins={origins}
             onChange={(next) => onOriginChange?.(next)}
+            countsQuery={originCountsQuery}
             className="max-w-[11rem] shrink-0 [&_button]:h-8"
           />
           <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />

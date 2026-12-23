@@ -30,7 +30,8 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
         $this->assertSame(['picker' => 'city'], $city->options);
 
         $origins = ContactOrigin::withoutGlobalScopes()->where('tenant_id', $tenant->id)->orderBy('position')->get();
-        $this->assertSame(['Manual', 'Referido', 'Calle', 'Evento'], $origins->pluck('name')->all());
+        $this->assertSame(['Manual', 'Importado', 'Referido', 'Calle', 'Evento'], $origins->pluck('name')->all());
+        $this->assertSame(['manual', 'imported', 'custom', 'custom', 'custom'], $origins->pluck('kind')->all());
         $this->assertSame('manual', $origins->first()->kind);
     }
 
@@ -85,11 +86,14 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
         $calle = ContactOrigin::where('name', 'Calle')->firstOrFail();
         $contact = Contact::create(['tenant_id' => $tenant->id, 'name' => 'Ana', 'source' => 'manual', 'contact_origin_id' => $calle->id]);
 
-        $this->getJson('/api/contact-origins')->assertOk()->assertJsonCount(4, 'data');
+        $imported = ContactOrigin::where('kind', 'imported')->firstOrFail();
+        $this->getJson('/api/contact-origins')->assertOk()->assertJsonCount(5, 'data');
         $this->postJson('/api/contact-origins', ['name' => 'Feria'])->assertCreated();
         $this->postJson('/api/contact-origins', ['name' => 'Feria'])->assertStatus(422);
         $this->putJson("/api/contact-origins/{$manual->id}", ['name' => 'Carga manual'])->assertOk();
         $this->deleteJson("/api/contact-origins/{$manual->id}")->assertStatus(422);
+        $this->putJson("/api/contact-origins/{$imported->id}", ['name' => 'Desde Excel'])->assertOk();
+        $this->deleteJson("/api/contact-origins/{$imported->id}")->assertStatus(422);
         $this->deleteJson("/api/contact-origins/{$calle->id}")->assertOk();
 
         $this->assertSame($manual->id, $contact->fresh()->contact_origin_id, 'los contactos del origen borrado pasan a Manual');
@@ -123,12 +127,19 @@ class ContactFixedFieldsAndOriginsTest extends TestCase
 
         $ids = fn (string $query) => collect($this->getJson("/api/contacts?{$query}")->assertOk()->json('data'))->pluck('id')->sort()->values()->all();
         $this->assertSame([$fromWp1->id], $ids("origin_channels={$wp1->id}"));
-        $this->assertEqualsCanonicalizing([$fromWp2->id, $referred->id], $ids("origin_channels={$wp2->id}&origins={$referido->id}"));
+        // Uno entró por WP Ventas pero también chateó por WP Postventa: el filtro lo encuentra por los dos.
+        $this->assertEqualsCanonicalizing([$fromWp1->id, $fromWp2->id, $referred->id], $ids("origin_channels={$wp2->id}&origins={$referido->id}"));
         $this->assertEqualsCanonicalizing([$fromWp1->id, $fromWp2->id], $ids('origin_types=whatsapp'));
         $this->assertSame([], $ids('origin_types=instagram'));
 
         $row = collect($this->getJson('/api/contacts')->json('data'))->firstWhere('id', $fromWp1->id);
         $this->assertSame(['kind' => 'channel', 'id' => $wp1->id, 'name' => 'WP Ventas', 'channel_type' => ChannelType::WHATSAPP->value], $row['origin']);
+        $this->assertSame([['id' => $wp2->id, 'name' => 'WP Postventa', 'channel_type' => ChannelType::WHATSAPP->value]], $row['other_channels'], 'también en');
+
+        $counts = $this->getJson('/api/contacts/origin-counts?origin_channels='.$wp1->id)->assertOk()->json('data');
+        $this->assertEquals([$wp1->id => 1, $wp2->id => 2], $counts['channels'], 'cuenta por cualquier canal con chat e ignora el propio filtro de Origen');
+        $this->assertSame(['whatsapp' => 2], $counts['types']);
+        $this->assertSame(1, $counts['origins'][$referido->id]);
     }
 
     public function test_contact_origin_is_exclusive_and_new_manual_contacts_default_to_manual(): void

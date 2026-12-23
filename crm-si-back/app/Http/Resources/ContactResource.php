@@ -64,6 +64,10 @@ class ContactResource extends JsonResource
             'contact_origin_id' => $this->contact_origin_id,
             // Origen legible: el canal real (nombre y tipo) o el origen manual del tenant.
             'origin' => $this->originPayload(),
+            // Otros canales en los que tiene chat además del de origen ("también en").
+            'other_channels' => $this->whenLoaded('chatChannels', fn () => $this->chatChannels
+                ->reject(fn (array $channel) => $channel['id'] === (int) $this->origin_channel_id)
+                ->values()),
             'opportunities' => $this->whenLoaded('opportunities', fn () => $this->opportunities->map(fn ($opportunity) => [
                 'id' => $opportunity->id,
                 'title' => $opportunity->title,

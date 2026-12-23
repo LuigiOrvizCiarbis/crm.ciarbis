@@ -49,6 +49,7 @@ function ContactosView() {
   }, [storedFilters, contactFieldsLoaded, contactFields])
 
   const stageCounts = useContactStageCounts(filters, stageMenuOpen, refreshKey)
+  const originCountsQuery = useMemo(() => contactFiltersToParams({ ...filters, originScope: null, origins: [], stages: [] }).toString(), [filters])
 
   useEffect(() => {
     syncFilterParamsToUrl(contactFiltersToParams(filters), isContactFilterParam)
@@ -97,6 +98,7 @@ function ContactosView() {
         stageFilterKeys={filters.stages}
         onStageFilter={(stages) => patchFilters({ stages })}
         stageCounts={stageCounts.counts}
+        originCountsQuery={originCountsQuery}
         stageCountsLoading={stageCounts.loading}
         onStageMenuOpenChange={setStageMenuOpen}
         customFilters={filters.custom}
@@ -148,6 +150,7 @@ function ContactosView() {
                 origins={filters.origins}
                 onChange={patchFilters}
                 resultCount={listTotal}
+                countsQuery={originCountsQuery}
                 className="max-w-[9rem] shrink-0"
               />
               <StageFilterMenu

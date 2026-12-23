@@ -18,7 +18,7 @@ import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, X, Tags, File
 import { contactFiltersFromParams, contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, isContactFilterParam, type ContactFilters } from "./contacts/contactFilters"
 import { ContactAgentCell } from "./contacts/ContactAgentCell"
 import { ContactsJumpTo, type JumpMode } from "./contacts/ContactsJumpTo"
-import { ContactOriginCell, OriginBadge, originLabel, type OriginChoice } from "./contacts/ContactOriginCell"
+import { AlsoInChannels, ContactOriginCell, OriginBadge, originLabel, type OriginChoice } from "./contacts/ContactOriginCell"
 import { DEFAULT_COLUMN_ORDER, normalizeWidths, resolveColumnOrder, type BuiltinColumnId, type ColumnId } from "./contacts/contactsTableLayout"
 import {
   getContactsTableSettings,
@@ -26,6 +26,7 @@ import {
   saveContactsListState,
   saveMyContactsTableLayout,
   saveWorkspaceContactsTableLayout,
+  type ContactOriginChannel,
   type ContactOriginValue,
   type ContactsTableSettings,
 } from "@/lib/api/contact-origins"
@@ -102,6 +103,8 @@ interface Contact {
     assigned_user_name?: string | null
   }>
   origin?: ContactOriginValue | null
+  /** Otros canales en los que tiene chat además del de origen. */
+  other_channels?: ContactOriginChannel[]
   origin_channel_id?: number | null
   contact_origin_id?: number | null
   tags?: Tag[]
@@ -964,6 +967,7 @@ export function ContactsList({
         return (
           <ContactOriginCell
             origin={contact.origin}
+            otherChannels={contact.other_channels}
             source={contact.source}
             canEdit={canUpdateContacts}
             onChange={(choice) => handleOriginChange(contact, choice)}
@@ -1601,6 +1605,7 @@ export function ContactsList({
                   <div className="mt-4 flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
                       <OriginBadge origin={contact.origin} source={contact.source} />
+                      <AlsoInChannels channels={contact.other_channels} className="max-w-[40%]" />
                       <span className="truncate text-xs text-muted-foreground">{getLastContact(contact)}</span>
                     </div>
                     <Button

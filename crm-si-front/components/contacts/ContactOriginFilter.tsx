@@ -8,6 +8,8 @@ import type { Channel } from "@/data/types"
 import { useContactOrigins } from "@/hooks/useContactOrigins"
 import { useTranslation } from "@/hooks/useTranslation"
 import { getChannels } from "@/lib/api/channels"
+import { getContactOriginCounts, type ContactOriginCounts } from "@/lib/api/contact-origins"
+import { formatCount } from "@/lib/format-count"
 import { normalizeScope, type ChannelScope } from "@/lib/chats/channel-scope"
 import { cn } from "@/lib/utils"
 
@@ -17,7 +19,37 @@ interface ContactOriginFilterProps {
   onChange: (next: { originScope: ChannelScope; origins: number[] }) => void
   /** Teléfono: contactos que deja la selección, para "Ver N". */
   resultCount?: number
+  /**
+   * Query string de Contactos sin el filtro de Origen: con él, el menú muestra
+   * cuántos contactos hay por canal, tipo y origen (se piden al abrirlo).
+   */
+  countsQuery?: string
   className?: string
+}
+
+/** Conteos del filtro: se piden con el menú abierto y se rehacen si cambian los demás filtros. */
+function useOriginCounts(query: string | undefined, open: boolean): ContactOriginCounts | undefined {
+  const [result, setResult] = useState<{ key: string; counts: ContactOriginCounts | null } | null>(null)
+  const fresh = query !== undefined && result?.key === query
+
+  useEffect(() => {
+    if (query === undefined || !open || fresh) return
+    const controller = new AbortController()
+    const timeout = setTimeout(() => {
+      getContactOriginCounts(query, controller.signal)
+        .then((counts) => setResult({ key: query, counts }))
+        .catch(() => {
+          // Sin números el filtro sigue andando.
+          if (!controller.signal.aborted) setResult({ key: query, counts: null })
+        })
+    }, 300)
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [query, open, fresh])
+
+  return fresh ? result?.counts ?? undefined : undefined
 }
 
 // Los canales cambian poco: una carga por pestaña alcanza para el filtro.
@@ -28,8 +60,10 @@ let channelsCache: Promise<Channel[]> | null = null
  * (todos, todos los WhatsApp, todos los Instagram… y cada canal), más los
  * orígenes manuales del workspace (Manual, Referido, Calle, Evento…).
  */
-export function ContactOriginFilter({ scope, origins, onChange, resultCount, className }: ContactOriginFilterProps) {
-  const { t } = useTranslation()
+export function ContactOriginFilter({ scope, origins, onChange, resultCount, countsQuery, className }: ContactOriginFilterProps) {
+  const { t, language } = useTranslation()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const counts = useOriginCounts(countsQuery, menuOpen)
   const { origins: manualOrigins } = useContactOrigins()
   const [channels, setChannels] = useState<Channel[]>([])
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
@@ -83,6 +117,7 @@ export function ContactOriginFilter({ scope, origins, onChange, resultCount, cla
                 <CheckBox state={checked ? "on" : "off"} />
                 <Tag className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">{origin.name}</span>
+                {counts && <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatCount(counts.origins.get(origin.id) ?? 0, language)}</span>}
               </button>
             </li>
           )
@@ -106,6 +141,9 @@ export function ContactOriginFilter({ scope, origins, onChange, resultCount, cla
         variant="bar"
         canManage={false}
         resultCount={resultCount}
+        countByChannel={counts?.channels}
+        countByType={counts?.types}
+        onOpenChange={setMenuOpen}
         extra={section ? {
           section,
           selectedCount: origins.length,

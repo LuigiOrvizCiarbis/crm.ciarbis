@@ -1,12 +1,30 @@
 import { throwApiError } from "./api-error";
 import { workspaceHeaders } from "./auth-token";
 
-/** Origen de contacto que no es un canal. "manual" sólo se renombra; "custom" se edita y se borra. */
+/**
+ * Tipo de origen que no es un canal. Los de sistema (Manual, Importado y la
+ * agenda de WhatsApp sin número identificado) sólo se renombran; "custom" se
+ * edita y se borra.
+ */
+export type ContactOriginKind = "manual" | "imported" | "whatsapp_agenda" | "custom"
+
+/** Origen de contacto que no es un canal. */
 export interface ContactOriginItem {
   id: number
   name: string
-  kind: "manual" | "custom"
+  kind: ContactOriginKind
   position: number
+}
+
+/**
+ * Contactos por canal, por tipo ("whatsapp", "instagram"…) y por origen, con
+ * los demás filtros de Contactos aplicados. Un canal cuenta a los que entraron
+ * por él y a los que tienen algún chat en él, como el filtro.
+ */
+export interface ContactOriginCounts {
+  channels: Map<number, number>
+  types: Map<string, number>
+  origins: Map<number, number>
 }
 
 /** Canal visible, tal como lo lista GET /api/contact-origins (sólo lectura en Ajustes). */
@@ -18,7 +36,7 @@ export interface ContactOriginChannel {
 
 /** Origen ya resuelto de un contacto (GET /api/contacts). */
 export interface ContactOriginValue {
-  kind: "channel" | "manual" | "custom"
+  kind: "channel" | ContactOriginKind
   id: number
   name: string
   channel_type: number | null
@@ -45,6 +63,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export async function getContactOrigins(): Promise<{ origins: ContactOriginItem[]; channels: ContactOriginChannel[]; canManage: boolean }> {
   const payload = await request<{ data: ContactOriginItem[]; channels: ContactOriginChannel[]; can_manage: boolean }>("/api/contact-origins")
   return { origins: payload.data ?? [], channels: payload.channels ?? [], canManage: Boolean(payload.can_manage) }
+}
+
+/** Conteos del filtro de Origen; `filterQuery` es el query string de Contactos sin el filtro de Origen. */
+export async function getContactOriginCounts(filterQuery: string, signal?: AbortSignal): Promise<ContactOriginCounts> {
+  const payload = await request<{ data: { channels?: Record<string, number>; types?: Record<string, number>; origins?: Record<string, number> } }>(
+    `/api/contacts/origin-counts${filterQuery ? `?${filterQuery}` : ""}`,
+    { signal },
+  )
+  const numeric = (record: Record<string, number> | undefined) => new Map(Object.entries(record ?? {}).map(([key, value]) => [Number(key), value]))
+  return {
+    channels: numeric(payload.data?.channels),
+    types: new Map(Object.entries(payload.data?.types ?? {})),
+    origins: numeric(payload.data?.origins),
+  }
 }
 
 export async function createContactOrigin(name: string): Promise<ContactOriginItem> {

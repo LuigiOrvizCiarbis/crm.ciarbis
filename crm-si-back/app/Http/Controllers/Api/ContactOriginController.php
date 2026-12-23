@@ -14,7 +14,7 @@ use Illuminate\Validation\Rules\Unique;
 /**
  * Ajustes › Orígenes de contacto. Los canales se listan pero no se editan
  * (son los canales conectados); "Manual" sólo se renombra; el resto se edita,
- * se borra y se agregan nuevos. Quien ve Contactos puede leer la lista (la usa
+ * se borra y se agregan nuevos (Importado y la agenda de WhatsApp, igual que Manual). Quien ve Contactos puede leer la lista (la usa
  * el filtro); editar pide contact_fields.manage.
  */
 class ContactOriginController extends Controller
@@ -75,7 +75,7 @@ class ContactOriginController extends Controller
     public function destroy(Request $request, ContactOrigin $contactOrigin): JsonResponse
     {
         $this->authorizeManage($request);
-        abort_if($contactOrigin->isManual(), 422, 'El origen Manual no se puede borrar; sí se puede renombrar.');
+        abort_if($contactOrigin->isSystem(), 422, "El origen \"{$contactOrigin->name}\" es del sistema: no se puede borrar; sí se puede renombrar.");
 
         DB::transaction(function () use ($contactOrigin) {
             // Sus contactos pasan a Manual en vez de quedar sin origen.
