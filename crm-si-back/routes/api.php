@@ -76,6 +76,9 @@ use App\Http\Controllers\Api\ProductMercadoLibreController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\OutsideWindowController;
+use App\Http\Controllers\Api\ConversationSummaryController;
+use App\Http\Controllers\Api\GifController;
+use App\Http\Controllers\Api\StickerController;
 use App\Http\Controllers\Api\ScheduledMessageController;
 use App\Http\Controllers\Api\SidebarPreferenceController;
 use App\Http\Controllers\Api\SuggestedContactFieldController;
@@ -894,6 +897,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('conversations/{conversation}/outside-window', [OutsideWindowController::class, 'show']);
     Route::post('conversations/{conversation}/outside-window/messages', [OutsideWindowController::class, 'store']);
     Route::post('channels/{channel}/greeting-templates', [OutsideWindowController::class, 'requestGreetings']);
+    // V5.23 composer: resumen IA, stickers y GIFs.
+    Route::post('conversations/{conversation}/summary', [ConversationSummaryController::class, 'store'])->middleware('throttle:ai-drafts');
+    Route::get('composer-features', [GifController::class, 'features']);
+    Route::get('stickers', [StickerController::class, 'index']);
+    Route::post('stickers', [StickerController::class, 'store'])->middleware('throttle:30,1');
+    Route::patch('stickers/{sticker}', [StickerController::class, 'update']);
+    Route::delete('stickers/{sticker}', [StickerController::class, 'destroy']);
+    Route::post('conversations/{conversation}/stickers/{sticker}', [StickerController::class, 'send'])->middleware('throttle:30,1');
+    Route::get('gifs', [GifController::class, 'search'])->middleware('throttle:60,1');
+    Route::post('conversations/{conversation}/gifs', [GifController::class, 'send'])->middleware('throttle:30,1');
 
     Route::get('invitations', [InvitationController::class, 'index']);
     Route::post('invitations', [InvitationController::class, 'store']);

@@ -8,7 +8,7 @@ import { EmojiPicker } from "./EmojiPicker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
-import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart } from "lucide-react"
+import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart, NotebookPen } from "lucide-react"
 import { KeyboardEvent, SyntheticEvent, useMemo, useRef, useState, useEffect } from "react"
 import dynamic from "next/dynamic"
 import Image from "next/image"
@@ -35,6 +35,9 @@ import type { MessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { ChannelType } from "@/data/enums"
 import { attachmentAccept, attachmentKind, attachmentProblem, documentExtensionsFor } from "@/lib/chat-attachments"
 import { formatFileSize } from "@/lib/api/media-assets"
+import type { Note } from "@/lib/api/notes"
+import type { GifResult, LibrarySticker } from "@/lib/api/composer"
+import { ComposerExtrasBar, type ComposerMoreItem } from "./ComposerExtrasBar"
 
 const TemplatePicker = dynamic(
   () => import("./TemplatePicker").then(m => m.TemplatePicker),
@@ -90,6 +93,12 @@ interface MessageInputProps {
   onOutsideTemplateChange?: (templateId: number | null) => void
   /** Owner/admin: manda a aprobar el saludo del canal. */
   onRequestGreeting?: () => Promise<void>
+  /** V5.23: notas internas del chat (la más nueva primero) y alta desde el composer. */
+  notes?: Note[]
+  onCreateNote?: (body: string) => Promise<void>
+  /** Solo en canales que los admiten (stickers: WhatsApp; GIF: con key de GIPHY). */
+  onSendSticker?: (sticker: LibrarySticker) => Promise<void>
+  onSendGif?: (gif: GifResult) => Promise<void>
 }
 
 interface SlashState {
@@ -135,6 +144,10 @@ export function MessageInput({
   outsideTemplateId = null,
   onOutsideTemplateChange,
   onRequestGreeting,
+  notes = [],
+  onCreateNote,
+  onSendSticker,
+  onSendGif,
 }: MessageInputProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -155,7 +168,6 @@ export function MessageInput({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [selectedMedia, setSelectedMedia] = useState<File | null>(null)
   const [mediaPreview, setMediaPreview] = useState<string | null>(null)
-  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
   const [hotkeys, setHotkeys] = useState<MessageHotkey[]>([])
   const [slashState, setSlashState] = useState<SlashState | null>(null)
   const [activeHotkeyIndex, setActiveHotkeyIndex] = useState(0)
@@ -173,6 +185,9 @@ export function MessageInput({
   const [isScheduleOpen, setIsScheduleOpen] = useState(false)
   const [isScheduleSheetOpen, setIsScheduleSheetOpen] = useState(false)
   const [isFlowDialogOpen, setIsFlowDialogOpen] = useState(false)
+  // Nota interna: el texto se guarda en el chat y el cliente no lo ve.
+  const [noteMode, setNoteMode] = useState(false)
+  const [isSavingNote, setIsSavingNote] = useState(false)
 
   const isEditing = !!editingMessage
   // Texto, adjuntos y voz: abiertos fuera de las 24 h si el mensaje puede ir a la cola.
@@ -339,17 +354,36 @@ export function MessageInput({
 
   const resetComposerExtras = () => {
     setSelectedMedia(null)
-    setIsEmojiPickerOpen(false)
     setOriginalDraft(null)
     setTranslatedLanguage(null)
     setTranslationError(null)
   }
 
   const handleSend = () => {
+    if (noteMode) {
+      void handleSaveNote()
+      return
+    }
     if (!value.trim() && !selectedMedia) return
     // {{nombre}}, {{vendedor}}, {{empresa}}: lo que se ve en la burbuja es lo que le llega al cliente.
     onSend(expandMessageVariables(value.trim(), expansionContext ?? {}), selectedMedia || undefined)
     resetComposerExtras()
+  }
+
+  const handleSaveNote = async () => {
+    const body = value.trim()
+    if (!body || !onCreateNote || isSavingNote) return
+    setIsSavingNote(true)
+    try {
+      await onCreateNote(body)
+      onChange("")
+      setNoteMode(false)
+      addToast({ type: "success", title: t("chats.note.saved") })
+    } catch (error) {
+      addToast({ type: "error", title: error instanceof Error ? error.message : t("chats.note.saveError") })
+    } finally {
+      setIsSavingNote(false)
+    }
   }
 
   const handleInsertVariable = (token: string) => {
@@ -471,7 +505,6 @@ export function MessageInput({
     const nextCursorPosition = selectionStart + emoji.length
 
     onChange(nextValue)
-    setIsEmojiPickerOpen(false)
     setIsEmojiSheetOpen(false)
 
     requestAnimationFrame(() => {
@@ -550,6 +583,44 @@ export function MessageInput({
       )}
     </div>
   )
+
+  /**
+   * Menú "Más" de la fila del composer (V5.23): lo que se usa poco sale de la
+   * primera vista. La plantilla de WhatsApp Business ("enviar WP BSS") la
+   * reemplaza el flujo fuera de las 24 h, así que vive acá.
+   */
+  const moreItems: ComposerMoreItem[] = [
+    ...(canOpenTemplates ? [{
+      key: "template",
+      label: t("chats.templatesBusiness"),
+      Icon: FileText,
+      disabled,
+      onClick: () => setIsTemplateDialogOpen(true),
+    }] : []),
+    ...(canSendFlows ? [{
+      key: "flow",
+      label: t("chats.flows.send"),
+      Icon: ClipboardList,
+      disabled,
+      title: windowStatus === "closed" ? t("chats.flows.windowClosed") : undefined,
+      onClick: () => setIsFlowDialogOpen(true),
+    }] : []),
+    ...(canSendCatalog ? [{
+      key: "catalog",
+      label: t("chats.catalog.send"),
+      Icon: ShoppingCart,
+      disabled: windowBlocked || isSendingCatalog,
+      title: windowStatus === "closed" ? t("chats.catalog.windowClosed") : undefined,
+      onClick: () => void handleSendCatalog(),
+    }] : []),
+    ...(supportsContactSharing && onShareContacts ? [{
+      key: "contacts",
+      label: t("chats.shareContacts"),
+      Icon: UserRound,
+      disabled: windowBlocked,
+      onClick: () => setIsContactShareOpen(true),
+    }] : []),
+  ]
 
   /** Acciones de la hoja inferior, en grilla. Sólo móvil. */
   const composerActions = [
@@ -774,6 +845,23 @@ export function MessageInput({
         </div>
       )}
       <div className="px-3 py-2.5 sm:p-4">
+        {!isEditing && !isVoiceComposerActive && (
+          <ComposerExtrasBar
+            noteMode={noteMode}
+            onToggleNote={() => {
+              setNoteMode((current) => !current)
+              requestAnimationFrame(() => inputRef.current?.focus())
+            }}
+            canNote={!!onCreateNote}
+            notes={notes}
+            onSendSticker={onSendSticker}
+            onSendGif={onSendGif}
+            mediaDisabled={windowBlocked || noteMode || !!selectedMedia}
+            onEmojiSelect={handleEmojiSelect}
+            emojiDisabled={(noteMode ? disabled : emojiPickerDisabled)}
+            moreItems={noteMode ? [] : moreItems}
+          />
+        )}
         <div className="flex items-end gap-1 sm:gap-2">
           {!isEditing && !isVoiceComposerActive && (
             <>
@@ -864,85 +952,26 @@ export function MessageInput({
               <Button
                 variant="ghost"
                 size="sm"
-                className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
+                className={`hidden shrink-0 sm:h-8 sm:w-auto sm:px-2.5 ${noteMode ? "" : "sm:inline-flex"}`}
                 disabled={composerDisabled}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t("chats.attachFile")}
               >
                 <Paperclip className="w-4 h-4" />
               </Button>
+              {/* Plantillas, formularios, catálogo y contactos: en el menú "Más" de la fila
+                  de arriba (escritorio) y en la hoja "+" (móvil). El selector de plantillas
+                  queda montado sin botón propio. */}
               {supportsTemplates && channelId && conversationId && onSendTemplate && (
-                <>
-                  {/* Botón propio sólo en escritorio; en móvil se abre desde la hoja. */}
-                  <span className="hidden shrink-0 sm:contents">
-                    <TemplatePicker
-                      channelId={channelId}
-                      conversationId={conversationId}
-                      onSend={onSendTemplate}
-                      disabled={disabled}
-                      open={isTemplateDialogOpen}
-                      onOpenChange={setIsTemplateDialogOpen}
-                    />
-                  </span>
-                  <span className="contents sm:hidden">
-                    <TemplatePicker
-                      channelId={channelId}
-                      conversationId={conversationId}
-                      onSend={onSendTemplate}
-                      disabled={disabled}
-                      open={isTemplateDialogOpen}
-                      onOpenChange={setIsTemplateDialogOpen}
-                      hideTrigger
-                    />
-                  </span>
-                </>
-              )}
-              {canSendFlows && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
+                <TemplatePicker
+                  channelId={channelId}
+                  conversationId={conversationId}
+                  onSend={onSendTemplate}
                   disabled={disabled}
-                  onClick={() => setIsFlowDialogOpen(true)}
-                  aria-label={t("chats.flows.send")}
-                  title={windowStatus === "closed" ? t("chats.flows.windowClosed") : t("chats.flows.send")}
-                >
-                  <ClipboardList className="w-4 h-4" />
-                </Button>
-              )}
-              {canSendCatalog && (
-                // El title va en el span: un botón deshabilitado no recibe el hover.
-                <span
-                  className="hidden shrink-0 sm:inline-flex"
-                  title={windowStatus === "closed" ? t("chats.catalog.windowClosed") : t("chats.catalog.send")}
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="sm:h-8 sm:w-auto sm:px-2.5"
-                    disabled={windowBlocked || isSendingCatalog}
-                    onClick={() => void handleSendCatalog()}
-                    aria-label={t("chats.catalog.send")}
-                  >
-                    {isSendingCatalog ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingCart className="w-4 h-4" />}
-                  </Button>
-                </span>
-              )}
-              {supportsContactSharing && onShareContacts && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
-                  disabled={windowBlocked}
-                  onClick={() => setIsContactShareOpen(true)}
-                  aria-label="Compartir contactos"
-                  title="Compartir contactos"
-                >
-                  <UserRound className="w-4 h-4" />
-                </Button>
+                  open={isTemplateDialogOpen}
+                  onOpenChange={setIsTemplateDialogOpen}
+                  hideTrigger
+                />
               )}
               <Popover open={isTranslationOpen} onOpenChange={setIsTranslationOpen}>
                 <PopoverTrigger asChild>
@@ -993,13 +1022,19 @@ export function MessageInput({
               ref={inputRef}
               rows={1}
               placeholder={
-                isEditing
+                noteMode
+                  ? t("chats.note.placeholder")
+                  : isEditing
                   ? t("chats.editingMessage")
                   : isAudio
                     ? (t("chats.audioPlaceholder") || "Audio listo para enviar")
                     : (selectedMedia ? (t("chats.captionPlaceholder") || "Agregar descripción...") : resolvedPlaceholder)
               }
-              className="w-full min-h-9 max-h-32 resize-none py-2 [field-sizing:content]"
+              aria-label={noteMode ? t("chats.note.placeholder") : undefined}
+              data-note-mode={noteMode ? "" : undefined}
+              className={`w-full min-h-9 max-h-32 resize-none py-2 [field-sizing:content] ${
+                noteMode ? "border-amber-300 bg-amber-50 placeholder:text-amber-800/60 focus-visible:ring-amber-300/50 dark:border-amber-500/40 dark:bg-amber-500/10" : ""
+              }`}
               value={value}
               onChange={handleInputChange}
               onSelect={handleInputSelect}
@@ -1007,7 +1042,7 @@ export function MessageInput({
               onBlur={() => requestAnimationFrame(closeHotkeyDropdown)}
               onKeyDown={handleKeyDown}
               onKeyUp={stopPropagation}
-              disabled={composerDisabled || isAudio}
+              disabled={noteMode ? disabled || isSavingNote : composerDisabled || isAudio}
             />
             {isHotkeyDropdownOpen && (
               <HotkeyAutocomplete
@@ -1019,25 +1054,7 @@ export function MessageInput({
               />
             )}
           </div>}
-          {!isEditing && !isVoiceComposerActive && (
-            <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
-                  disabled={emojiPickerDisabled}
-                  aria-label={t("chats.openEmojiPicker")}
-                >
-                  <Smile className="w-4 h-4" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-3">
-                <EmojiPicker onSelect={handleEmojiSelect} />
-              </PopoverContent>
-            </Popover>
-          )}
-          {supportsVoice && !isEditing && !selectedMedia && (
+          {supportsVoice && !isEditing && !selectedMedia && !noteMode && (
             <VoiceRecorder
               conversationId={conversationId}
               disabled={composerDisabled}
@@ -1046,7 +1063,7 @@ export function MessageInput({
               onSend={(file) => onSend("", file, true)}
             />
           )}
-          {onSchedule && !isEditing && !replyingTo && !isVoiceComposerActive && (
+          {onSchedule && !isEditing && !replyingTo && !isVoiceComposerActive && !noteMode && (
             <Popover open={isScheduleOpen} onOpenChange={setIsScheduleOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -1066,7 +1083,18 @@ export function MessageInput({
               </PopoverContent>
             </Popover>
           )}
-          {!isVoiceComposerActive && <Button
+          {!isVoiceComposerActive && (noteMode ? (
+            <Button
+              size="sm"
+              className="h-10 shrink-0 gap-1.5 bg-amber-500 px-3 text-white hover:bg-amber-600 sm:h-8"
+              onClick={handleSend}
+              disabled={disabled || !value.trim() || isSavingNote}
+              aria-label={t("chats.note.save")}
+            >
+              {isSavingNote ? <Loader2 className="h-4 w-4 animate-spin" /> : <NotebookPen className="h-4 w-4" />}
+              <span className="hidden sm:inline">{t("chats.note.save")}</span>
+            </Button>
+          ) : <Button
             size="sm"
             className="h-10 w-10 shrink-0 p-0 sm:h-8 sm:w-auto sm:px-3"
             onClick={handleSend}
@@ -1074,7 +1102,7 @@ export function MessageInput({
             aria-label={isEditing ? t("chats.save") : t("chats.send")}
           >
             {isEditing ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-          </Button>}
+          </Button>)}
         </div>
         {!isVoiceComposerActive && !isAudio && (
           <VariableButtons className="mt-1.5 sm:pl-1" onInsert={handleInsertVariable} disabled={composerDisabled} />

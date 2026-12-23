@@ -337,7 +337,8 @@ function AssistantPanel() {
           y el del ERP): redondo, violeta, con destellos. En desktop queda a 72px del fondo para no
           pisar el sello "Powered by Netlify" de staging (bottom/right 16px, ~40px de alto). En
           Chats sube por encima del compositor, para no tapar el botón de enviar. */}
-      <Button
+      {/* V5.23: en Chats no va (tapaba el compositor); sigue en el resto y queda en "Mi día". */}
+      {!pathname?.startsWith("/chats") && <Button
         type="button"
         size="icon"
         aria-label={t("assistant.open")}
@@ -353,13 +354,11 @@ function AssistantPanel() {
           // Con el panel abierto no hace falta (y quedaría tapado por él).
           open && "hidden",
           // Por encima de la barra inferior de mobile, contando el área segura del iPhone.
-          pathname?.startsWith("/chats")
-            ? "bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-44 md:size-11"
-            : "bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-[72px]",
+          "bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-[72px]",
         )}
       >
         <Sparkles className="size-5" aria-hidden="true" />
-      </Button>
+      </Button>}
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent

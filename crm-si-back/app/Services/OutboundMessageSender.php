@@ -75,6 +75,10 @@ class OutboundMessageSender
         $content = MessageVariables::render($content, $conversation, $user);
 
         return match ($type) {
+            // Solo WhatsApp: StickerLibrary::channelSupports lo controla antes.
+            'sticker' => $service === $this->whatsAppService
+                ? $this->whatsAppService->sendStickerMessageFromCRM($conversation, (string) $mediaPath, '/storage/'.$mediaPath, $user, ...$replyArgs)
+                : throw new InvalidArgumentException('Este canal no admite stickers.'),
             'image' => $service->sendImageMessageFromCRM(
                 $conversation, $mediaPath, '/storage/'.$mediaPath, $mediaMime, $content, $user, ...$tagArgs, ...$replyArgs
             ),

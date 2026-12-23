@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { LeadScoreBadge } from "@/components/Badges"
-import { ArrowLeft, Info, History, Pencil, Check, X, UserRound, Users, Bot, MoreVertical, ReceiptText, Search, Ban, CalendarDays, ChevronDown } from "lucide-react"
+import { ArrowLeft, Info, History, Pencil, Check, X, UserRound, Users, Bot, MoreVertical, MoreHorizontal, ReceiptText, Search, Ban, CalendarDays, ChevronDown, ScrollText } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +22,7 @@ import { AgendaMenu } from "./AgendaMenu"
 import { ContactProfileDrawer } from "@/components/contacts/profile/ContactProfileDrawer"
 import { CreateInvoiceDialog } from "./CreateInvoiceDialog"
 import { ChatAppearanceButton } from "./ChatAppearanceButton"
+import { ConversationSummaryPanel } from "./ConversationSummaryPanel"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
@@ -98,6 +99,17 @@ export function ConversationHeader({
       : aiBlockedBy === "channel" ? "chats.channelAi.conversationBlocked"
         : "chats.aiAutoreplyHint",
   )
+  // Resumen de conversación (V5.23): usa la IA del tenant; sin key queda en gris y explica cómo configurarla.
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const summaryUnavailable = aiBlockedBy === "unconfigured"
+  const summaryHint = summaryUnavailable ? t("chats.summary.unconfigured") : t("chats.summary.hint")
+  const openSummary = () => {
+    if (summaryUnavailable) {
+      addToast({ type: "info", title: t("chats.summary.unconfigured") })
+      return
+    }
+    setSummaryOpen(true)
+  }
   const leadScore = conversation.leadScore ?? 0
   const platformLink = platformChatLink(conversation)
   const platformLinkTitle = platformLink ? t(`chats.platformLink.${platformLink.channel}.title`) : ""
@@ -341,6 +353,15 @@ export function ConversationHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem
+                onSelect={openSummary}
+                className={summaryUnavailable ? "text-muted-foreground" : ""}
+                aria-disabled={summaryUnavailable}
+                title={summaryHint}
+              >
+                <ScrollText className="mr-2 h-4 w-4" />
+                {t("chats.summary.title")}
+              </DropdownMenuItem>
               {platformLink && (
                 <DropdownMenuItem className="min-h-11" asChild>
                   <PlatformChatAnchor link={platformLink} title={platformLinkTitle}>
@@ -409,13 +430,38 @@ export function ConversationHeader({
             <ReceiptText className="h-4 w-4" />
             <span className="hidden @5xl:inline">{t("chats.createInvoice")}</span>
           </Button>}
-          {/* Sale del CRM: va con el ícono del canal, en su color, para distinguirlo de las acciones de acá. */}
+          {/* Resumen con IA: en gris si el tenant no tiene la IA configurada (el toque explica cómo). */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`h-8 gap-1.5 px-2 ${summaryUnavailable ? "opacity-50" : ""}`}
+            onClick={openSummary}
+            aria-disabled={summaryUnavailable}
+            title={summaryHint}
+            aria-label={t("chats.summary.title")}
+            data-testid="conversation-summary-button"
+          >
+            <ScrollText className={`h-4 w-4 ${summaryUnavailable ? "" : "text-ai"}`} aria-hidden="true" />
+            <span className="hidden @4xl:inline">{t("chats.summary.short")}</span>
+          </Button>
+          {/* "Seguir en WhatsApp Business" (y en Instagram/Messenger/correo) sale de la primera vista:
+              fuera de las 24 h lo reemplaza el saludo con cola. Queda en "Más". */}
           {platformLink && (
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-              <PlatformChatAnchor link={platformLink} title={platformLinkTitle} aria-label={platformLinkTitle}>
-                <PlatformIcon type={platformLink.channel} className="h-4 w-4" aria-hidden="true" />
-              </PlatformChatAnchor>
-            </Button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label={t("chats.headerMore")} title={t("chats.headerMore")}>
+                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuItem className="min-h-9" asChild>
+                  <PlatformChatAnchor link={platformLink} title={platformLinkTitle}>
+                    <PlatformIcon type={platformLink.channel} className="mr-2 h-4 w-4" aria-hidden="true" />
+                    {t(`chats.platformLink.${platformLink.channel}.menu`)}
+                  </PlatformChatAnchor>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Button
             variant="ghost"
@@ -476,6 +522,14 @@ export function ConversationHeader({
           onBlockedChange={onContactBlockedChange}
           onPriorityChange={onContactPriorityChange}
           onDeleted={onContactDeleted}
+        />
+      )}
+      {!summaryUnavailable && summaryOpen && (
+        <ConversationSummaryPanel
+          conversationId={conversation.id}
+          contactName={displayName}
+          open={summaryOpen}
+          onOpenChange={setSummaryOpen}
         />
       )}
       {invoiceDialogOpen && hasContactId && conversation.contact && <CreateInvoiceDialog

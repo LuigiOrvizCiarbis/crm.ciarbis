@@ -25,6 +25,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { MailMessageBlock } from "./MailMessageBlock"
+import type { Note } from "@/lib/api/notes"
+import { ThreadNote } from "./ThreadNote"
+
+const NO_NOTES: Note[] = []
 
 /** Ventana para agrupar mensajes consecutivos del mismo emisor. */
 const GROUPING_WINDOW_MS = 5 * 60 * 1000
@@ -82,6 +86,8 @@ interface MessageListProps {
   onTranslateMessage: (message: Message, targetLanguage: TranslationLanguage) => Promise<MessageTranslationResponse>
   channelType?: ChannelType
   isGroupConversation?: boolean
+  /** V5.23: notas internas del chat, intercaladas por hora (el cliente no las ve). */
+  notes?: Note[]
   /** El buscador se abre desde el header: una lupa flotando sobre el hilo tapaba burbujas. */
   searchOpen: boolean
   onSearchOpenChange: (open: boolean) => void
@@ -215,10 +221,28 @@ export const MessageList = memo(function MessageList({
   onTranslateMessage,
   channelType,
   isGroupConversation = false,
+  notes = NO_NOTES,
   searchOpen,
   onSearchOpenChange,
 }: MessageListProps) {
   const { t, language } = useTranslation()
+  // Notas internas por hora: cada una va antes del primer mensaje posterior; las más nuevas, al final.
+  // Las anteriores al primer mensaje cargado sólo se muestran cuando ya no queda historial por traer.
+  const notePlacement = useMemo(() => {
+    const before = new Map<number, Note[]>()
+    const trailing: Note[] = []
+    if (notes.length === 0 || channelType === ChannelType.MAIL) return { before, trailing }
+    const times = messages.map((msg) => new Date(msg.delivered_at || msg.created_at || 0).getTime())
+    const sorted = [...notes].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    for (const note of sorted) {
+      const at = new Date(note.createdAt).getTime()
+      const index = times.findIndex((time) => time > at)
+      if (index === -1) trailing.push(note)
+      else if (index === 0 && hasMore) continue
+      else before.set(index, [...(before.get(index) ?? []), note])
+    }
+    return { before, trailing }
+  }, [notes, messages, hasMore, channelType])
   const { addToast } = useToast()
   const scrollRef = useRef<HTMLDivElement>(null)
   // Posición previa a cargar mensajes viejos, para mantener el ancla visual al anteponerlos.
@@ -737,6 +761,7 @@ export const MessageList = memo(function MessageList({
                     </span>
                   </div>
                 )}
+                {notePlacement.before.get(index)?.map((note) => <ThreadNote key={`note-${note.id}`} note={note} />)}
                 <MessageBubble
                   message={msg}
                   isFirstOfGroup={isFirstOfGroup}
@@ -774,6 +799,7 @@ export const MessageList = memo(function MessageList({
               </Fragment>
             )
           })}
+          {notePlacement.trailing.map((note) => <ThreadNote key={`note-${note.id}`} note={note} />)}
           </div>
         </WhatsAppFormattingContext.Provider>
         </div>
