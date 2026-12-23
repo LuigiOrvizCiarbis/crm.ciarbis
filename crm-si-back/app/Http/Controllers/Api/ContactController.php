@@ -25,6 +25,8 @@ use App\Support\CustomFieldFilterQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -54,6 +56,7 @@ class ContactController extends Controller
         $this->applySort($q, $request);
 
         $contacts = $q->paginate($this->perPage($request));
+        $this->loadChatChannels($contacts->getCollection());
 
         return response()->json([
             'data' => ContactResource::collection($contacts->getCollection()),
@@ -95,10 +98,97 @@ class ContactController extends Controller
     }
 
     /**
+     * Contactos por canal, tipo de canal y origen con los demás filtros
+     * aplicados (sin el de Origen), para los números del filtro. Un canal
+     * cuenta a los que entraron por él y a los que tienen algún chat en él, igual
+     * que el filtro; por eso los números de canales distintos pueden sumar más
+     * que el total.
+     */
+    public function originCounts(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Contact::class);
+
+        $ids = $this->filteredContacts($request, withOrigin: false)->select('contacts.id');
+
+        $pairs = DB::query()->fromSub(
+            DB::table('contacts')->whereIn('id', $ids)->whereNotNull('origin_channel_id')
+                ->select('id as contact_id', 'origin_channel_id as channel_id')
+                ->union(DB::table('conversations')->whereIn('contact_id', (clone $ids))->whereNotNull('channel_id')
+                    ->select('contact_id', 'channel_id')),
+            'pairs',
+        );
+
+        $channels = (clone $pairs)->groupBy('channel_id')
+            ->selectRaw('channel_id, COUNT(DISTINCT contact_id) AS total')
+            ->pluck('total', 'channel_id')
+            ->map(fn ($total) => (int) $total);
+
+        $agendaIds = DB::table('contact_origins')->where('tenant_id', $request->user()->tenant_id)
+            ->where('kind', ContactOrigin::KIND_WHATSAPP_AGENDA)->pluck('id');
+
+        $types = (clone $pairs)->join('channels', 'channels.id', '=', 'pairs.channel_id')
+            ->groupBy('channels.type')
+            ->selectRaw('channels.type AS type, COUNT(DISTINCT pairs.contact_id) AS total')
+            ->pluck('total', 'type')
+            ->mapWithKeys(fn ($total, $type) => [ContactOriginFilter::typeKey((int) $type) ?? (string) $type => (int) $total]);
+
+        if ($agendaIds->isNotEmpty()) {
+            // "Todos los WhatsApp" también trae la agenda sin número identificado.
+            $types['whatsapp'] = (clone $pairs)->join('channels', 'channels.id', '=', 'pairs.channel_id')
+                ->where('channels.type', ChannelType::WHATSAPP->value)->select('pairs.contact_id')
+                ->union(DB::table('contacts')->whereIn('id', (clone $ids))->whereIn('contact_origin_id', $agendaIds)->select('id'))
+                ->count();
+        }
+
+        $origins = DB::table('contacts')->whereIn('id', (clone $ids))->whereNotNull('contact_origin_id')
+            ->groupBy('contact_origin_id')
+            ->selectRaw('contact_origin_id, COUNT(*) AS total')
+            ->pluck('total', 'contact_origin_id')
+            ->map(fn ($total) => (int) $total);
+
+        return response()->json(['data' => [
+            'channels' => (object) $channels->all(),
+            'types' => (object) $types->all(),
+            'origins' => (object) $origins->all(),
+        ]]);
+    }
+
+    /**
+     * Canales en los que cada contacto tiene chat (para "también en"), como
+     * relación `chatChannels`: lista de canales sin repetir, en orden de id.
+     *
+     * @param  Collection<int, Contact>  $contacts
+     */
+    private function loadChatChannels(Collection $contacts): void
+    {
+        if ($contacts->isEmpty()) {
+            return;
+        }
+
+        $rows = DB::table('conversations')
+            ->join('channels', 'channels.id', '=', 'conversations.channel_id')
+            ->whereIn('conversations.contact_id', $contacts->pluck('id'))
+            ->select('conversations.contact_id', 'channels.id', 'channels.name', 'channels.type')
+            ->distinct()
+            ->orderBy('channels.id')
+            ->get()
+            ->groupBy('contact_id');
+
+        foreach ($contacts as $contact) {
+            $contact->setRelation('chatChannels', collect($rows->get($contact->id, []))->map(fn ($row) => [
+                'id' => (int) $row->id,
+                'name' => $row->name,
+                'channel_type' => (int) $row->type,
+            ])->values());
+        }
+    }
+
+    /**
      * Contactos visibles para el usuario con los filtros del listado aplicados
      * (todos salvo `stages` y el orden), compartido por index y stageCounts.
+     * originCounts los pide sin el filtro de Origen.
      */
-    private function filteredContacts(Request $request): Builder
+    private function filteredContacts(Request $request, bool $withOrigin = true): Builder
     {
         $user = $request->user();
         $search = trim($request->query('search', ''));
@@ -116,7 +206,9 @@ class ContactController extends Controller
             $q->where('source', $request->query('source'));
         }
 
-        ContactOriginFilter::apply($q, $request->query());
+        if ($withOrigin) {
+            ContactOriginFilter::apply($q, $request->query());
+        }
 
         if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
             $q->where('branch_id', (int) $request->query('branch_id'));
@@ -466,6 +558,7 @@ class ContactController extends Controller
                 ->orderByDesc('referred_at')->orderByDesc('id')
                 ->limit(10),
         ]);
+        $this->loadChatChannels(collect([$contact]));
 
         return response()->json(['data' => new ContactResource($contact)]);
     }

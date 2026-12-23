@@ -1669,10 +1669,11 @@ class WhatsAppMessageService
      *
      * @see https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
      *
+     * @param  int|null  $channelId  Canal (número) de la agenda: queda como origen de los contactos sin origen.
      * @return int Contactos creados o actualizados en este lote. El caller lo usa
      *             para registrar que el sync realmente trajo datos.
      */
-    public function processSmbAppStateSync(array $changeValue, int $tenantId): int
+    public function processSmbAppStateSync(array $changeValue, int $tenantId, ?int $channelId = null): int
     {
         $upserted = 0;
         $stateSync = $changeValue['state_sync'] ?? [];
@@ -1726,10 +1727,11 @@ class WhatsAppMessageService
                         }
                     }
 
-                    Contact::updateOrCreate(
+                    $contact = Contact::updateOrCreate(
                         ['tenant_id' => $tenantId, 'phone' => $phoneNumber],
                         ['name' => $fullName, 'external_id' => $bsuid, 'source' => 'whatsapp']
                     );
+                    $this->stampAgendaOrigin($contact, $channelId);
                     $upserted++;
                 } else {
                     // Sin phone_number (username activado o sin mensajes recientes).
@@ -1746,10 +1748,11 @@ class WhatsAppMessageService
                         continue;
                     }
 
-                    Contact::updateOrCreate(
+                    $contact = Contact::updateOrCreate(
                         ['tenant_id' => $tenantId, 'external_id' => $bsuid],
                         ['name' => $fullName, 'source' => 'whatsapp']
                     );
+                    $this->stampAgendaOrigin($contact, $channelId);
                     $upserted++;
                 }
             } elseif (in_array($action, $removeActions, true)) {
@@ -1770,6 +1773,24 @@ class WhatsAppMessageService
         }
 
         return $upserted;
+    }
+
+    /**
+     * Un contacto que llega por la agenda de un número y todavía no tiene
+     * origen queda con ese número como origen. DB::table para no mover
+     * updated_at ("Últ. contacto").
+     */
+    private function stampAgendaOrigin(Contact $contact, ?int $channelId): void
+    {
+        if ($channelId === null || $contact->origin_channel_id !== null || $contact->contact_origin_id !== null) {
+            return;
+        }
+
+        DB::table('contacts')
+            ->where('id', $contact->id)
+            ->whereNull('origin_channel_id')
+            ->whereNull('contact_origin_id')
+            ->update(['origin_channel_id' => $channelId]);
     }
 
     /**

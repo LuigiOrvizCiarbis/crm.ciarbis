@@ -1678,8 +1678,10 @@ class WhatsAppController extends Controller
             return;
         }
 
-        $tenantId = $whatsappConfig->channels->first()->tenant_id;
-        $upserted = $this->messageService->processSmbAppStateSync($value, $tenantId);
+        $channel = $whatsappConfig->channels->first();
+        $tenantId = $channel->tenant_id;
+        // El número de la agenda queda como origen de los contactos nuevos.
+        $upserted = $this->messageService->processSmbAppStateSync($value, $tenantId, $channel->id);
 
         // Marca el sync como completado: es la prueba de que los contactos
         // realmente llegaron, no solo que Meta aceptó el pedido.

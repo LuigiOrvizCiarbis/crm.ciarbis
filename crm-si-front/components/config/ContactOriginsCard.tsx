@@ -168,7 +168,7 @@ export function ContactOriginsCard() {
                       <>
                         <span className="min-w-0 flex-1 truncate text-sm">
                           {origin.name}
-                          {origin.kind === "manual" && <span className="ml-2 text-xs text-muted-foreground">fijo</span>}
+                          {origin.kind !== "custom" && <span className="ml-2 text-xs text-muted-foreground">fijo</span>}
                         </span>
                         {canManage && (
                           <Button
@@ -184,7 +184,7 @@ export function ContactOriginsCard() {
                             <Pencil className="size-4" aria-hidden="true" />
                           </Button>
                         )}
-                        {canManage && origin.kind !== "manual" && (
+                        {canManage && origin.kind === "custom" && (
                           <Button
                             variant="ghost"
                             size="sm"

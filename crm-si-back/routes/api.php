@@ -569,6 +569,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('contacts', [ContactController::class, 'index']);
     Route::get('contacts/summary', [ContactController::class, 'summary']);
     Route::get('contacts/stage-counts', [ContactController::class, 'stageCounts']);
+    Route::get('contacts/origin-counts', [ContactController::class, 'originCounts']);
     Route::get('contacts/locate', [ContactController::class, 'locate']);
     Route::get('contacts/table-layout', [ContactTableLayoutController::class, 'show']);
     Route::put('contacts/table-layout', [ContactTableLayoutController::class, 'update']);

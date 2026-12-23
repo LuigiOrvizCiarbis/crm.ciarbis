@@ -60,6 +60,11 @@ interface ChannelScopeMenuProps {
    * manuales). Con alguna elegida, "Todos" deja de estar tildado.
    */
   extra?: ScopeMenuExtra
+  /** Contactos: cuántos hay por canal y por tipo ("whatsapp"…), con los demás filtros. */
+  countByChannel?: Map<number, number>
+  countByType?: Map<string, number>
+  /** Avisa al abrir o cerrar (para pedir los conteos sólo con el menú abierto). */
+  onOpenChange?: (open: boolean) => void
 }
 
 export interface ScopeMenuExtra {
@@ -89,10 +94,17 @@ export function ChannelScopeMenu({
   resultCount,
   footerAction,
   extra,
+  countByChannel,
+  countByType,
+  onOpenChange,
 }: ChannelScopeMenuProps) {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(false)
+  const setOpen = (next: boolean) => {
+    setOpenState(next)
+    onOpenChange?.(next)
+  }
 
   const included = useMemo(() => channels.filter((channel) => isInScope(scope, channel)), [channels, scope])
   const unreadElsewhere = useMemo(() => {
@@ -167,6 +179,8 @@ export function ChannelScopeMenu({
       onNavigate={() => setOpen(false)}
       touch={isMobile}
       extra={extra}
+      countByChannel={countByChannel}
+      countByType={countByType}
     />
   )
 
@@ -225,6 +239,8 @@ function ScopePanel({
   onNavigate,
   touch,
   extra,
+  countByChannel,
+  countByType,
 }: {
   channels: Channel[]
   scope: ChannelScope
@@ -237,8 +253,14 @@ function ScopePanel({
   onNavigate: () => void
   touch: boolean
   extra?: ScopeMenuExtra
+  countByChannel?: Map<number, number>
+  countByType?: Map<string, number>
 }) {
   const { t, language } = useTranslation()
+  // Conteo neutro (Contactos): sólo si llegaron los números; un canal sin contactos dice 0.
+  const totalBadge = <K,>(counts: Map<K, number> | undefined, key: K) => counts && (
+    <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatCount(counts.get(key) ?? 0, language)}</span>
+  )
   const [query, setQuery] = useState("")
 
   const sorted = useMemo(() => {
@@ -334,7 +356,7 @@ function ScopePanel({
             <span className={cn("truncate", isConnected ? "font-medium" : "text-muted-foreground")}>{channel.name}</span>
             <span className="truncate text-xs tabular-nums text-muted-foreground">{subtitle}</span>
           </span>
-          {unreadBadge(unread)}
+          {unread > 0 ? unreadBadge(unread) : totalBadge(countByChannel, channel.id)}
         </button>
         {!isConnected && onReconnect && (
           <Button variant="ghost" size="sm" className="shrink-0 text-primary" onClick={() => onReconnect(channel)}>
@@ -402,7 +424,7 @@ function ScopePanel({
                     <CheckBox state={state} />
                     <PlatformIcon type={type} className="size-4 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{t("chats.channelScope.allOfType", { type: TYPE_LABEL[type] })}</span>
-                    {unreadBadge(unread)}
+                    {unread > 0 ? unreadBadge(unread) : totalBadge(countByType, type)}
                   </button>
                 </li>
               )
