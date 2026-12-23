@@ -70,15 +70,21 @@ export interface OpportunityBoardFilters {
   channel_ids: string
   assignee: string
   currency: string
-  value_min: string
-  value_max: string
+  /** Rango de cada moneda; con "Ambas" cada uno recorta sólo lo suyo. */
+  value_min_ars: string
+  value_max_ars: string
+  value_min_usd: string
+  value_max_usd: string
   period: string
   date_from: string
   date_to: string
 }
 
-/** Mínimo y máximo reales del valor en el embudo, por moneda. */
-export type OpportunityValueBounds = Record<"ARS" | "USD", { min: number; max: number; count: number }>
+/** Mínimo, máximo, promedio y cuartiles (p25, p50, p75) reales del valor en el embudo, por moneda. */
+export type OpportunityValueBounds = Record<
+  "ARS" | "USD",
+  { min: number; max: number; count: number; avg?: number; quantiles?: number[] }
+>
 
 export interface OpportunityBoardColumn<T> {
   /** 0 = "Sin asignar": sin etapa de este embudo. */
@@ -93,7 +99,13 @@ export interface OpportunityBoardColumn<T> {
 
 export interface OpportunityBoard<T> {
   columns: OpportunityBoardColumn<T>[]
-  summary: { total: number; value_sum: number; value_by_currency?: Partial<Record<"ARS" | "USD", number>> }
+  summary: {
+    total: number
+    value_sum: number
+    value_by_currency?: Partial<Record<"ARS" | "USD", number>>
+    /** Promedio por moneda, sólo entre las oportunidades con monto. */
+    value_avg_by_currency?: Partial<Record<"ARS" | "USD", number>>
+  }
   value_bounds?: OpportunityValueBounds
 }
 
@@ -166,7 +178,8 @@ export async function getOpportunitySummary(pipelineId?: number): Promise<Opport
 }
 
 /** `value` viaja en el mismo guardado: al ganar, la venta que se informa a Meta ya lo lleva. */
-export async function updateOpportunityStage(opportunityId: number, stageId: number, pipelineId?: number, value?: number, currency?: "ARS" | "USD") {
+/** `title`: qué compra, cargado en el diálogo de monto; vacío deja el que tenía. */
+export async function updateOpportunityStage(opportunityId: number, stageId: number, pipelineId?: number, value?: number, currency?: "ARS" | "USD", title?: string) {
   const response = await fetch(`/api/opportunities/${opportunityId}/stage`, {
     method: "PATCH",
     headers: {
@@ -178,6 +191,7 @@ export async function updateOpportunityStage(opportunityId: number, stageId: num
       ...(pipelineId ? { pipeline_id: pipelineId } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(currency ? { currency } : {}),
+      ...(title ? { title } : {}),
     }),
   });
 
@@ -216,7 +230,7 @@ export async function deleteOpportunity(opportunityId: number): Promise<void> {
 }
 
 /** Valor estimado y su moneda (PUT parcial). */
-export async function updateOpportunityValue(opportunityId: number, body: { value: number | null; currency: "ARS" | "USD" }) {
+export async function updateOpportunityValue(opportunityId: number, body: { value: number | null; currency: "ARS" | "USD"; title?: string }) {
   const response = await fetch(`/api/opportunities/${opportunityId}`, {
     method: "PUT",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -224,5 +238,5 @@ export async function updateOpportunityValue(opportunityId: number, body: { valu
   })
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) throwApiError(response.status, payload, "Error al guardar el valor")
-  return payload.data as { id: number; value: number | string | null; currency: "ARS" | "USD" }
+  return payload.data as { id: number; value: number | string | null; currency: "ARS" | "USD"; title?: string }
 }

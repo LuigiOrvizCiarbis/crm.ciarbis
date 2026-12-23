@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\ChannelType;
+use App\Models\Opportunity;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -79,6 +80,30 @@ class OpportunityBoard
         if (isset($filters['value_max']) && $filters['value_max'] !== '') {
             $query->where('opportunities.value', '<=', (float) $filters['value_max']);
         }
+        // Rango propio de cada moneda (sirve también con "Ambas"): sólo recorta las
+        // oportunidades de esa moneda; las de la otra pasan sin tocar.
+        foreach (Opportunity::CURRENCIES as $code) {
+            $suffix = strtolower($code);
+            $min = $filters["value_min_{$suffix}"] ?? null;
+            $max = $filters["value_max_{$suffix}"] ?? null;
+            $min = $min === null || $min === '' ? null : (float) $min;
+            $max = $max === null || $max === '' ? null : (float) $max;
+            if ($min === null && $max === null) {
+                continue;
+            }
+            $query->where(function (Builder $scope) use ($code, $min, $max) {
+                $scope->where('opportunities.currency', '!=', $code)
+                    ->orWhere(function (Builder $inCurrency) use ($code, $min, $max) {
+                        $inCurrency->where('opportunities.currency', $code);
+                        if ($min !== null) {
+                            $inCurrency->where('opportunities.value', '>=', $min);
+                        }
+                        if ($max !== null) {
+                            $inCurrency->where('opportunities.value', '<=', $max);
+                        }
+                    });
+            });
+        }
 
         [$since, $until] = self::periodRange($filters['period'] ?? 'all', $filters['date_from'] ?? null, $filters['date_to'] ?? null);
         if ($since) {
@@ -110,7 +135,7 @@ class OpportunityBoard
 
         $totals = (clone $this->base)->toBase()
             ->reorder()
-            ->selectRaw("{$bucket} AS bucket, COUNT(*) AS total, COALESCE(SUM(opportunities.value), 0) AS value_sum, COALESCE(SUM(CASE WHEN opportunities.currency = 'USD' THEN opportunities.value ELSE 0 END), 0) AS value_sum_usd, SUM(CASE WHEN opportunities.status = 'won' THEN 1 ELSE 0 END) AS won_count")
+            ->selectRaw("{$bucket} AS bucket, COUNT(*) AS total, COALESCE(SUM(opportunities.value), 0) AS value_sum, COALESCE(SUM(CASE WHEN opportunities.currency = 'USD' THEN opportunities.value ELSE 0 END), 0) AS value_sum_usd, SUM(CASE WHEN opportunities.value > 0 AND opportunities.currency = 'USD' THEN 1 ELSE 0 END) AS valued_usd, SUM(CASE WHEN opportunities.value > 0 AND opportunities.currency <> 'USD' THEN 1 ELSE 0 END) AS valued_ars, SUM(CASE WHEN opportunities.status = 'won' THEN 1 ELSE 0 END) AS won_count")
             ->groupByRaw($bucket)
             ->get()
             ->keyBy(fn ($row) => (int) $row->bucket);
@@ -132,6 +157,11 @@ class OpportunityBoard
                 'value_by_currency' => [
                     'ARS' => (float) ($totals->get($stageId)?->value_sum ?? 0) - (float) ($totals->get($stageId)?->value_sum_usd ?? 0),
                     'USD' => (float) ($totals->get($stageId)?->value_sum_usd ?? 0),
+                ],
+                // Cuántas tienen valor en cada moneda: para el promedio por moneda.
+                'valued_by_currency' => [
+                    'ARS' => (int) ($totals->get($stageId)?->valued_ars ?? 0),
+                    'USD' => (int) ($totals->get($stageId)?->valued_usd ?? 0),
                 ],
                 'won_count' => (int) ($totals->get($stageId)?->won_count ?? 0),
                 'opportunities' => $cards->get($stageId, collect())->values(),

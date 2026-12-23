@@ -329,10 +329,17 @@ export async function getConversationMessages(conversationId: number, page: numb
 }
 
 /** `value` es el monto de la oportunidad que se crea al mover el chat (p. ej. a Ganado). */
-export async function updateConversationStage(conversationId: number, stage: number | string, value?: number) {
+export async function updateConversationStage(
+  conversationId: number,
+  stage: number | string,
+  value?: number,
+  sale?: { currency?: "ARS" | "USD"; title?: string },
+) {
   const body = {
     pipeline_stage_id: Number(stage),
     ...(value !== undefined ? { value } : {}),
+    ...(sale?.currency ? { currency: sale.currency } : {}),
+    ...(sale?.title ? { title: sale.title } : {}),
   };
 
   const res = await fetch(`/api/conversations/${conversationId}/stage`, {

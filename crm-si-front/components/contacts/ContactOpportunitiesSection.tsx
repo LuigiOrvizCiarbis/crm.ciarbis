@@ -56,12 +56,14 @@ export function ContactOpportunitiesSection({ contact, opportunities, onChange, 
     const stage = stagesByPipeline[railItem.pipeline_id]?.find((item) => item.id === stageId)
     if (!opportunity || !stage || !canChange) return
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } = {}
     if (needsSaleValue(stage.outcome, opportunity.value)) {
-      const decision = await confirmSaleValue(contact.name)
+      const decision = await confirmSaleValue(contact.name, { currency: opportunity.currency, title: opportunity.title })
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, ...(decision.title ? { title: decision.title } : {}) }
     }
-    void actions.move(opportunity, stage, value)
+    void actions.move(opportunity, stage, value, sale)
   }
 
   return (

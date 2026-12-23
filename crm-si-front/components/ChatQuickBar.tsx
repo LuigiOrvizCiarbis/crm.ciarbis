@@ -286,22 +286,24 @@ export function ChatQuickBar({
     if (!stage || stageId === opportunity.pipeline_stage_id) return
 
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } = {}
     if (needsSaleValue(stage.outcome, opportunity.value)) {
-      const decision = await confirmSaleValue(opportunity.title)
+      const decision = await confirmSaleValue(opportunity.title, { currency: opportunity.currency, title: opportunity.title })
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, ...(decision.title ? { title: decision.title } : {}) }
     }
 
     const originChatId = chatId
     setPendingOpportunityId(opportunity.id)
-    updateOpportunityStage(opportunity.id, stageId, opportunity.pipeline_id, value)
+    updateOpportunityStage(opportunity.id, stageId, opportunity.pipeline_id, value, sale.currency, sale.title)
       .then(() => {
         setLoadedOpportunities((current) => current?.chatId === originChatId
           ? {
               ...current,
               items: current.items.map((item) => item.id === opportunity.id
                 // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
-                ? { ...item, pipeline_stage_id: stageId, stage_set_at: new Date().toISOString(), pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}) }
+                ? { ...item, pipeline_stage_id: stageId, stage_set_at: new Date().toISOString(), pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}), ...sale }
                 : item),
             }
           : current)
@@ -417,15 +419,17 @@ export function ChatQuickBar({
     // Sin oportunidad todavía: el backend crea una en esta etapa. Los grupos
     // (sin contacto) no tienen oportunidades.
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } | undefined
     if (contact && needsSaleValue(stage.outcome, null)) {
       const decision = await confirmSaleValue(contact.name)
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, title: decision.title }
     }
 
     // Llamar a la API para actualizar (ahora con el ID numérico)
     const originChatId = chatId
-    updateConversationStage(chatId, stageId, value)
+    updateConversationStage(chatId, stageId, value, sale)
       .then(() => {
         // ✅ IMPORTANTE: Notificar al padre para que actualice su estado
         onChangeStage(stageId, stage.name);

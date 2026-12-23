@@ -1,6 +1,6 @@
 "use client"
 
-import { StickyNote, ListTodo, MessageCircle, GitBranch } from "lucide-react"
+import { StickyNote, ListTodo, MessageCircle, GitBranch, Phone } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { TimelineEvent as TimelineEventData } from "@/lib/api/timeline"
@@ -23,7 +23,8 @@ function formatTime(iso: string): string {
 export function TimelineEvent({ event }: { event: TimelineEventData }) {
   const { t } = useTranslation()
   const config = TYPE_CONFIG[event.type]
-  const Icon = config.icon
+  // Una llamada registrada es una nota de tipo "call": con su propio ícono.
+  const Icon = event.type === "note" && event.kind === "call" ? Phone : config.icon
 
   return (
     <div className="flex gap-3">

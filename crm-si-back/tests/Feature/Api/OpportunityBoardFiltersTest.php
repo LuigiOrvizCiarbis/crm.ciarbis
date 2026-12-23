@@ -91,8 +91,10 @@ class OpportunityBoardFiltersTest extends TestCase
         $this->opportunity($stage, value: 9_000, currency: 'USD');
 
         $board = $this->board();
-        $this->assertEquals(['min' => 1_000, 'max' => 250_000, 'count' => 2], $board['value_bounds']['ARS']);
-        $this->assertEquals(['min' => 300, 'max' => 9_000, 'count' => 2], $board['value_bounds']['USD']);
+        $this->assertEquals(['min' => 1_000, 'max' => 250_000, 'count' => 2, 'avg' => 125_500, 'quantiles' => [63_250, 125_500, 187_750]], $board['value_bounds']['ARS']);
+        $this->assertEquals(['min' => 300, 'max' => 9_000, 'count' => 2, 'avg' => 4_650, 'quantiles' => [2_475, 4_650, 6_825]], $board['value_bounds']['USD']);
+        $this->assertEquals(125_500, $board['summary']['value_avg_by_currency']['ARS']);
+        $this->assertEquals(4_650, $board['summary']['value_avg_by_currency']['USD']);
         $this->assertEquals(251_000, $board['summary']['value_by_currency']['ARS']);
         $this->assertEquals(9_300, $board['summary']['value_by_currency']['USD']);
         $this->assertEquals(9_300, $this->column($board, $stage->id)['value_by_currency']['USD']);
@@ -103,6 +105,51 @@ class OpportunityBoardFiltersTest extends TestCase
 
         // Los límites salen del embudo entero: un filtro no los achica.
         $this->assertEquals(250_000, $this->board('currency=ARS&value_max=2000')['value_bounds']['ARS']['max']);
+
+        // "Ambas": cada moneda con su rango; el de AR$ no toca a las de US$ y viceversa.
+        $this->assertSame(3, $this->total($stage, 'currency=all&value_max_ars=2000'));
+        $this->assertSame(2, $this->total($stage, 'currency=all&value_max_ars=2000&value_min_usd=1000'));
+        $this->assertSame(4, $this->total($stage, 'currency=all&value_min_ars=&value_max_usd='));
+    }
+
+    public function test_amount_dialog_saves_currency_and_what_is_bought(): void
+    {
+        $stage = $this->stage();
+        $won = $this->pipeline()->stages()->where('outcome', 'won')->firstOrFail();
+        $opportunity = $this->opportunity($stage);
+
+        $this->patchJson("/api/opportunities/{$opportunity->id}/stage", [
+            'pipeline_stage_id' => $won->id,
+            'value' => 6_000,
+            'currency' => 'USD',
+            'title' => '  Depto 2 amb. Güemes ',
+        ])->assertOk()
+            ->assertJsonPath('data.currency', 'USD')
+            ->assertJsonPath('data.title', 'Depto 2 amb. Güemes');
+
+        // Sin título, queda el que tenía.
+        $this->patchJson("/api/opportunities/{$opportunity->id}/stage", ['pipeline_stage_id' => $stage->id, 'title' => ' '])
+            ->assertOk()
+            ->assertJsonPath('data.title', 'Depto 2 amb. Güemes');
+
+        // Desde el chat sin oportunidad: la que se crea lleva monto, moneda y título.
+        $channel = $this->channel('Ventas', ChannelType::WHATSAPP);
+        $conversation = Conversation::create([
+            'tenant_id' => $this->tenant->id,
+            'channel_id' => $channel->id,
+            'contact_id' => $this->contact()->id,
+            'status' => 'open',
+        ]);
+        $this->patchJson("/api/conversations/{$conversation->id}/stage", [
+            'pipeline_stage_id' => $won->id,
+            'value' => 50_000,
+            'currency' => 'ARS',
+            'title' => 'Heladera No Frost',
+        ])->assertOk();
+        $created = Opportunity::where('conversation_id', $conversation->id)->firstOrFail();
+        $this->assertSame('Heladera No Frost', $created->title);
+        $this->assertSame('ARS', $created->currency);
+        $this->assertEquals(50_000, $created->value);
     }
 
     public function test_board_filters_by_the_new_periods(): void
