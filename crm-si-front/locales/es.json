@@ -175,6 +175,7 @@
     "expandSidebar": "Expandir menú lateral",
     "collapseSidebar": "Contraer menú lateral",
     "userMenu": "Abrir menú de usuario",
+    "myDay": "Mi día",
     "more": "Más",
     "mobileNavigation": "Navegación principal"
   },
@@ -4027,6 +4028,64 @@
       "disabled": "Alertas de WhatsApp desactivadas"
     }
   },
+  "myDay": {
+    "title": "Mi día",
+    "shortcut": "Mi día",
+    "subtitle": "Lo que tenés que mirar hoy.",
+    "subtitleTeam": "Lo que el equipo tiene que mirar hoy.",
+    "seller": "Vendedor",
+    "allSellers": "Todo el equipo",
+    "refresh": "Actualizar",
+    "loadError": "No pudimos cargar Mi día.",
+    "retry": "Reintentar",
+    "showingFirst": "Mostrando {{shown}} de {{total}}",
+    "assignedTo": "de {{name}}",
+    "tasks": {
+      "title": "Tareas de hoy y vencidas",
+      "overdue": "Vencidas",
+      "today": "Hoy",
+      "empty": "No tenés tareas para hoy ni vencidas.",
+      "dueAt": "vence {{time}}",
+      "dueSince": "venció {{when}}",
+      "viewAll": "Ver tareas"
+    },
+    "waiting": {
+      "title": "Chats esperando respuesta",
+      "empty": "Ningún cliente espera respuesta.",
+      "since": "espera hace {{when}}",
+      "viewAll": "Ir a Chats"
+    },
+    "queued": {
+      "title": "Mensajes en cola (fuera de las 24 h)",
+      "hint": "Salen solos cuando el cliente responda.",
+      "empty": "No hay mensajes esperando respuesta del cliente.",
+      "attachment": "Archivo adjunto",
+      "since": "en cola desde {{when}}"
+    },
+    "stalled": {
+      "title": "Oportunidades trabadas",
+      "hint": "Abiertas y sin movimiento hace más de {{days}} días (igual que \"Dónde se trabó\" de Métricas).",
+      "empty": "No hay oportunidades trabadas.",
+      "lastActivity": "sin movimiento {{when}}",
+      "viewAll": "Ver en el embudo"
+    },
+    "birthdays": {
+      "title": "Cumpleaños",
+      "today": "Hoy",
+      "week": "Esta semana",
+      "empty": "No hay cumpleaños hoy ni esta semana.",
+      "turns": "cumple {{age}}"
+    },
+    "funnel": {
+      "title": "Resumen del embudo",
+      "open": "Abiertas",
+      "openValue": "En juego",
+      "wonMonth": "Ganadas este mes",
+      "stalled": "{{count}} trabadas",
+      "empty": "Todavía no hay oportunidades abiertas.",
+      "viewAll": "Ir al embudo"
+    }
+  },
   "notifications": {
     "title": "Notificaciones",
     "unread": "{{count}} sin leer",
@@ -4037,6 +4096,25 @@
     "emptyTitle": "Estás al día",
     "emptyDescription": "Te avisamos acá cuando entre un mensaje, te asignen algo o un canal necesite atención.",
     "unknownContact": "un contacto",
+    "viewAll": "Ver todas",
+    "page": {
+      "title": "Notificaciones",
+      "description": "Todos tus avisos, con filtro por tipo y período.",
+      "filterAll": "Todas",
+      "filterUnread": "Sin leer",
+      "typeLabel": "Tipo",
+      "allTypes": "Todos los tipos",
+      "markRead": "Marcar leída",
+      "empty": "No hay notificaciones con estos filtros.",
+      "loadError": "No pudimos cargar las notificaciones.",
+      "groups": {
+        "chats": "Chats y mensajes",
+        "tasks": "Tareas",
+        "birthdays": "Cumpleaños",
+        "pipeline": "Embudo e IA",
+        "system": "Canales, importaciones y cuenta"
+      }
+    },
     "types": {
       "message_received": {
         "label": "Mensajes entrantes",
@@ -4118,6 +4196,27 @@
       "zonaprop_failed": {
         "label": "ZonaProp: búsqueda sin resultado",
         "title": "No pudimos traer tus propiedades de ZonaProp"
+      },
+      "task_due_soon": {
+        "label": "Tareas por vencer",
+        "title": "Vence pronto: «{{task}}»",
+        "body": "Vence el {{when}}"
+      },
+      "task_overdue": {
+        "label": "Tareas vencidas",
+        "title": "Venció «{{task}}»",
+        "body": "Venció el {{when}}: reprogramala o marcala hecha"
+      },
+      "contact_birthday": {
+        "label": "Cumpleaños de contactos",
+        "title": "Hoy cumple años {{name}}",
+        "body": "Buen momento para saludarlo."
+      },
+      "scheduled_message_released": {
+        "label": "Salió tu mensaje en cola",
+        "title": "{{name}} respondió y salió tu mensaje en cola",
+        "titleMany": "{{name}} respondió y salieron tus {{count}} mensajes en cola",
+        "body": "Abrí el chat para seguir la charla."
       },
       "trial_expiring": {
         "label": "Fin del período de prueba",

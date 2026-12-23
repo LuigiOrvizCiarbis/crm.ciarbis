@@ -61,6 +61,7 @@ use App\Http\Controllers\Api\MessageHotkeyController;
 use App\Http\Controllers\Api\MessageMediaController;
 use App\Http\Controllers\Api\MessageReactionController;
 use App\Http\Controllers\Api\MessageTranslationController;
+use App\Http\Controllers\Api\MyDayController;
 use App\Http\Controllers\Api\NavigationLabelController;
 use App\Http\Controllers\Api\NoteController;
 use App\Http\Controllers\Api\NotificationController;
@@ -533,6 +534,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile/sidebar', [SidebarPreferenceController::class, 'updateUser']);
     Route::put('profile/task-view-preferences', [ProfileController::class, 'updateTaskViewPreferences']);
 
+    Route::get('my-day', MyDayController::class);
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
     Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
