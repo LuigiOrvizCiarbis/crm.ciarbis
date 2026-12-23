@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { format, startOfMonth } from "date-fns"
 import { useAuthStore } from "@/store/useAuthStore"
@@ -17,6 +17,7 @@ import { NewOpportunitiesTrend } from "@/components/dashboard/NewOpportunitiesTr
 import { ChannelBreakdown } from "@/components/dashboard/ChannelBreakdown"
 import { BranchComparisonSection, useBranchComparisonVisible } from "@/components/dashboard/BranchComparisonSection"
 import { SortableDashboard } from "@/components/dashboard/SortableDashboard"
+import { DashboardSectionTabs, useDashboardSection } from "@/components/dashboard/DashboardSectionTabs"
 import { TeamEfficiency } from "@/components/dashboard/TeamEfficiency"
 import { AiImpact } from "@/components/dashboard/AiImpact"
 import { RevenueSection } from "@/components/dashboard/RevenueSection"
@@ -28,6 +29,7 @@ import { useDashboardOrder } from "@/hooks/useDashboardOrder"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useIsOwner, usePermission } from "@/hooks/usePermission"
 import type { DashboardFilters, DashboardPeriodo } from "@/lib/api/dashboard"
+import { DASHBOARD_SECTIONS, type DashboardModuleId } from "@/lib/dashboard-layout"
 
 export default function Dashboard() {
   const router = useRouter()
@@ -77,9 +79,58 @@ export default function Dashboard() {
 
   const { data, isLoading, error, refresh } = useDashboardMetrics(filters)
   const { order, customized, move, reset } = useDashboardOrder()
+  const [section, setSection] = useDashboardSection()
   const branchesVisible = useBranchComparisonVisible()
   // El backend sólo manda el bloque de IA a quien ve todo el equipo.
   const aiVisible = !error && Boolean(data?.ai || (isLoading && (isOwner || canViewTeamAnalytics)))
+
+  const modules: Partial<Record<DashboardModuleId, ReactNode>> = {
+    ...(!error && {
+      kpis: (
+        <MetricsCards
+          kpis={data?.kpis}
+          previous={data?.previous}
+          trends={data?.trends as Record<string, number> | undefined}
+          isLoading={isLoading}
+        />
+      ),
+      funnel: <FunnelSection funnel={data?.funnel} isLoading={isLoading} />,
+      stalled: <StalledStages stages={data?.stages} staleAfterDays={data?.stale_after_days} isLoading={isLoading} />,
+      trend: <NewOpportunitiesTrend series={data?.daily_series} isLoading={isLoading} />,
+      channels: <ChannelBreakdown channels={data?.omnichannel} isLoading={isLoading} />,
+      tags: <TagBreakdown tags={data?.tags} isLoading={isLoading} />,
+      ads: <AdBreakdown ads={data?.ads} isLoading={isLoading} />,
+      // Sin campos de opción no hay nada que mostrar: la sección no ocupa lugar.
+      ...((isLoading && !data) || (data?.custom_fields?.length ?? 0) > 0
+        ? { "custom-fields": <CustomFieldBreakdown fields={data?.custom_fields} isLoading={isLoading} /> }
+        : {}),
+      revenue: (
+        <RevenueSection
+          revenue={data?.revenue}
+          isLoading={isLoading}
+          goalApplies={periodo === "este-mes" || periodo === "este-trimestre" || periodo === "este-ano"}
+          narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL || etiqueta !== ALL || difusion !== ALL}
+          collectionsIgnoreFilters={canal !== ALL || owner !== ALL || pipeline !== DEFAULT_PIPELINE}
+          canSetGoal={isOwner || canViewTeamAnalytics}
+          canSetProbabilities={isOwner || canManageStages}
+        />
+      ),
+      efficiency: <TeamEfficiency efficiency={data?.efficiency} isLoading={isLoading} canEditGoals={isOwner || canViewTeamAnalytics} />,
+    }),
+    // Pide sus datos y maneja sus errores por su cuenta.
+    sellers: <SellerPerformance filters={filters} />,
+    // Tiene su propio período (por mes): no sigue el encabezado.
+    "message-costs": <MessageCostsSection />,
+    ...(aiVisible && {
+      ai: <AiImpact ai={data?.ai} isLoading={isLoading} ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE} />,
+    }),
+    ...(branchesVisible && {
+      branches: <BranchComparisonSection filters={comparisonFilters} selectedBranchId={sucursal === ALL ? null : Number(sucursal)} />,
+    }),
+  }
+  // Pestañas sólo para subsecciones con algo visible; una elegida que hoy no tiene nada vuelve a "Todo".
+  const availableSections = DASHBOARD_SECTIONS.filter((group) => group.modules.some((id) => modules[id] != null)).map((group) => group.id)
+  const shownSection = section !== "all" && availableSections.includes(section) ? section : "all"
 
   if (!isAuthenticated) {
     return null
@@ -121,54 +172,10 @@ export default function Dashboard() {
             </Button>
           </div>
         )}
-        <SortableDashboard
-          order={order}
-          onMove={move}
-          modules={{
-            ...(!error && {
-              kpis: (
-                <MetricsCards
-                  kpis={data?.kpis}
-                  previous={data?.previous}
-                  trends={data?.trends as Record<string, number> | undefined}
-                  isLoading={isLoading}
-                />
-              ),
-              funnel: <FunnelSection funnel={data?.funnel} isLoading={isLoading} />,
-              stalled: <StalledStages stages={data?.stages} staleAfterDays={data?.stale_after_days} isLoading={isLoading} />,
-              trend: <NewOpportunitiesTrend series={data?.daily_series} isLoading={isLoading} />,
-              channels: <ChannelBreakdown channels={data?.omnichannel} isLoading={isLoading} />,
-              tags: <TagBreakdown tags={data?.tags} isLoading={isLoading} />,
-              ads: <AdBreakdown ads={data?.ads} isLoading={isLoading} />,
-              // Sin campos de opción no hay nada que mostrar: la sección no ocupa lugar.
-              ...((isLoading && !data) || (data?.custom_fields?.length ?? 0) > 0
-                ? { "custom-fields": <CustomFieldBreakdown fields={data?.custom_fields} isLoading={isLoading} /> }
-                : {}),
-              revenue: (
-                <RevenueSection
-                  revenue={data?.revenue}
-                  isLoading={isLoading}
-                  goalApplies={periodo === "este-mes" || periodo === "este-trimestre" || periodo === "este-ano"}
-                  narrowed={canal !== ALL || owner !== ALL || sucursal !== ALL || etiqueta !== ALL || difusion !== ALL}
-                  collectionsIgnoreFilters={canal !== ALL || owner !== ALL || pipeline !== DEFAULT_PIPELINE}
-                  canSetGoal={isOwner || canViewTeamAnalytics}
-                  canSetProbabilities={isOwner || canManageStages}
-                />
-              ),
-              efficiency: <TeamEfficiency efficiency={data?.efficiency} isLoading={isLoading} canEditGoals={isOwner || canViewTeamAnalytics} />,
-            }),
-            // Pide sus datos y maneja sus errores por su cuenta.
-            sellers: <SellerPerformance filters={filters} />,
-            // Tiene su propio período (por mes): no sigue el encabezado.
-            "message-costs": <MessageCostsSection />,
-            ...(aiVisible && {
-              ai: <AiImpact ai={data?.ai} isLoading={isLoading} ignoresFilters={owner !== ALL || pipeline !== DEFAULT_PIPELINE} />,
-            }),
-            ...(branchesVisible && {
-              branches: <BranchComparisonSection filters={comparisonFilters} selectedBranchId={sucursal === ALL ? null : Number(sucursal)} />,
-            }),
-          }}
-        />
+        {availableSections.length > 1 && (
+          <DashboardSectionTabs value={shownSection} onChange={setSection} available={availableSections} />
+        )}
+        <SortableDashboard order={order} onMove={move} section={shownSection} modules={modules} />
       </div>
     </SidebarLayout>
   )

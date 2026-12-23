@@ -349,6 +349,12 @@ export interface DashboardSellerRow {
   effectiveness: number;
   /** Alineado con `buckets`. */
   responded: number[];
+  /** Respondidas: el cliente escribió y alguien del equipo le contestó. Alineado con `buckets`. */
+  replied: number[];
+  replied_total: number;
+  /** Emitidas: el agente escribió primero (seguimiento dentro de las 24 h o plantilla). Alineado con `buckets`. */
+  initiated: number[];
+  initiated_total: number;
   /** Alineado con `stages`. */
   funnel: { stage_id: number; count: number; percent: number }[];
 }

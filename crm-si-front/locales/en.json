@@ -380,6 +380,16 @@
       "broadcast": "Broadcast",
       "allBroadcasts": "All broadcasts"
     },
+    "sections": {
+      "label": "Metrics subsections",
+      "all": "All",
+      "summary": "Summary",
+      "conversations": "Conversations",
+      "sales": "Funnel and sales",
+      "team": "Team",
+      "costs": "Messages and costs",
+      "fields": "Fields and tags"
+    },
     "layout": {
       "moveSection": "Move section {{name}}",
       "target": "{{name}}'s position",
@@ -387,7 +397,7 @@
       "saveFailed": "Couldn't save the dashboard order."
     },
     "kpis": {
-      "title": "Summary",
+      "title": "Key numbers",
       "totalConversations": "Total Conversations",
       "totalRevenue": "Total Revenue",
       "globalConversion": "Global Conversion Rate",
@@ -559,6 +569,14 @@
       "withoutStage": "No stage",
       "responded": "Replied by period",
       "respondedHint": "Each conversation counts once per period; the total doesn't repeat conversations.",
+      "initiated": "Started by period",
+      "kindLabel": "Who started the contact",
+      "kindReplied": "Replied",
+      "kindInitiated": "Started",
+      "repliedHint": "Replied: the customer wrote and a team member answered within 24 h. Several messages in a row count as one reply; AI and automations don't count.",
+      "initiatedHint": "Started: the agent wrote first, with no pending customer message: a follow-up within 24 h (more than an hour after their last message) or a template, including the automatic greeting used to write after 24 h. Broadcasts are counted separately.",
+      "repliedEmpty": "Nobody replied to customer-started conversations in this period.",
+      "initiatedEmpty": "Nobody started conversations in this period.",
       "total": "Total",
       "granularity": "Group by",
       "day": "Day",
