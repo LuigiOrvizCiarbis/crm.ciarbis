@@ -216,7 +216,7 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
       variant="outline"
       size="sm"
       className={cn("h-8 max-w-full justify-between gap-1.5 px-2.5 font-normal", className)}
-      aria-label={`${t("reportPeriods.label")}: ${labelFor(value, extras)}`}
+      aria-label={value || extras?.some((option) => option.selected) ? `${t("reportPeriods.label")}: ${labelFor(value, extras)}` : t("reportPeriods.label")}
     >
       <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
       <span className="truncate">{labelFor(value, extras)}</span>
@@ -242,7 +242,7 @@ export function PeriodPicker({ value, onChange, future = false, extras, requireB
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className="w-[min(30rem,calc(100vw-1rem))] p-3">
+      <PopoverContent align="start" className="w-[min(34rem,calc(100vw-1rem))] p-3">
         {grid}
       </PopoverContent>
     </Popover>

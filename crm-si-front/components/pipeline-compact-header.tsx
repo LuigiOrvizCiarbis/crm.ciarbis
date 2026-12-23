@@ -283,7 +283,7 @@ export function PipelineCompactHeader({
           </SheetTrigger>
           <SheetContent
             side={isMobile ? "bottom" : "right"}
-            className={isMobile ? "max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(env(safe-area-inset-bottom),1.5rem)]" : undefined}
+            className={isMobile ? "max-h-[85dvh] gap-0 overflow-y-auto rounded-t-2xl pb-[max(env(safe-area-inset-bottom),1.5rem)]" : "overflow-y-auto"}
           >
             <SheetHeader>
               <SheetTitle>{t("pipeline.filters.advancedTitle")}</SheetTitle>

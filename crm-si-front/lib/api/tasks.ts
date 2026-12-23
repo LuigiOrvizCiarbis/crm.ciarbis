@@ -101,25 +101,41 @@ export interface TaskFilters {
   aiReschedulePending?: boolean
 }
 
+/** Tope de páginas de 100 que trae la lista de Tareas (2000 tareas). */
+const MAX_TASK_PAGES = 20
+
+/**
+ * Todas las tareas visibles, página por página. Antes traía sólo las primeras 100 (ordenadas por
+ * vencimiento): con más, los filtros de fechas futuras de Tareas (Próxima semana, Próximo mes)
+ * quedaban vacíos.
+ */
 export async function getTasks(filters?: TaskFilters): Promise<Task[]> {
   const params = new URLSearchParams({ per_page: "100" })
   if (filters?.conversationId !== undefined) params.set("conversation_id", String(filters.conversationId))
   if (filters?.aiBookingStatus) params.set("ai_booking_status", filters.aiBookingStatus)
   if (filters?.aiReschedulePending) params.set("ai_reschedule_pending", "1")
 
-  const response = await fetch(`/api/tasks?${params.toString()}`, {
-    headers: {
-      Accept: "application/json",
-    },
-    cache: "no-store",
-  })
+  const tasks: Task[] = []
+  for (let page = 1; page <= MAX_TASK_PAGES; page++) {
+    params.set("page", String(page))
+    const response = await fetch(`/api/tasks?${params.toString()}`, {
+      headers: {
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    })
 
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al cargar tareas")
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throwApiError(response.status, payload, "Error al cargar tareas")
+    }
+
+    tasks.push(...(payload.data ?? []).map(normalizeTask))
+    const lastPage = Number(payload.meta?.last_page ?? 1)
+    if (!Number.isFinite(lastPage) || page >= lastPage) break
   }
 
-  return (payload.data ?? []).map(normalizeTask)
+  return tasks
 }
 
 export async function createTask(body: TaskPayload): Promise<Task> {
