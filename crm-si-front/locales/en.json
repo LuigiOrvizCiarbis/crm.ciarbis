@@ -2598,7 +2598,7 @@
       },
       "messaging": {
         "title": "Messaging and automation",
-        "description": "Quick replies, collections and rules that run on their own."
+        "description": "Quick replies, forms and rules that run on their own."
       },
       "integrations": {
         "title": "Integrations",
