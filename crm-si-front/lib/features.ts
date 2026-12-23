@@ -11,3 +11,16 @@
  * `billing=clients`; para volver a mostrarlo alcanza con ponerlo en true.
  */
 export const CONTACTS_CLIENTS_UI_ENABLED = false
+
+/**
+ * Ajustes › Cobranza (plantillas de avisos de pago): oculta para todos los
+ * roles, owner incluido, desde V5.14.4 hasta que se rehaga Finanzas. Sale del
+ * índice y del menú de Ajustes, y /configuracion/cobranza vuelve a Ajustes.
+ * Las plantillas, las automatizaciones de cobranza y los endpoints siguen
+ * igual, así que los avisos que ya están andando se siguen mandando. Para
+ * volver a mostrarla alcanza con ponerlo en true.
+ */
+export const BILLING_SETTINGS_UI_ENABLED = false
+
+/** Secciones de Ajustes apagadas: su ruta directa redirige al índice. */
+export const HIDDEN_SETTINGS_SLUGS: readonly string[] = BILLING_SETTINGS_UI_ENABLED ? [] : ["cobranza"]
