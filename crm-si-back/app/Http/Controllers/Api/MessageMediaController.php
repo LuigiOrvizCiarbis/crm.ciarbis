@@ -6,7 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Message;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Sirve el adjunto de un mensaje con autenticación. Hoy media_url es una ruta
@@ -32,7 +33,7 @@ class MessageMediaController extends Controller
         'video/mp4', 'video/3gpp',
     ];
 
-    public function show(Request $request, Message $message): StreamedResponse
+    public function show(Request $request, Message $message): BinaryFileResponse
     {
         $this->authorize('view', $message);
 
@@ -48,15 +49,22 @@ class MessageMediaController extends Controller
         $safeMimeType = $isInlineSafe ? $mimeType : 'application/octet-stream';
         $disposition = $isInlineSafe && ! $request->boolean('download') ? 'inline' : 'attachment';
 
-        return $disk->response($path, $message->media_filename ?: basename($path), [
+        // BinaryFileResponse (no el stream de $disk->response()) responde los pedidos con
+        // Range con 206: Safari/iPhone no reproducen un video sin eso y ningún navegador
+        // puede adelantarlo. El disco public es local, así que el archivo tiene ruta.
+        $response = new BinaryFileResponse($disk->path($path), 200, [
             'Content-Type' => $safeMimeType,
-            // El archivo es de un tenant: ningún intermediario debe cachearlo.
-            'Cache-Control' => 'private, no-store, max-age=0',
             'X-Content-Type-Options' => 'nosniff',
             // Si algo igual se renderizara inline, corre en un origen opaco
             // sin scripts ni forms: última barrera contra el mime no confiable.
             'Content-Security-Policy' => 'sandbox',
-        ], $disposition);
+        ], false, null, false, false);
+        $name = $message->media_filename ?: basename($path);
+        $response->setContentDisposition($disposition, $name, Str::ascii($name) ?: 'archivo');
+        // El archivo es de un tenant: ningún intermediario debe cachearlo.
+        $response->headers->set('Cache-Control', 'private, no-store, max-age=0');
+
+        return $response;
     }
 
     /**
