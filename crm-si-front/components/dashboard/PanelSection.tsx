@@ -30,9 +30,10 @@ export function PanelSection({ id, title, description, aside, prominent = false,
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <DashboardModuleHandle />
-            <h2 id={`${id}-title`} className={cn("font-semibold tracking-tight text-balance", prominent ? "text-lg" : "text-base")}>
+            {/* h3: el h2 es el de la subsección del Panel. */}
+            <h3 id={`${id}-title`} className={cn("font-semibold tracking-tight text-balance", prominent ? "text-lg" : "text-base")}>
               {title}
-            </h2>
+            </h3>
           </div>
           {description && <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">{description}</p>}
         </div>

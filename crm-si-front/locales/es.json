@@ -380,6 +380,16 @@
       "broadcast": "Difusión",
       "allBroadcasts": "Todas las difusiones"
     },
+    "sections": {
+      "label": "Subsecciones de Métricas",
+      "all": "Todo",
+      "summary": "Resumen",
+      "conversations": "Conversaciones",
+      "sales": "Embudo y ventas",
+      "team": "Equipo",
+      "costs": "Mensajes y costos",
+      "fields": "Campos y etiquetas"
+    },
     "layout": {
       "moveSection": "Mover sección {{name}}",
       "target": "la posición de {{name}}",
@@ -387,7 +397,7 @@
       "saveFailed": "No se pudo guardar el orden de Métricas."
     },
     "kpis": {
-      "title": "Resumen",
+      "title": "Números clave",
       "totalConversations": "Total de conversaciones",
       "totalRevenue": "Ingresos totales",
       "globalConversion": "Tasa de conversión global",
@@ -559,6 +569,14 @@
       "withoutStage": "Sin etapa",
       "responded": "Respondidas por período",
       "respondedHint": "Cada conversación cuenta una vez por período; el total no repite conversaciones.",
+      "initiated": "Emitidas por período",
+      "kindLabel": "Quién inició el contacto",
+      "kindReplied": "Respondidas",
+      "kindInitiated": "Emitidas",
+      "repliedHint": "Respondidas: el cliente escribió y una persona del equipo le contestó dentro de las 24 h. Varios mensajes seguidos cuentan como una sola respuesta; la IA y las automatizaciones no cuentan.",
+      "initiatedHint": "Emitidas: el agente escribió primero, sin un mensaje del cliente pendiente: un seguimiento dentro de las 24 h (más de una hora después de su último mensaje) o una plantilla, incluido el saludo automático para escribir fuera de las 24 h. Las difusiones van aparte.",
+      "repliedEmpty": "Nadie respondió conversaciones iniciadas por clientes en este período.",
+      "initiatedEmpty": "Nadie inició conversaciones en este período.",
       "total": "Total",
       "granularity": "Agrupar por",
       "day": "Día",

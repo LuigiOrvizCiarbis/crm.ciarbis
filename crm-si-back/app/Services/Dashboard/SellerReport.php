@@ -14,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Módulo "Vendedores" del Panel: conversaciones que respondió cada vendedor
@@ -27,6 +28,16 @@ final class SellerReport
 
     /** Más días que esto con agrupación diaria pasa a semanal. */
     public const MAX_DAY_BUCKETS = 62;
+
+    public const KIND_REPLIED = 'replied';
+
+    public const KIND_INITIATED = 'initiated';
+
+    /** Ventana de atención de WhatsApp: después, escribir es emitir (plantilla o saludo). */
+    private const REPLY_WINDOW_SECONDS = 24 * 3600;
+
+    /** Mensajes del equipo seguidos dentro de esta pausa son la misma tanda, no un seguimiento. */
+    private const SAME_BATCH_SECONDS = 3600;
 
     /**
      * Autor de la respuesta. Los ecos de la app nativa traen como sender a quien
@@ -59,11 +70,17 @@ final class SellerReport
         /** @var array<int, array<string, array<int, true>>> $responded */
         $responded = [];
 
+        /** @var array<string, array<int, array<string, array<int, true>>>> $byKind kind => seller => bucket => conversaciones */
+        $byKind = [self::KIND_REPLIED => [], self::KIND_INITIATED => []];
+        /** @var array<string, array<int, array<int, true>>> $kindTotals kind => seller => conversaciones */
+        $kindTotals = [self::KIND_REPLIED => [], self::KIND_INITIATED => []];
+
         $rows = $this->replies($from, $to, $scope, $tenantId)
             ->selectRaw(self::SELLER_SQL.' AS seller_id')
-            ->addSelect('messages.conversation_id')
+            ->addSelect(['messages.conversation_id', 'messages.created_at'])
             ->selectRaw('DATE(messages.created_at) AS day')
-            ->distinct()
+            ->selectSub($this->previousMessageAt(inbound: true), 'previous_inbound_at')
+            ->selectSub($this->previousMessageAt(inbound: false), 'previous_reply_at')
             ->cursor();
 
         foreach ($rows as $row) {
@@ -77,6 +94,14 @@ final class SellerReport
             $key = $bucketKeyByDay[substr((string) $row->day, 0, 10)] ?? null;
             if ($key !== null) {
                 $responded[$seller][$key][$conversation] = true;
+            }
+
+            $kind = self::kindOf((string) $row->created_at, $row->previous_inbound_at, $row->previous_reply_at);
+            if ($kind !== null) {
+                $kindTotals[$kind][$seller][$conversation] = true;
+                if ($key !== null) {
+                    $byKind[$kind][$seller][$key][$conversation] = true;
+                }
             }
         }
 
@@ -120,6 +145,11 @@ final class SellerReport
                 'without_stage' => $total - array_sum($counts),
                 'effectiveness' => $this->percent($won, $total),
                 'responded' => array_map(fn (array $bucket) => count($responded[$seller][$bucket['key']] ?? []), $buckets),
+                // Switch "Respondidas / Emitidas" de la tabla por período (ver kindOf).
+                'replied' => array_map(fn (array $bucket) => count($byKind[self::KIND_REPLIED][$seller][$bucket['key']] ?? []), $buckets),
+                'replied_total' => count($kindTotals[self::KIND_REPLIED][$seller] ?? []),
+                'initiated' => array_map(fn (array $bucket) => count($byKind[self::KIND_INITIATED][$seller][$bucket['key']] ?? []), $buckets),
+                'initiated_total' => count($kindTotals[self::KIND_INITIATED][$seller] ?? []),
                 'funnel' => $stages->values()->map(fn (PipelineStage $stage, int $i) => [
                     'stage_id' => $stage->id,
                     'count' => $counts[$i],
@@ -177,6 +207,55 @@ final class SellerReport
                 ->from('broadcast_recipients')
                 ->whereColumn('broadcast_recipients.message_id', 'messages.id'))
             ->when($scope->ownerId !== null, fn (Builder $q) => $q->whereRaw(self::SELLER_SQL.' = ?', [$scope->ownerId]));
+    }
+
+    /**
+     * Fecha del mensaje anterior de la misma conversación: el último entrante del
+     * cliente o la última respuesta de una persona del equipo (mismo criterio que
+     * replies: sin IA, automatizaciones ni difusiones). Usa el índice
+     * (conversation_id, created_at).
+     */
+    private function previousMessageAt(bool $inbound): Builder
+    {
+        return DB::table('messages AS previous')
+            ->selectRaw('MAX(previous.created_at)')
+            ->whereColumn('previous.conversation_id', 'messages.conversation_id')
+            ->whereColumn('previous.created_at', '<', 'messages.created_at')
+            ->when(
+                $inbound,
+                fn (Builder $q) => $q->where('previous.direction', MessageDirection::INBOUND->value),
+                fn (Builder $q) => $q->where('previous.direction', MessageDirection::OUTBOUND->value)
+                    ->where('previous.sender_type', SenderType::USER->value)
+                    ->whereNotExists(fn (Builder $b) => $b->selectRaw('1')
+                        ->from('broadcast_recipients')
+                        ->whereColumn('broadcast_recipients.message_id', 'previous.id')),
+            );
+    }
+
+    /**
+     * Quién inició el contacto de un mensaje del equipo:
+     * - Respondida: el cliente escribió en las 24 h anteriores y todavía nadie del
+     *   equipo le había contestado ese mensaje.
+     * - Emitida: el agente escribe sin un mensaje del cliente pendiente: un
+     *   seguimiento dentro de las 24 h o una plantilla (incluido el saludo
+     *   automático de fuera de las 24 h, que sale a nombre del vendedor).
+     * - null: sigue la misma tanda (menos de una hora después de otro mensaje del
+     *   equipo, sin que el cliente escriba en el medio); ya contó el primero.
+     */
+    public static function kindOf(string $at, ?string $previousInboundAt, ?string $previousReplyAt): ?string
+    {
+        $time = strtotime($at);
+        $inbound = $previousInboundAt !== null ? strtotime($previousInboundAt) : null;
+        $reply = $previousReplyAt !== null ? strtotime($previousReplyAt) : null;
+
+        if ($inbound !== null && $time - $inbound <= self::REPLY_WINDOW_SECONDS && ($reply === null || $inbound > $reply)) {
+            return self::KIND_REPLIED;
+        }
+        if ($reply !== null && $time - $reply < self::SAME_BATCH_SECONDS) {
+            return null;
+        }
+
+        return self::KIND_INITIATED;
     }
 
     /**
