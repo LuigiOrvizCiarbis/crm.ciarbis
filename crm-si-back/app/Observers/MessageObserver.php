@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Enums\MessageDirection;
+use App\Enums\MessageType;
 use App\Enums\SenderType;
 use App\Events\ManualAiDraftUpdated;
 use App\Jobs\FetchLinkPreviewJob;
@@ -14,6 +15,7 @@ use App\Services\ConversationOpportunityService;
 use App\Services\HumanHandoffService;
 use App\Services\LinkPreviewService;
 use App\Services\OutsideWindowService;
+use App\Services\StickerLibrary;
 use App\Services\Observability\Langfuse\AiQualitySignals;
 
 class MessageObserver
@@ -49,6 +51,11 @@ class MessageObserver
             // Antes de cerrar la derivación: responder una derivación no cuenta como intervención.
             app(AiQualitySignals::class)->operatorIntervened($message);
             app(HumanHandoffService::class)->resolveForHumanMessage($message->conversation, $message->created_at);
+        }
+
+        // Biblioteca de stickers (V5.23): los que llegan y los que se mandan quedan guardados.
+        if ($message->message_type === MessageType::Sticker) {
+            app(StickerLibrary::class)->rememberFromMessage($message);
         }
 
         app(LeadQualifierTrigger::class)->messageCreated($message);

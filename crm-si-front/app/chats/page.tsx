@@ -153,6 +153,8 @@ import { PendingReplyMessages } from "@/components/chat/PendingReplyMessages"
 import { ScrollableFilterRow } from "@/components/chat/ScrollableFilterRow"
 import { useOutsideWindow } from "@/hooks/useOutsideWindow"
 import { requestGreetingTemplates, sendOutsideWindowMessage } from "@/lib/api/outside-window"
+import { channelFeatureKey, getComposerFeatures, sendGif, sendSticker, type ComposerFeatures, type GifResult, type LibrarySticker } from "@/lib/api/composer"
+import { createNote, getNotes, type Note } from "@/lib/api/notes"
 import { EmptyState } from "@/components/EmptyState"
 import { SkeletonList } from "@/components/Skeleton"
 import {
@@ -490,6 +492,24 @@ export default function ChatsPage() {
   )
   // Detalle (con mensajes) del chat abierto; null mientras se carga, para no mostrar el hilo anterior.
   const loadedConversation = currentConversation?.id === selectedConversationId ? currentConversation : null
+  // V5.23: notas internas del chat abierto (el cliente no las ve) y qué ofrece el composer.
+  const [chatNotes, setChatNotes] = useState<{ conversationId: number | null; notes: Note[] }>({ conversationId: null, notes: [] })
+  const [composerFeatures, setComposerFeatures] = useState<ComposerFeatures | null>(null)
+  useEffect(() => {
+    getComposerFeatures().then(setComposerFeatures).catch(() => setComposerFeatures(null))
+  }, [])
+  useEffect(() => {
+    if (!selectedConversationId) return
+    let cancelled = false
+    getNotes({ conversationId: selectedConversationId })
+      .then((notes) => { if (!cancelled) setChatNotes({ conversationId: selectedConversationId, notes }) })
+      .catch(() => { if (!cancelled) setChatNotes({ conversationId: selectedConversationId, notes: [] }) })
+    return () => { cancelled = true }
+  }, [selectedConversationId])
+  const openChatNotes = chatNotes.conversationId === selectedConversationId ? chatNotes.notes : []
+  const openChannelKey = activeConversation?.channel?.type ? channelFeatureKey(activeConversation.channel.type) : null
+  const canSendStickers = !!openChannelKey && !!composerFeatures?.sticker_channels.includes(openChannelKey)
+  const canSendGifs = !!openChannelKey && !!composerFeatures?.gifs && composerFeatures.gif_channels.includes(openChannelKey)
   // Apariencia (globos y fondo): se resuelve por chat abierto, su canal y la vista que se mira.
   useChatAppearanceContext(selectedConversationId, activeConversation?.channelId, viewType)
   const { replyId: aiInterventionReplyId, dismiss: dismissAiIntervention } = useAiInterventionPrompt(loadedConversation)
@@ -2342,6 +2362,53 @@ export default function ChatsPage() {
     addToast({ type: "success", title: t("chats.catalog.sent") })
   }
 
+  /** V5.23: sticker o GIF ya enviado por el back; se suma al hilo y sube el chat en la bandeja. */
+  const appendComposerMessage = (conversationId: number, savedMessage: Message, preview: string) => {
+    setCurrentConversation((prev) => prev && prev.id === conversationId ? { ...prev, aiAutoreplyEnabled: false, messages: [...(prev.messages || []).filter((item) => item.id !== savedMessage.id), savedMessage] } : prev)
+    setConversations((prev) => {
+      const index = prev.findIndex((conversation) => conversation.id === conversationId)
+      if (index < 0) return prev
+      const next = [...prev]
+      const current = next[index]
+      next.splice(index, 1)
+      return [{ ...current, last_message: preview, updated_at: savedMessage.created_at, aiAutoreplyEnabled: false }, ...next]
+    })
+  }
+
+  const handleSendSticker = async (sticker: LibrarySticker) => {
+    if (!selectedConversationId) return
+    const conversationId = selectedConversationId
+    const replyTarget = replyingTo
+    try {
+      const savedMessage = await sendSticker(conversationId, sticker.id, replyTarget?.id ?? null)
+      dropReplyTarget(replyTarget)
+      appendComposerMessage(conversationId, savedMessage, "🏷️ Sticker")
+    } catch (error) {
+      addToast({ type: "error", title: t("chats.stickers.sendError"), description: error instanceof Error ? error.message : undefined })
+    }
+  }
+
+  const handleSendGif = async (gif: GifResult) => {
+    if (!selectedConversationId) return
+    const conversationId = selectedConversationId
+    const replyTarget = replyingTo
+    try {
+      const savedMessage = await sendGif(conversationId, gif.id, replyTarget?.id ?? null)
+      dropReplyTarget(replyTarget)
+      appendComposerMessage(conversationId, savedMessage, "GIF")
+    } catch (error) {
+      addToast({ type: "error", title: t("chats.gifs.sendError"), description: error instanceof Error ? error.message : undefined })
+    }
+  }
+
+  const handleCreateNote = async (body: string) => {
+    if (!selectedConversationId) return
+    const conversationId = selectedConversationId
+    const contactId = activeConversation?.kind === "group" ? null : (activeConversation?.contact_id ?? (Number(activeConversation?.contact?.id) || null))
+    const note = await createNote({ body, conversation_id: conversationId, contact_id: contactId })
+    setChatNotes((prev) => prev.conversationId === conversationId ? { conversationId, notes: [note, ...prev.notes] } : prev)
+  }
+
   const handleSaveSharedContact = useCallback(async (message: Message, index: number) => {
     try {
       await saveSharedContact(message.id, index)
@@ -3182,6 +3249,7 @@ export default function ChatsPage() {
                   onTranslateMessage={handleTranslateMessage}
                   channelType={activeConversation.channel?.type}
                   isGroupConversation={activeConversation.kind === "group"}
+                  notes={openChatNotes}
                   searchOpen={threadSearchFor === selectedConversationId}
                   onSearchOpenChange={handleThreadSearchOpenChange}
                 />
@@ -3264,6 +3332,10 @@ export default function ChatsPage() {
                   outsideTemplateId={outsideTemplateId}
                   onOutsideTemplateChange={(id) => setOutsideTemplate({ conversationId: selectedConversationId, id })}
                   onRequestGreeting={handleRequestGreeting}
+                  notes={openChatNotes}
+                  onCreateNote={handleCreateNote}
+                  onSendSticker={canSendStickers ? handleSendSticker : undefined}
+                  onSendGif={canSendGifs ? handleSendGif : undefined}
                 />
                 </>
               )}

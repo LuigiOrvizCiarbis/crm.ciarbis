@@ -456,6 +456,72 @@ class WhatsAppMessageService
     }
 
     /**
+     * Sticker de la biblioteca (V5.23): webp, sin pie. Se sube a /media como la
+     * imagen y sale con type=sticker.
+     */
+    public function sendStickerMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, 'image/webp', 'sticker');
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(10)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'sticker',
+                'sticker' => ['id' => $whatsappMediaId],
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando sticker por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => '',
+            'message_type' => MessageType::Sticker,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => 'image/webp',
+            'media_filename' => basename($localMediaPath),
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '🏷️ Sticker',
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound sticker message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
      * Video (MP4/3GP hasta 16 MB; OutboundVideo lo valida antes). Se sube a /media
      * igual que la imagen y sale con su pie de foto si tiene.
      */
