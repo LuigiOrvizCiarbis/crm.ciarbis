@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\LeadQualification;
 use App\Models\Message;
@@ -16,7 +17,10 @@ use Illuminate\Support\Collection;
 class ContactTimelineController extends Controller
 {
     /** Lo que se devuelve sin `types`: el front actual sabe dibujar estos. */
-    private const DEFAULT_TYPES = ['note', 'task', 'message', 'stage'];
+    private const DEFAULT_TYPES = ['note', 'activity', 'task', 'message', 'stage'];
+
+    /** Con `opportunity_id`: sólo lo de esa oportunidad del contacto (notas, actividades, tareas, su chat y sus etapas). */
+    private ?int $opportunityId = null;
 
     /**
      * Además de los default, los que hay que pedir explícitamente: un cliente
@@ -34,10 +38,20 @@ class ContactTimelineController extends Controller
 
         $types = $this->requestedTypes($request);
 
+        if ($request->filled('opportunity_id')) {
+            $opportunityId = $request->integer('opportunity_id');
+            abort_unless($contact->opportunities()->whereKey($opportunityId)->exists(), 422, 'La oportunidad no es de este contacto.');
+            $this->opportunityId = $opportunityId;
+        }
+
         $events = collect();
 
         if (in_array('note', $types, true)) {
             $events = $events->merge($this->noteEvents($contact));
+        }
+
+        if (in_array('activity', $types, true)) {
+            $events = $events->merge($this->activityEvents($contact));
         }
 
         if (in_array('task', $types, true)) {
@@ -84,6 +98,7 @@ class ContactTimelineController extends Controller
     private function noteEvents(Contact $contact): Collection
     {
         return $contact->notes()
+            ->when($this->opportunityId, fn ($query, $id) => $query->where('opportunity_id', $id))
             ->with('author:id,name,email')
             ->get()
             ->map(fn ($note) => [
@@ -91,9 +106,30 @@ class ContactTimelineController extends Controller
                 'id' => "note-{$note->id}",
                 'occurred_at' => $note->created_at?->toIso8601String(),
                 'body' => $note->body,
-                // note | call (llamada registrada).
-                'kind' => $note->kind ?? Note::KIND_NOTE,
+                // Siempre "note": las llamadas son actividades desde V5.24.0.
+                'kind' => Note::KIND_NOTE,
                 'author' => $note->author?->name,
+                'opportunity_id' => $note->opportunity_id,
+            ]);
+    }
+
+    /** Llamadas, reuniones y videollamadas: tipo, cuándo, duración, resultado y comentario. */
+    private function activityEvents(Contact $contact): Collection
+    {
+        return $contact->activities()
+            ->when($this->opportunityId, fn ($query, $id) => $query->where('opportunity_id', $id))
+            ->with('author:id,name,email')
+            ->get()
+            ->map(fn (Activity $activity) => [
+                'type' => 'activity',
+                'id' => "activity-{$activity->id}",
+                'occurred_at' => $activity->occurred_at?->toIso8601String(),
+                'activity_type' => $activity->type,
+                'outcome' => $activity->outcome,
+                'duration_minutes' => $activity->duration_minutes,
+                'comment' => $activity->comment,
+                'author' => $activity->author?->name,
+                'opportunity_id' => $activity->opportunity_id,
             ]);
     }
 
@@ -107,6 +143,11 @@ class ContactTimelineController extends Controller
             ->visibleTo($request->user())
             ->where('tenant_id', $contact->tenant_id)
             ->where(function ($query) use ($contact, $conversationIds, $opportunityIds) {
+                if ($this->opportunityId) {
+                    $query->where('opportunity_id', $this->opportunityId);
+
+                    return;
+                }
                 $query->where('contact_id', $contact->id)
                     ->orWhereIn('conversation_id', $conversationIds)
                     ->orWhereIn('opportunity_id', $opportunityIds);
@@ -128,7 +169,12 @@ class ContactTimelineController extends Controller
 
     private function messageEvents(Contact $contact): Collection
     {
-        $conversations = $contact->conversations()->with('channel:id,name,type')->get();
+        $conversations = $contact->conversations()
+            ->when($this->opportunityId, fn ($query, $id) => $query->whereKey(
+                $contact->opportunities()->whereKey($id)->value('conversation_id') ?? 0,
+            ))
+            ->with('channel:id,name,type')
+            ->get();
 
         return $conversations->flatMap(function ($conversation) {
             $first = Message::query()
@@ -166,6 +212,7 @@ class ContactTimelineController extends Controller
     private function stageEvents(Contact $contact): Collection
     {
         $opportunities = $contact->opportunities()
+            ->when($this->opportunityId, fn ($query, $id) => $query->whereKey($id))
             ->with(['pipelineStage:id,name', 'pipeline:id,name'])
             ->get();
 

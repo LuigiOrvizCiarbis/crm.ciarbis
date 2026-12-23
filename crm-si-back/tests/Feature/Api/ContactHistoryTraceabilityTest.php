@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Note;
 use App\Models\Opportunity;
@@ -73,14 +74,17 @@ class ContactHistoryTraceabilityTest extends TestCase
     public function test_a_call_is_a_new_history_entry_with_author_and_never_edits_a_previous_note(): void
     {
         $first = $this->postJson('/api/notes', ['contact_id' => $this->contact->id, 'body' => 'Primera nota'])->assertCreated();
+        // Un cliente viejo que manda la llamada como nota: queda como actividad, no como nota.
         $this->postJson('/api/notes', ['contact_id' => $this->contact->id, 'body' => 'Atendió, pide cuotas', 'kind' => 'call'])->assertCreated();
 
         $this->assertSame('Primera nota', Note::find($first->json('data.id'))->body);
-        $this->assertSame(2, Note::where('contact_id', $this->contact->id)->count());
+        $this->assertSame(1, Note::where('contact_id', $this->contact->id)->count());
+        $this->assertSame(1, Activity::where('contact_id', $this->contact->id)->where('type', 'call')->count());
 
-        $events = collect($this->getJson("/api/contacts/{$this->contact->id}/timeline?types=note")->assertOk()->json('data'));
-        $call = $events->firstWhere('kind', 'call');
-        $this->assertSame('Atendió, pide cuotas', $call['body']);
+        $events = collect($this->getJson("/api/contacts/{$this->contact->id}/timeline?types=note,activity")->assertOk()->json('data'));
+        $call = $events->firstWhere('type', 'activity');
+        $this->assertSame('call', $call['activity_type']);
+        $this->assertSame('Atendió, pide cuotas', $call['comment']);
         $this->assertSame('Marcos', $call['author']);
         $this->assertNotNull($call['occurred_at']);
         $this->assertSame('note', $events->firstWhere('body', 'Primera nota')['kind']);

@@ -163,6 +163,10 @@ class PruneDemoContacts extends Command
         if (Schema::hasTable('notes')) {
             $this->notes($contactIds, $conversations)->delete();
         }
+        // Llamadas, reuniones y videollamadas: mismas relaciones que las notas, más la oportunidad.
+        if (Schema::hasTable('activities')) {
+            DB::table('activities')->where(fn ($q) => $q->whereIn('contact_id', $contactIds)->orWhereIn('conversation_id', $conversations)->orWhereIn('opportunity_id', $opportunities))->delete();
+        }
         if (Schema::hasTable('taggables')) {
             $this->taggables($contactIds, $conversations, $opportunities)->delete();
         }

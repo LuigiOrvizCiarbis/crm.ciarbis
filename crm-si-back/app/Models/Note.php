@@ -20,14 +20,17 @@ class Note extends Model
         'tenant_id',
         'contact_id',
         'conversation_id',
+        // Oportunidad a la que se refiere (nullable): permite ver el historial de una sola.
+        'opportunity_id',
         'created_by',
         'body',
-        // note | call: una llamada registrada es una entrada más del historial, con autor y hora.
+        // Siempre "note": las llamadas pasaron a Activity (V5.24.0). La columna queda por compatibilidad.
         'kind',
     ];
 
     public const KIND_NOTE = 'note';
 
+    /** @deprecated Las llamadas ahora son Activity::TYPE_CALL; un pedido con kind=call se guarda como actividad. */
     public const KIND_CALL = 'call';
 
     public const KINDS = [self::KIND_NOTE, self::KIND_CALL];
@@ -52,6 +55,11 @@ class Note extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(Conversation::class);
+    }
+
+    public function opportunity(): BelongsTo
+    {
+        return $this->belongsTo(Opportunity::class);
     }
 
     public function author(): BelongsTo

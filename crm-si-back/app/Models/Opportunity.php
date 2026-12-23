@@ -272,6 +272,17 @@ class Opportunity extends Model
         return $this->hasMany(Task::class);
     }
 
+    public function notes(): HasMany
+    {
+        return $this->hasMany(Note::class);
+    }
+
+    /** Llamadas, reuniones y videollamadas sobre esta oportunidad. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
+    }
+
     /** Venta informada a Meta (Conversions API); existe solo si el chat vino de un anuncio. */
     public function metaPurchaseEvent(): HasOne
     {
