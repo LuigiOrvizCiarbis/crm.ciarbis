@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiConfigController;
 use App\Http\Controllers\Api\AiPromptOptimizationController;
 use App\Http\Controllers\Api\AiSchedulingConfigController;
@@ -849,6 +850,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('tasks/{task}/ai-booking/reschedule/approve', [TaskAiBookingController::class, 'approveReschedule']);
     Route::post('tasks/{task}/ai-booking/reschedule/reject', [TaskAiBookingController::class, 'rejectReschedule']);
     Route::apiResource('notes', NoteController::class)->only(['index', 'store', 'destroy']);
+    // Llamadas, reuniones y videollamadas (aparte de las notas) y su resumen para Métricas.
+    Route::get('activities/summary', [ActivityController::class, 'summary']);
+    Route::apiResource('activities', ActivityController::class)->only(['index', 'store', 'destroy']);
 
     Route::get('google-calendar/connection', [GoogleCalendarConnectionController::class, 'show']);
     Route::post('google-calendar/authorization-url', [GoogleCalendarConnectionController::class, 'authorizationUrl']);

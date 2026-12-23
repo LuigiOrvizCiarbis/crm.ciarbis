@@ -1,16 +1,16 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { CalendarClock, Check, Loader2, MessageSquare, Phone, StickyNote } from "lucide-react"
+import { CalendarClock, Check, Loader2, MessageSquare, Phone, StickyNote, Users, Video } from "lucide-react"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
 import { ContactAvatar } from "@/components/contact-avatar"
 import { AddNoteForm } from "@/components/chat/timeline/AddNoteForm"
 import { TimelineEvent } from "@/components/chat/timeline/TimelineEvent"
+import { ActivityForm } from "@/components/activities/ActivityForm"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { SaleAmountFields, editableOpportunityTitle } from "@/components/opportunities/SaleAmountFields"
-import { createNote } from "@/lib/api/notes"
+import { ACTIVITY_TYPE_LABEL, type ActivityType } from "@/lib/api/activities"
 import { getContactTimeline, type TimelineEvent as TimelineEventData } from "@/lib/api/timeline"
 import { formatCurrency, resolveCurrency, type CurrencyCode } from "@/lib/currency"
 import { useAuthStore } from "@/store/useAuthStore"
@@ -35,13 +35,11 @@ export interface PanelStage {
   color: string
 }
 
-type Composer = "note" | "call" | null
+/** Nota de texto libre o una actividad (llamada, reunión, videollamada). */
+type Composer = "note" | ActivityType | null
 
-/**
- * Resultado de una llamada. Las notas no tienen columna de resultado: va al
- * principio del texto de la llamada ("No atendió — ..."), que es lo que se ve en el historial.
- */
-const CALL_RESULTS = ["Atendió", "No atendió", "Volver a llamar", "Número equivocado"] as const
+/** Historial: todo el contacto o sólo esta oportunidad. */
+type HistoryScope = "contact" | "opportunity"
 
 const STATUS_LABEL: Record<PanelOpportunity["status"], string> = {
   open: "Abierta",
@@ -85,27 +83,34 @@ export function OpportunityPanel({
   const [error, setError] = useState<string | null>(null)
   const [composer, setComposer] = useState<Composer>(null)
   const [taskOpen, setTaskOpen] = useState(false)
+  const [scope, setScope] = useState<HistoryScope>("contact")
 
   const contactId = opportunity ? Number(opportunity.contact.id) : null
+  const opportunityId = opportunity?.id ?? null
   const conversationId = opportunity ? Number(opportunity.conversation?.id ?? opportunity.conversation_id) || null : null
 
   const loadHistory = useCallback(() => {
     if (!contactId) return
     setLoading(true)
     setError(null)
-    getContactTimeline(contactId, ["note", "task", "stage"])
+    getContactTimeline(contactId, ["note", "activity", "task", "stage"], scope === "opportunity" ? opportunityId : null)
       .then(setEvents)
       .catch((reason: unknown) => {
         setEvents([])
         setError(reason instanceof Error ? reason.message : "No se pudo cargar el historial")
       })
       .finally(() => setLoading(false))
-  }, [contactId])
+  }, [contactId, opportunityId, scope])
 
   useEffect(() => {
-    setComposer(null)
     if (contactId) loadHistory()
   }, [contactId, loadHistory])
+
+  // Otra oportunidad: arranca limpio, con el historial de todo el contacto.
+  useEffect(() => {
+    setComposer(null)
+    setScope("contact")
+  }, [opportunityId])
 
   const grouped = useMemo(() => {
     const map = new Map<string, TimelineEventData[]>()
@@ -153,10 +158,22 @@ export function OpportunityPanel({
             </SheetHeader>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              {/* Acciones rápidas: lo que un vendedor registra sin ir al chat. */}
-              <div className="grid grid-cols-4 gap-1.5 border-b border-border px-4 py-3">
-                <QuickAction icon={StickyNote} label="Nota" active={composer === "note"} onClick={() => setComposer(composer === "note" ? null : "note")} />
-                <QuickAction icon={Phone} label="Llamada" active={composer === "call"} onClick={() => setComposer(composer === "call" ? null : "call")} />
+              {/* Acciones rápidas: lo que un vendedor registra sin ir al chat. Todo queda atado a esta oportunidad. */}
+              <div className="grid grid-cols-3 gap-1.5 border-b border-border px-4 py-3">
+                {([
+                  ["note", StickyNote, "Nota"],
+                  ["call", Phone, ACTIVITY_TYPE_LABEL.call],
+                  ["meeting", Users, ACTIVITY_TYPE_LABEL.meeting],
+                  ["videocall", Video, ACTIVITY_TYPE_LABEL.videocall],
+                ] as const).map(([kind, Icon, label]) => (
+                  <QuickAction
+                    key={kind}
+                    icon={Icon}
+                    label={`+ ${label}`}
+                    active={composer === kind}
+                    onClick={() => setComposer(composer === kind ? null : kind)}
+                  />
+                ))}
                 <QuickAction icon={CalendarClock} label="Tarea" onClick={() => setTaskOpen(true)} />
                 <QuickAction
                   icon={MessageSquare}
@@ -168,12 +185,26 @@ export function OpportunityPanel({
 
               {composer === "note" && contactId && (
                 <div className="border-b border-border px-4 py-3">
-                  <AddNoteForm contactId={contactId} conversationId={conversationId ?? undefined} onCreated={afterSave} autoFocus />
+                  <AddNoteForm
+                    contactId={contactId}
+                    conversationId={conversationId ?? undefined}
+                    opportunityId={opportunity.id}
+                    onCreated={afterSave}
+                    autoFocus
+                  />
                 </div>
               )}
-              {composer === "call" && contactId && (
+              {composer && composer !== "note" && contactId && (
                 <div className="border-b border-border px-4 py-3">
-                  <CallForm contactId={contactId} conversationId={conversationId} onCreated={afterSave} />
+                  <ActivityForm
+                    key={composer}
+                    type={composer}
+                    contactId={contactId}
+                    conversationId={conversationId}
+                    opportunityId={opportunity.id}
+                    onCreated={afterSave}
+                    onCancel={() => setComposer(null)}
+                  />
                 </div>
               )}
 
@@ -210,15 +241,38 @@ export function OpportunityPanel({
               )}
 
               <section className="px-4 py-3" aria-labelledby="opportunity-panel-history">
-                <h3 id="opportunity-panel-history" className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Historial del contacto
-                </h3>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 id="opportunity-panel-history" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Historial
+                  </h3>
+                  <div role="radiogroup" aria-label="Qué historial ver" className="flex rounded-md bg-muted p-0.5 text-xs">
+                    {([["contact", "Todo el contacto"], ["opportunity", "Esta oportunidad"]] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={scope === value}
+                        onClick={() => setScope(value)}
+                        className={cn(
+                          "h-7 rounded px-2.5 transition-colors",
+                          scope === value ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 {loading ? (
                   <div className="flex justify-center py-8 text-muted-foreground"><Loader2 className="size-5 animate-spin" /></div>
                 ) : error ? (
                   <p className="py-6 text-center text-sm text-destructive">{error}</p>
                 ) : grouped.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">Todavía no hay notas, llamadas, tareas ni cambios de etapa.</p>
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    {scope === "opportunity"
+                      ? "Todavía no hay nada registrado en esta oportunidad."
+                      : "Todavía no hay notas, actividades, tareas ni cambios de etapa."}
+                  </p>
                 ) : (
                   <div className="space-y-5">
                     {grouped.map(([day, dayEvents]) => (
@@ -280,71 +334,6 @@ function QuickAction({
       <Icon className="size-4" aria-hidden="true" />
       {label}
     </button>
-  )
-}
-
-/** Llamada registrada: resultado + comentario, guardada como nota de tipo "call". */
-function CallForm({ contactId, conversationId, onCreated }: { contactId: number; conversationId: number | null; onCreated: () => void }) {
-  const [result, setResult] = useState<(typeof CALL_RESULTS)[number]>("Atendió")
-  const [comment, setComment] = useState("")
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const save = async () => {
-    setSaving(true)
-    setError(null)
-    try {
-      const trimmed = comment.trim()
-      await createNote({
-        body: trimmed ? `${result} — ${trimmed}` : result,
-        contact_id: contactId,
-        conversation_id: conversationId,
-        kind: "call",
-      })
-      onCreated()
-    } catch {
-      setError("No se pudo registrar la llamada")
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="space-y-2">
-      <div role="radiogroup" aria-label="Resultado de la llamada" className="flex flex-wrap gap-1.5">
-        {CALL_RESULTS.map((option) => (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={result === option}
-            onClick={() => setResult(option)}
-            className={cn(
-              "h-8 rounded-full border px-3 text-xs transition-colors",
-              result === option ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
-            )}
-          >
-            {option}
-          </button>
-        ))}
-      </div>
-      <Textarea
-        value={comment}
-        onChange={(event) => setComment(event.target.value)}
-        placeholder="Comentario: qué hablaron, próximo paso…"
-        aria-label="Comentario de la llamada"
-        rows={3}
-        maxLength={4900}
-        disabled={saving}
-      />
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      <div className="flex justify-end">
-        <Button size="sm" onClick={() => void save()} disabled={saving}>
-          {saving && <Loader2 className="mr-2 size-4 animate-spin" />}
-          Registrar llamada
-        </Button>
-      </div>
-    </div>
   )
 }
 

@@ -19,6 +19,7 @@ import {
   Plus,
   Presentation,
   StickyNote,
+  Users,
   Video,
   X,
 } from "lucide-react"
@@ -39,6 +40,8 @@ import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { ExtractDocumentDialog } from "@/components/contacts/ExtractDocumentDialog"
 import { ContactOpportunitiesSection } from "@/components/contacts/ContactOpportunitiesSection"
 import { AddNoteForm } from "@/components/chat/timeline/AddNoteForm"
+import { ActivityForm } from "@/components/activities/ActivityForm"
+import { ACTIVITY_TYPE_LABEL, type ActivityType } from "@/lib/api/activities"
 import { useToast } from "@/components/Toast"
 import { useTranslation } from "@/hooks/useTranslation"
 import { usePermission } from "@/hooks/usePermission"
@@ -119,7 +122,8 @@ export function ContactProfile({
   const [eventsLoading, setEventsLoading] = useState(true)
   const [eventsError, setEventsError] = useState<string | null>(null)
   const [tab, setTab] = useState<"timeline" | "tasks">("timeline")
-  const [composer, setComposer] = useState<"note" | "call" | null>(null)
+  // Lo que se está registrando: una nota (texto libre) o una actividad (llamada, reunión, videollamada).
+  const [composer, setComposer] = useState<"note" | ActivityType | null>(null)
   const [task, setTask] = useState<{ type: TaskType; name?: string; nonce: number } | null>(null)
   const [extractOpen, setExtractOpen] = useState(false)
   const [savingPriority, setSavingPriority] = useState(false)
@@ -251,9 +255,9 @@ export function ContactProfile({
     }))
   }
 
+  // Nota, llamada, reunión y videollamada ya hechas se registran con los botones de al lado;
+  // este menú queda para lo que se agenda (tareas), el mail y los archivos.
   const addItems: { kind: AddKind; icon: typeof StickyNote; label: string; disabled?: boolean }[] = [
-    { kind: "note", icon: StickyNote, label: t("contactProfile.add.note") },
-    { kind: "call", icon: Phone, label: t("contactProfile.add.call") },
     { kind: "email", icon: Mail, label: t("contactProfile.add.email"), disabled: !mailHref },
     { kind: "meeting", icon: CalendarClock, label: t("contactProfile.add.meeting") },
     { kind: "demo", icon: Presentation, label: t("contactProfile.add.demo") },
@@ -277,7 +281,7 @@ export function ContactProfile({
       <DropdownMenuContent align="end" className="w-56">
         {addItems.map(({ kind, icon: Icon, label, disabled }, index) => (
           <div key={kind}>
-            {index === 3 && <DropdownMenuSeparator />}
+            {index === 1 && <DropdownMenuSeparator />}
             {kind === "file" && <DropdownMenuSeparator />}
             <DropdownMenuItem disabled={disabled} onSelect={() => add(kind)}>
               <Icon className="mr-2 size-4 text-muted-foreground" aria-hidden="true" />
@@ -430,7 +434,6 @@ export function ContactProfile({
                   <li key={note.id} className="rounded-md bg-muted/50 px-2.5 py-1.5 text-sm">
                     <p className="line-clamp-3 whitespace-pre-line break-words">{note.body}</p>
                     <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                      {note.kind === "call" ? `${t("contactProfile.history.call")} · ` : ""}
                       {new Date(note.occurredAt).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
                       {note.author ? ` · ${note.author}` : ""}
                     </p>
@@ -455,10 +458,39 @@ export function ContactProfile({
               {addMenu}
             </div>
 
+            {/* Registrar lo que ya pasó: cada tipo por separado (las notas siguen siendo texto libre). */}
+            <div className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2" role="group" aria-label="Registrar">
+              {([
+                ["note", StickyNote, t("contactProfile.add.note")],
+                ["call", Phone, ACTIVITY_TYPE_LABEL.call],
+                ["meeting", Users, ACTIVITY_TYPE_LABEL.meeting],
+                ["videocall", Video, ACTIVITY_TYPE_LABEL.videocall],
+              ] as const).map(([kind, Icon, label]) => (
+                <Button
+                  key={kind}
+                  variant={composer === kind ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-8 gap-1.5 px-2.5 text-xs"
+                  aria-pressed={composer === kind}
+                  data-testid={`profile-register-${kind}`}
+                  onClick={() => {
+                    setTab("timeline")
+                    setComposer(composer === kind ? null : kind)
+                  }}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <Icon className="size-3.5" aria-hidden="true" />
+                  {label}
+                </Button>
+              ))}
+            </div>
+
             {composer && (
               <div className="border-b border-border bg-muted/30 px-4 py-3" data-testid={`profile-composer-${composer}`}>
                 <div className="mb-2 flex items-center justify-between">
-                  <p className="text-sm font-medium">{t(composer === "call" ? "contactProfile.add.callTitle" : "contactProfile.add.noteTitle")}</p>
+                  <p className="text-sm font-medium">
+                    {composer === "note" ? t("contactProfile.add.noteTitle") : `Registrar ${ACTIVITY_TYPE_LABEL[composer].toLowerCase()}`}
+                  </p>
                   <div className="flex items-center gap-1">
                     {composer === "call" && telHref && (
                       <Button asChild variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs">
@@ -473,15 +505,24 @@ export function ContactProfile({
                     </Button>
                   </div>
                 </div>
-                <AddNoteForm
-                  key={composer}
-                  contactId={contact.id}
-                  kind={composer}
-                  autoFocus
-                  placeholder={t(composer === "call" ? "contactProfile.add.callPlaceholder" : "contactProfile.add.notePlaceholder")}
-                  submitLabel={t(composer === "call" ? "contactProfile.add.callSave" : "contactProfile.add.noteSave")}
-                  onCreated={afterHistoryChange}
-                />
+                {composer === "note" ? (
+                  <AddNoteForm
+                    contactId={contact.id}
+                    autoFocus
+                    placeholder={t("contactProfile.add.notePlaceholder")}
+                    submitLabel={t("contactProfile.add.noteSave")}
+                    onCreated={afterHistoryChange}
+                  />
+                ) : (
+                  // Sin oportunidad explícita: el back la ata a la única abierta del contacto, si hay una.
+                  <ActivityForm
+                    key={composer}
+                    type={composer}
+                    contactId={contact.id}
+                    conversationId={conversationId ?? null}
+                    onCreated={afterHistoryChange}
+                  />
+                )}
               </div>
             )}
 

@@ -1,7 +1,9 @@
 import { throwApiError } from "./api-error"
 import { workspaceHeaders } from "./auth-token"
 
-export type TimelineEventType = "note" | "task" | "message" | "stage"
+import type { ActivityType } from "./activities"
+
+export type TimelineEventType = "note" | "activity" | "task" | "message" | "stage"
 
 export interface TimelineBaseEvent {
   id: string
@@ -11,9 +13,21 @@ export interface TimelineBaseEvent {
 export interface TimelineNoteEvent extends TimelineBaseEvent {
   type: "note"
   body: string
-  /** "call": llamada registrada. */
+  /** Siempre "note" desde V5.24.0: las llamadas son actividades. */
   kind: "note" | "call"
   author: string | null
+  opportunityId: number | null
+}
+
+/** Llamada, reunión o videollamada registrada. */
+export interface TimelineActivityEvent extends TimelineBaseEvent {
+  type: "activity"
+  activityType: ActivityType
+  outcome: string | null
+  durationMinutes: number | null
+  comment: string | null
+  author: string | null
+  opportunityId: number | null
 }
 
 export interface TimelineTaskEvent extends TimelineBaseEvent {
@@ -51,6 +65,7 @@ export interface TimelineStageEvent extends TimelineBaseEvent {
 
 export type TimelineEvent =
   | TimelineNoteEvent
+  | TimelineActivityEvent
   | TimelineTaskEvent
   | TimelineMessageEvent
   | TimelineStageEvent
@@ -60,7 +75,18 @@ function normalizeEvent(raw: any): TimelineEvent {
 
   switch (raw.type) {
     case "note":
-      return { ...base, type: "note", body: raw.body, kind: raw.kind === "call" ? "call" : "note", author: raw.author ?? null }
+      return { ...base, type: "note", body: raw.body, kind: raw.kind === "call" ? "call" : "note", author: raw.author ?? null, opportunityId: raw.opportunity_id ?? null }
+    case "activity":
+      return {
+        ...base,
+        type: "activity",
+        activityType: raw.activity_type,
+        outcome: raw.outcome ?? null,
+        durationMinutes: raw.duration_minutes ?? null,
+        comment: raw.comment ?? null,
+        author: raw.author ?? null,
+        opportunityId: raw.opportunity_id ?? null,
+      }
     case "task":
       return {
         ...base,
@@ -101,9 +127,12 @@ function normalizeEvent(raw: any): TimelineEvent {
 export async function getContactTimeline(
   contactId: number,
   types?: TimelineEventType[],
+  /** Sólo lo de esa oportunidad del contacto; sin ella, todo el contacto. */
+  opportunityId?: number | null,
 ): Promise<TimelineEvent[]> {
   const query = new URLSearchParams()
   if (types && types.length > 0) query.set("types", types.join(","))
+  if (opportunityId) query.set("opportunity_id", String(opportunityId))
 
   const suffix = query.toString() ? `?${query.toString()}` : ""
 

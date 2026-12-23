@@ -198,6 +198,12 @@ class Contact extends Model
         return $this->hasMany(Note::class);
     }
 
+    /** Llamadas, reuniones y videollamadas registradas con el contacto. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
+    }
+
     public function scopeFromSource($query, string $source)
     {
         return $query->where('source', $source);

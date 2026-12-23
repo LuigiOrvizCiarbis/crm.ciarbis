@@ -10,15 +10,16 @@ import { useTranslation } from "@/hooks/useTranslation"
 interface AddNoteFormProps {
   contactId?: number
   conversationId?: number
+  /** Desde el panel del Embudo. Sin ella, el back la ata a la única oportunidad abierta del contacto. */
+  opportunityId?: number
   onCreated: () => void
-  /** "call" registra una llamada: misma nota, con su propio tipo en el historial. */
-  kind?: "note" | "call"
   placeholder?: string
   submitLabel?: string
   autoFocus?: boolean
 }
 
-export function AddNoteForm({ contactId, conversationId, onCreated, kind = "note", placeholder, submitLabel, autoFocus }: AddNoteFormProps) {
+/** Nota de texto libre. Llamadas, reuniones y videollamadas van por ActivityForm. */
+export function AddNoteForm({ contactId, conversationId, opportunityId, onCreated, placeholder, submitLabel, autoFocus }: AddNoteFormProps) {
   const { t } = useTranslation()
   const [body, setBody] = useState("")
   const [isSaving, setIsSaving] = useState(false)
@@ -35,7 +36,7 @@ export function AddNoteForm({ contactId, conversationId, onCreated, kind = "note
         body: trimmed,
         contact_id: contactId ?? null,
         conversation_id: conversationId ?? null,
-        ...(kind === "call" ? { kind } : {}),
+        opportunity_id: opportunityId ?? null,
       })
       setBody("")
       onCreated()

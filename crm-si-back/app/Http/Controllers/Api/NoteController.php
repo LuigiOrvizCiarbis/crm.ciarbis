@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreNoteRequest;
+use App\Models\Activity;
 use App\Models\Note;
+use App\Services\ActivityOpportunityLink;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -30,6 +32,10 @@ class NoteController extends Controller
             $query->where('conversation_id', $request->integer('conversation_id'));
         }
 
+        if ($request->filled('opportunity_id')) {
+            $query->where('opportunity_id', $request->integer('opportunity_id'));
+        }
+
         $notes = $query->paginate((int) $request->query('per_page', 100));
 
         return response()->json([
@@ -44,9 +50,28 @@ class NoteController extends Controller
 
     public function store(StoreNoteRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+        $user = $request->user();
+        $link = ActivityOpportunityLink::resolve($user->tenant_id, $validated);
+
+        // Un cliente viejo que todavía manda kind=call: ya no es una nota, es una actividad.
+        if (($validated['kind'] ?? Note::KIND_NOTE) === Note::KIND_CALL) {
+            $activity = Activity::create([
+                ...$link,
+                'type' => Activity::TYPE_CALL,
+                'occurred_at' => now(),
+                'comment' => $validated['body'],
+                'created_by' => $user->id,
+            ]);
+
+            return response()->json(['data' => $activity->load('author:id,name,email')], 201);
+        }
+
         $note = Note::create([
-            ...$request->validated(),
-            'created_by' => $request->user()->id,
+            ...$validated,
+            ...$link,
+            'kind' => Note::KIND_NOTE,
+            'created_by' => $user->id,
         ]);
 
         $note->load(self::EAGER_LOAD);

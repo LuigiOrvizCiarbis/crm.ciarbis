@@ -3,6 +3,8 @@
 import { GitBranch, ListTodo, Loader2, MessageCircle, Phone, StickyNote } from "lucide-react"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { TimelineEvent } from "@/lib/api/timeline"
+import { ACTIVITY_TYPE_LABEL, OUTCOME_LABEL } from "@/lib/api/activities"
+import { ACTIVITY_ICON } from "@/components/chat/timeline/TimelineEvent"
 import { cn } from "@/lib/utils"
 
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -32,9 +34,10 @@ export function groupHistoryByDay(events: TimelineEvent[]): Array<[string, Timel
 function iconFor(event: TimelineEvent) {
   switch (event.type) {
     case "note":
-      return event.kind === "call"
-        ? { Icon: Phone, tone: "text-success bg-success/10" }
-        : { Icon: StickyNote, tone: "text-warning bg-warning/10" }
+      return { Icon: StickyNote, tone: "text-warning bg-warning/10" }
+    case "activity":
+      // Llamada, reunión o videollamada, cada una con su ícono.
+      return { Icon: ACTIVITY_ICON[event.activityType] ?? Phone, tone: "text-success bg-success/10" }
     case "task":
       return { Icon: ListTodo, tone: "text-info bg-info/10" }
     case "message":
@@ -92,6 +95,7 @@ export function ContactHistoryList({ events, isLoading, error, emptyText, contac
   const authorOf = (event: TimelineEvent): string => {
     switch (event.type) {
       case "note":
+      case "activity":
         return event.author ?? t("contactProfile.history.unknownAuthor")
       case "task":
         return event.author ?? event.assignee ?? t("contactProfile.history.unknownAuthor")
@@ -107,7 +111,15 @@ export function ContactHistoryList({ events, isLoading, error, emptyText, contac
   const describe = (event: TimelineEvent) => {
     switch (event.type) {
       case "note":
-        return { label: t(event.kind === "call" ? "contactProfile.history.call" : "contactProfile.history.note"), text: event.body }
+        return { label: t("contactProfile.history.note"), text: event.body }
+      case "activity": {
+        // "Llamada: No atendió · 3 min — Le dejé mensaje"
+        const head = [event.outcome ? OUTCOME_LABEL[event.outcome] ?? event.outcome : null, event.durationMinutes ? `${event.durationMinutes} min` : null]
+          .filter(Boolean)
+          .join(" · ")
+        const text = [head, event.comment].filter(Boolean).join(" — ") || "—"
+        return { label: ACTIVITY_TYPE_LABEL[event.activityType] ?? event.activityType, text }
+      }
       case "task": {
         const type = event.taskType ? t(`contactProfile.taskTypes.${event.taskType}`) : null
         const assignee = event.assignee ? ` · ${t("contactProfile.history.assignee", { name: event.assignee })}` : ""
@@ -135,7 +147,7 @@ export function ContactHistoryList({ events, isLoading, error, emptyText, contac
               const { Icon, tone } = iconFor(event)
               const { label, text } = describe(event)
               return (
-                <li key={event.id} className="flex gap-2.5" data-testid="history-entry" data-type={event.type}>
+                <li key={event.id} className="flex gap-2.5" data-testid="history-entry" data-type={event.type === "activity" ? event.activityType : event.type}>
                   <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", tone)} aria-hidden="true">
                     <Icon className="size-3.5" />
                   </span>
