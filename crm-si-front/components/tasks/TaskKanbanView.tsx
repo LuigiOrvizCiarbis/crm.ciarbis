@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   DndContext,
   DragOverlay,
@@ -17,6 +17,7 @@ import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrate
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { Card } from "@/components/ui/card"
+import { HorizontalScrollbar } from "@/components/ui/horizontal-scrollbar"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -214,6 +215,7 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
   const [groupBy, setGroupBy] = useState<GroupBy>("status")
   const [localTasks, setLocalTasks] = useState(tasks)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const boardScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setLocalTasks(tasks)
@@ -465,7 +467,10 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveId(null)}
       >
-        <div className="flex gap-4 overflow-x-auto pb-4">
+        <div
+          ref={boardScrollRef}
+          className="flex gap-4 overflow-x-auto pb-4 md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden"
+        >
           {Object.entries(columns).map(([key, { title, tasks, color }]) => (
             <KanbanColumn
               key={key}
@@ -477,6 +482,9 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
             />
           ))}
         </div>
+
+        {/* Pegada al piso de la pantalla: la nativa queda al final de la columna más larga. */}
+        <HorizontalScrollbar targetRef={boardScrollRef} className="hidden md:block" />
 
         <DragOverlay>{activeTask ? <TaskCard task={activeTask} onMarkDone={handleMarkDone} /> : null}</DragOverlay>
       </DndContext>

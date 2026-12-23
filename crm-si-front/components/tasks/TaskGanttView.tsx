@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+
+import { HorizontalScrollbar } from "@/components/ui/horizontal-scrollbar"
 import type React from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -395,8 +397,9 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
       </div>
 
       {/* Gantt */}
-      <div className="border border-border rounded-lg bg-card overflow-hidden">
-        <div ref={scrollRef} className="overflow-x-auto">
+      {/* overflow-clip (no hidden): con hidden la barra de abajo no queda pegada al piso. */}
+      <div className="border border-border rounded-lg bg-card overflow-clip">
+        <div ref={scrollRef} className="overflow-x-auto md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden">
           <div className="relative" style={{ width: NAME_COLUMN_WIDTH + timelineWidth }}>
             {/* Encabezado: meses (o años) y unidades */}
             <div className="sticky top-0 z-20 bg-muted/50 border-b border-border">
@@ -571,6 +574,7 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
             </div>
           </div>
         </div>
+        <HorizontalScrollbar targetRef={scrollRef} className="hidden bg-card px-2 md:block" />
       </div>
 
       {/* Tareas sin fecha: no se pueden ubicar en el tiempo hasta asignarles una */}
