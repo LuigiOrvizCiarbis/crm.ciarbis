@@ -12,8 +12,10 @@ use App\Models\Opportunity;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
 use App\Models\User;
+use App\Support\ContactFieldRegistry;
 use Database\Seeders\Staging\MetricsDemo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /** La demo de Métricas del StagingSeeder se puede correr varias veces sin duplicar. */
@@ -61,10 +63,16 @@ class StagingMetricsDemoTest extends TestCase
         $second = MetricsDemo::seed($tenant->id, time());
 
         $fields = ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->get()->keyBy('key');
-        $this->assertSame('Tipos de clientes', $fields[MetricsDemo::FIELD_CUSTOMER_TYPE]->label);
+        // Tipo de cliente es el campo fijo con sus opciones de fábrica; la demo no crea uno propio.
+        $this->assertTrue($fields[MetricsDemo::FIELD_CUSTOMER_TYPE]->is_system);
+        $this->assertArrayNotHasKey(MetricsDemo::LEGACY_FIELD_CUSTOMER_TYPE, $fields->all());
+        $factory = ContactFieldRegistry::TIPO_CLIENTE_CHOICES;
+        Contact::withoutGlobalScopes()->where('tenant_id', $tenant->id)->get()
+            ->each(fn (Contact $contact) => isset($contact->custom_data[MetricsDemo::FIELD_CUSTOMER_TYPE])
+                && $this->assertContains($contact->custom_data[MetricsDemo::FIELD_CUSTOMER_TYPE], $factory));
         $this->assertSame('multi_select', $fields[MetricsDemo::FIELD_INTEREST]->type->value);
         // Los campos fijos de Contactos (is_system) los crea el tenant, no el demo.
-        $this->assertCount(2, $fields->reject(fn (ContactField $field) => $field->is_system));
+        $this->assertCount(1, $fields->reject(fn (ContactField $field) => $field->is_system));
 
         $this->assertSame(80, AdReferral::withoutGlobalScopes()->where('tenant_id', $tenant->id)->count());
         // Cada anuncio coincide con la plataforma de su canal.
@@ -83,5 +91,33 @@ class StagingMetricsDemoTest extends TestCase
         $this->assertSame(15, $first['demo_without_stage']);
         $this->assertGreaterThan(0, $first['demo_custom_values']);
         $this->assertSame(['demo_custom_values' => 0, 'demo_ad_referrals' => 0, 'demo_without_stage' => 0], $second);
+    }
+
+    public function test_merges_the_old_demo_customer_type_field_into_the_fixed_one(): void
+    {
+        $tenant = $this->createTenantWithRoles();
+        DB::table('contact_fields')->insert([
+            'tenant_id' => $tenant->id,
+            'key' => MetricsDemo::LEGACY_FIELD_CUSTOMER_TYPE,
+            'label' => 'Tipos de clientes',
+            'type' => 'select',
+            'options' => json_encode(['choices' => ['Minorista', 'Mayorista']]),
+            'is_required' => false,
+            'is_unique' => false,
+            'display_order' => 99,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $mapped = Contact::create(['tenant_id' => $tenant->id, 'name' => 'Viejo', 'source' => 'manual', 'custom_data' => [MetricsDemo::LEGACY_FIELD_CUSTOMER_TYPE => 'Minorista']]);
+        $kept = Contact::create(['tenant_id' => $tenant->id, 'name' => 'Con fijo', 'source' => 'manual', 'custom_data' => [
+            MetricsDemo::LEGACY_FIELD_CUSTOMER_TYPE => 'Mayorista',
+            MetricsDemo::FIELD_CUSTOMER_TYPE => 'Partner',
+        ]]);
+
+        MetricsDemo::seed($tenant->id, time());
+
+        $this->assertSame(['tipo_cliente' => 'Monotributista'], array_intersect_key($mapped->fresh()->custom_data, ['tipo_cliente' => 1, 'tipos_de_clientes' => 1]));
+        $this->assertSame(['tipo_cliente' => 'Partner'], array_intersect_key($kept->fresh()->custom_data, ['tipo_cliente' => 1, 'tipos_de_clientes' => 1]));
+        $this->assertFalse(DB::table('contact_fields')->where('tenant_id', $tenant->id)->where('key', MetricsDemo::LEGACY_FIELD_CUSTOMER_TYPE)->exists());
     }
 }

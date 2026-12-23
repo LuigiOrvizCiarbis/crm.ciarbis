@@ -54,6 +54,9 @@ interface TaskRange {
 const PX_PER_DAY: Record<ZoomLevel, number> = { day: 44, week: 18, month: 5 }
 const NAME_COLUMN_WIDTH = 256
 const ROW_HEIGHT = 48
+/** Debajo de este ancho los bordes para estirar van afuera de la barra: si no, tapan la zona para moverla. */
+const NARROW_BAR_WIDTH = 40
+const OUTER_HANDLE_WIDTH = 8
 const WEEK_OPTIONS = { weekStartsOn: 1 as const }
 
 // Clases literales (Tailwind no ve las armadas en runtime) y tinte + texto del
@@ -477,8 +480,9 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
                     ? format(shown.end, "d MMM", { locale: es })
                     : `${format(shown.start, "d MMM", { locale: es })} → ${format(shown.end, "d MMM", { locale: es })}`
 
+                const narrowBar = width < NARROW_BAR_WIDTH
                 return (
-                  <div key={task.id} className="flex border-b border-border/50 hover:bg-muted/20" style={{ height: ROW_HEIGHT }}>
+                  <div key={task.id} className="group/row flex border-b border-border/50 hover:bg-muted/20" style={{ height: ROW_HEIGHT }}>
                     <button
                       type="button"
                       onClick={() => setEditingTask(task)}
@@ -518,22 +522,40 @@ export function TaskGanttView({ tasks }: { tasks: Task[] }) {
                         {progress > 0 && (
                           <div className="absolute inset-y-0 left-0 bg-current opacity-15" style={{ width: `${progress * 100}%` }} />
                         )}
-                        {!isMeeting && (
+                        {!isMeeting && !narrowBar && (
                           <span
                             onPointerDown={(event) => startDrag(event, task, "start")}
-                            className="absolute inset-y-0 left-0 w-2 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-current/30"
+                            className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-current/30"
                           />
                         )}
                         <span className="relative px-2 text-xs font-medium truncate pointer-events-none">
                           {width > 70 ? task.name : ""}
                         </span>
-                        {!isMeeting && (
+                        {!isMeeting && !narrowBar && (
                           <span
                             onPointerDown={(event) => startDrag(event, task, "end")}
-                            className="absolute inset-y-0 right-0 w-2 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-current/30"
+                            className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize opacity-0 group-hover:opacity-100 bg-current/30"
                           />
                         )}
                       </div>
+                      {/* Barra angosta (1 día en semana/mes): toda la barra mueve y los
+                          bordes para estirar quedan afuera, visibles al pasar por la fila. */}
+                      {!isMeeting && narrowBar && (
+                        <>
+                          <span
+                            aria-hidden
+                            onPointerDown={(event) => startDrag(event, task, "start")}
+                            className="absolute top-3 h-6 w-2 rounded-l cursor-ew-resize opacity-0 group-hover/row:opacity-100 bg-muted-foreground/40 hover:bg-muted-foreground/70"
+                            style={{ left: left - OUTER_HANDLE_WIDTH - 1 }}
+                          />
+                          <span
+                            aria-hidden
+                            onPointerDown={(event) => startDrag(event, task, "end")}
+                            className="absolute top-3 h-6 w-2 rounded-r cursor-ew-resize opacity-0 group-hover/row:opacity-100 bg-muted-foreground/40 hover:bg-muted-foreground/70"
+                            style={{ left: left + width + 1 }}
+                          />
+                        </>
+                      )}
                       {isDragging && (
                         <span
                           className="absolute top-0 text-[10px] font-medium text-foreground bg-background/90 px-1 rounded pointer-events-none whitespace-nowrap"

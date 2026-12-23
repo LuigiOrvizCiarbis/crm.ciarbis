@@ -6,12 +6,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Datos de demo para las secciones de Métricas que el resto del seeder no
- * llena: dos campos personalizados de opción, chats que entraron por anuncios
+ * llena: el campo fijo Tipo de cliente y un campo propio (Rubro de interés), chats que entraron por anuncios
  * de Meta y oportunidades sin etapa.
  *
  * Idempotente: se puede correr sobre un tenant de staging ya sembrado y las
  * veces que haga falta sin duplicar nada.
- * - Los campos se buscan por key; si alguien los borró, se restauran.
+ * - Tipo de cliente es el campo fijo de Contactos (tipo_cliente) con sus opciones
+ *   de fábrica: la demo sólo carga valores. El campo viejo de la demo
+ *   ("Tipos de clientes", tipos_de_clientes) se une al fijo y se borra.
+ * - Rubro de interés se busca por key; si alguien lo borró, se restaura.
  * - A cada contacto se le carga un valor sólo si todavía no tiene uno para ese campo.
  * - Cada ad_referral lleva un dedupe_key fijo por conversación.
  * - Las oportunidades sin etapa se completan hasta llegar a TARGET_WITHOUT_STAGE.
@@ -21,8 +24,17 @@ use Illuminate\Support\Facades\DB;
  */
 final class MetricsDemo
 {
-    /** Keys propias de la demo: no chocan con los campos sugeridos por rubro (tipo_cliente, busca...). */
-    public const FIELD_CUSTOMER_TYPE = 'tipos_de_clientes';
+    /** Campo fijo de Contactos (ContactFieldRegistry): la demo usa sus opciones de fábrica. */
+    public const FIELD_CUSTOMER_TYPE = 'tipo_cliente';
+
+    /** Campo propio que creaba la demo antes de V5.14.3; se une a tipo_cliente. */
+    public const LEGACY_FIELD_CUSTOMER_TYPE = 'tipos_de_clientes';
+
+    /** Valores viejos que no son opciones de fábrica => opción de fábrica equivalente. */
+    private const LEGACY_CUSTOMER_TYPE_MAP = [
+        'Minorista' => 'Monotributista',
+        'Empresa' => 'Responsable Inscripto',
+    ];
 
     public const FIELD_INTEREST = 'rubro_de_interes';
 
@@ -36,10 +48,13 @@ final class MetricsDemo
 
     /** valor => peso sobre 100; lo que sobra queda sin valor. */
     private const CUSTOMER_TYPES = [
-        'Consumidor final' => 40,
-        'Minorista' => 22,
-        'Mayorista' => 12,
-        'Empresa' => 8,
+        'Consumidor final' => 34,
+        'Monotributista' => 14,
+        'Responsable Inscripto' => 12,
+        'Mayorista' => 10,
+        'e-commerce' => 6,
+        'Distribuidor' => 5,
+        'Partner' => 3,
     ];
 
     private const INTERESTS = ['Electrodomésticos', 'Climatización', 'Muebles', 'Colchones', 'Tecnología'];
@@ -79,7 +94,6 @@ final class MetricsDemo
         $order = (int) DB::table('contact_fields')->where('tenant_id', $tenantId)->max('display_order');
 
         $fields = [
-            self::FIELD_CUSTOMER_TYPE => ['Tipos de clientes', 'select', array_keys(self::CUSTOMER_TYPES)],
             self::FIELD_INTEREST => ['Rubro de interés', 'multi_select', self::INTERESTS],
         ];
         foreach ($fields as $key => [$label, $type, $choices]) {
@@ -110,6 +124,15 @@ final class MetricsDemo
                     $data = is_array($data) ? $data : [];
                     $changed = false;
 
+                    if (array_key_exists(self::LEGACY_FIELD_CUSTOMER_TYPE, $data)) {
+                        $legacy = $data[self::LEGACY_FIELD_CUSTOMER_TYPE];
+                        unset($data[self::LEGACY_FIELD_CUSTOMER_TYPE]);
+                        if (! array_key_exists(self::FIELD_CUSTOMER_TYPE, $data) && is_string($legacy) && $legacy !== '') {
+                            $data[self::FIELD_CUSTOMER_TYPE] = self::LEGACY_CUSTOMER_TYPE_MAP[$legacy] ?? $legacy;
+                        }
+                        $changed = true;
+                    }
+
                     if (! array_key_exists(self::FIELD_CUSTOMER_TYPE, $data)) {
                         $type = self::weighted(self::roll("type|{$contact->id}"), self::CUSTOMER_TYPES);
                         if ($type !== null) {
@@ -133,6 +156,9 @@ final class MetricsDemo
                     }
                 }
             });
+
+        // El duplicado viejo ya no tiene valores: se borra.
+        DB::table('contact_fields')->where('tenant_id', $tenantId)->where('key', self::LEGACY_FIELD_CUSTOMER_TYPE)->delete();
 
         return $updated;
     }
