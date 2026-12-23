@@ -108,6 +108,9 @@ interface FormState {
   type: FieldType
   choices: string
   choiceColors: Record<string, string>
+  /** Opciones de fábrica (campo fijo): fuera del textarea, solo se activan o desactivan. */
+  lockedChoices: string[]
+  disabledChoices: string[]
   currency: CurrencyCode
   is_required: boolean
   is_unique: boolean
@@ -121,6 +124,8 @@ const emptyForm: FormState = {
   type: "text",
   choices: "",
   choiceColors: {},
+  lockedChoices: [],
+  disabledChoices: [],
   currency: DEFAULT_CURRENCY,
   is_required: false,
   is_unique: false,
@@ -202,11 +207,14 @@ export function FieldsCard() {
 
   const openEdit = (field: FieldRecord) => {
     setEditing(field)
+    const lockedChoices = "locked_choices" in field ? (field.locked_choices ?? []) : []
     setForm({
       label: field.label,
       type: field.type,
-      choices: (field.options?.choices ?? []).join("\n"),
+      choices: (field.options?.choices ?? []).filter((choice) => !lockedChoices.includes(choice)).join("\n"),
       choiceColors: field.options?.choice_colors ?? {},
+      lockedChoices,
+      disabledChoices: (field.options as { disabled_choices?: string[] } | null)?.disabled_choices ?? [],
       is_required: field.is_required,
       is_unique: field.is_unique,
       currency: resolveCurrency(field.options?.currency),
@@ -221,7 +229,7 @@ export function FieldsCard() {
     e.preventDefault()
     if (!form.label.trim()) return
     if (needsOptions(form.type)) {
-      const parsed = form.choices.split("\n").map((c) => c.trim()).filter(Boolean)
+      const parsed = [...form.lockedChoices, ...form.choices.split("\n").map((c) => c.trim()).filter(Boolean)]
       if (parsed.length === 0) {
         addToast({ type: "error", title: t("fields.errors.optionsRequired") })
         return
@@ -239,7 +247,8 @@ export function FieldsCard() {
     }
 
     setSaving(true)
-    const choices = form.choices.split("\n").map((c) => c.trim()).filter(Boolean)
+    const ownChoices = form.choices.split("\n").map((c) => c.trim()).filter((c) => c && !form.lockedChoices.includes(c))
+    const choices = [...form.lockedChoices, ...ownChoices]
     const choice_colors = Object.fromEntries(
       choices.map((choice, index) => [choice, form.choiceColors[choice] ?? OPTION_COLORS[index % OPTION_COLORS.length]]),
     )
@@ -250,7 +259,9 @@ export function FieldsCard() {
           options: editing.type === "repeater"
             ? { fields: form.repeaterFields, min_items: form.min_items, max_items: form.max_items }
             : isCurrency(editing.type) ? { currency: form.currency }
-            : needsOptions(editing.type) ? { choices, choice_colors } : null,
+            : needsOptions(editing.type)
+              ? form.lockedChoices.length > 0 ? { choices, choice_colors, disabled_choices: form.disabledChoices } : { choices, choice_colors }
+              : null,
           is_required: form.is_required,
           is_unique: isRepeater(form.type) ? false : form.is_unique,
         })
@@ -455,9 +466,42 @@ export function FieldsCard() {
               ) : null}
             </div>
 
+            {needsOptions(form.type) && form.lockedChoices.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">{t("fields.factoryChoices")}</p>
+                <p className="text-xs text-muted-foreground">{t("fields.factoryChoicesHint")}</p>
+                <ul className="space-y-1.5">
+                  {form.lockedChoices.map((choice, index) => {
+                    const active = !form.disabledChoices.includes(choice)
+                    const color = form.choiceColors[choice] ?? OPTION_COLORS[index % OPTION_COLORS.length]
+                    return (
+                      <li key={choice} className={cn("flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5", !active && "opacity-60")}>
+                        <input
+                          type="color"
+                          value={color}
+                          onChange={(e) => setForm((f) => ({ ...f, choiceColors: { ...f.choiceColors, [choice]: e.target.value } }))}
+                          aria-label={t("fields.optionColor", { option: choice })}
+                          className="size-7 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-sm">{choice}</span>
+                        <Switch
+                          checked={active}
+                          onCheckedChange={(on) => setForm((f) => ({
+                            ...f,
+                            disabledChoices: on ? f.disabledChoices.filter((c) => c !== choice) : [...f.disabledChoices, choice],
+                          }))}
+                          aria-label={t("fields.factoryChoiceActive", { option: choice })}
+                        />
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ) : null}
+
             {needsOptions(form.type) ? (
               <div className="space-y-2">
-                <Label htmlFor="cf-choices">{t("fields.options")}</Label>
+                <Label htmlFor="cf-choices">{form.lockedChoices.length > 0 ? t("fields.ownChoices") : t("fields.options")}</Label>
                 <textarea
                   id="cf-choices"
                   className="w-full min-h-24 rounded-md border border-input bg-background px-3 py-2 text-sm"

@@ -80,7 +80,10 @@ interface CustomFieldInputProps {
 
 export function CustomFieldInput({ field, value, onChange, disabled, className, autoOpen, onPickerClose, compact }: CustomFieldInputProps) {
   const id = `cf-${field.key}`
-  const choices = field.options?.choices ?? []
+  // Las opciones desactivadas no se ofrecen, salvo la que el contacto ya tiene.
+  const disabledChoices = field.options?.disabled_choices ?? []
+  const choices = (field.options?.choices ?? []).filter((choice) =>
+    !disabledChoices.includes(choice) || (Array.isArray(value) ? value.includes(choice) : value === choice))
 
   const handleText = (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)
   const handleNumber = (e: React.ChangeEvent<HTMLInputElement>) => {

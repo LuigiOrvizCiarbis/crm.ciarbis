@@ -3443,6 +3443,10 @@
     "optionsPlaceholder": "S\nM\nL",
     "optionColor": "Color for option {option}",
     "optionsColorHint": "Choose a color to identify each option in the selector.",
+    "factoryChoices": "Built-in options",
+    "factoryChoicesHint": "They can't be deleted or renamed. Turn off the ones you don't use: they won't be offered when editing a contact, and contacts that already have one keep it.",
+    "factoryChoiceActive": "{option} active",
+    "ownChoices": "Your own options (one per line)",
     "suggested": {
       "title": "Suggested",
       "subtitle": "Ready-made fields by industry. Add them with one click and edit them like any other: rename, remove or add options.",

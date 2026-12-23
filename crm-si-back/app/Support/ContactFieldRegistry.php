@@ -6,6 +6,18 @@ use App\Enums\ContactFieldType;
 
 class ContactFieldRegistry
 {
+    /** Opciones de fábrica de Tipo de cliente, en este orden. */
+    public const TIPO_CLIENTE_CHOICES = [
+        'Consumidor final',
+        'Responsable Inscripto',
+        'Monotributista',
+        'Mayorista',
+        'e-commerce',
+        'Distribuidor',
+        'Partner',
+        'Sin categoría',
+    ];
+
     /**
      * Slugs that cannot be used as custom field keys (reserved for system columns
      * and well-known fields).
@@ -52,7 +64,8 @@ class ContactFieldRegistry
                 'key' => 'tipo_cliente',
                 'label' => 'Tipo de cliente',
                 'type' => ContactFieldType::Select->value,
-                'options' => ['choices' => ['Particular', 'Empresa', 'Revendedor']],
+                // De fábrica: se desactivan pero no se borran (FixedFieldChoices). El tenant suma las suyas.
+                'options' => ['choices' => self::TIPO_CLIENTE_CHOICES],
             ],
         ];
     }
