@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { useTheme } from "next-themes"
 import { create } from "zustand"
 
 import type { ConversationView } from "@/data/types"
@@ -11,8 +12,10 @@ import {
   bubbleStyles,
   EMPTY_APPEARANCE,
   resolveAppearance,
+  withTemplate,
   type AppearanceContext,
   type AppearanceDraft,
+  type AppearanceTheme,
   type BubbleStyles,
   type ChatAppearance,
   type ChatAppearanceRule,
@@ -27,8 +30,14 @@ interface ChatAppearanceState {
   context: AppearanceContext
   /** Edición en curso desde "Apariencia": se ve en vivo y se descarta si no se guarda. */
   draft: AppearanceDraft | null
+  /** Tema de la app en pantalla: las reglas y la Plantilla WP son de un tema. */
+  theme: AppearanceTheme
 
-  /** Derivados: chat abierto (con la edición encima) y panel vacío (vista + general). */
+  /**
+   * Derivados: chat abierto (con la edición encima) y panel vacío (vista + general), con la
+   * Plantilla WP debajo. `chatOwn` es sólo lo elegido (null = por defecto), para el editor.
+   */
+  chatOwn: ChatAppearance
   chat: ChatAppearance
   panel: ChatAppearance
   bubbles: BubbleStyles
@@ -37,6 +46,7 @@ interface ChatAppearanceState {
   setRules: (rules: ChatAppearanceRule[]) => void
   setContext: (context: AppearanceContext) => void
   setDraft: (draft: AppearanceDraft | null) => void
+  setTheme: (theme: AppearanceTheme) => void
 }
 
 const EMPTY_CONTEXT: AppearanceContext = { conversationId: null, channelId: null, view: null }
@@ -47,12 +57,14 @@ function same<T>(a: T, b: T): boolean {
 
 /** Recalcula los derivados conservando las referencias que no cambiaron (menos re-renders de burbujas). */
 function derive(
-  state: Pick<ChatAppearanceState, "rules" | "context" | "draft" | "chat" | "panel" | "bubbles">,
-): Pick<ChatAppearanceState, "chat" | "panel" | "bubbles"> {
-  const chat = applyDraft(resolveAppearance(state.rules, state.context), state.draft)
-  const panel = resolveAppearance(state.rules, { view: state.context.view })
+  state: Pick<ChatAppearanceState, "rules" | "context" | "draft" | "theme" | "chatOwn" | "chat" | "panel" | "bubbles">,
+): Pick<ChatAppearanceState, "chatOwn" | "chat" | "panel" | "bubbles"> {
+  const chatOwn = applyDraft(resolveAppearance(state.rules, state.context, state.theme), state.draft)
+  const chat = withTemplate(chatOwn, state.theme)
+  const panel = withTemplate(resolveAppearance(state.rules, { view: state.context.view }, state.theme), state.theme)
   const bubbles = bubbleStyles(chat)
   return {
+    chatOwn: same(chatOwn, state.chatOwn) ? state.chatOwn : chatOwn,
     chat: same(chat, state.chat) ? state.chat : chat,
     panel: same(panel, state.panel) ? state.panel : panel,
     bubbles: same(bubbles, state.bubbles) ? state.bubbles : bubbles,
@@ -68,9 +80,18 @@ export const useChatAppearanceStore = create<ChatAppearanceState>((set, get) => 
   workspaceId: null,
   context: EMPTY_CONTEXT,
   draft: null,
-  chat: EMPTY_APPEARANCE,
-  panel: EMPTY_APPEARANCE,
-  bubbles: {},
+  theme: "light",
+  chatOwn: EMPTY_APPEARANCE,
+  ...derive({
+    rules: [],
+    context: EMPTY_CONTEXT,
+    draft: null,
+    theme: "light",
+    chatOwn: EMPTY_APPEARANCE,
+    chat: EMPTY_APPEARANCE,
+    panel: EMPTY_APPEARANCE,
+    bubbles: {},
+  }),
 
   load: (force = false) => {
     const workspaceId = getWorkspaceId()
@@ -105,6 +126,12 @@ export const useChatAppearanceStore = create<ChatAppearanceState>((set, get) => 
   },
 
   setDraft: (draft) => set((current) => ({ draft, ...derive({ ...current, draft }) })),
+
+  setTheme: (theme) => {
+    if (theme === get().theme) return
+    // Lo que se estaba editando era para el otro tema: se descarta.
+    set((current) => ({ theme, draft: null, ...derive({ ...current, theme, draft: null }) }))
+  },
 }))
 
 /**
@@ -117,7 +144,13 @@ export function useChatAppearanceContext(
   view: ConversationView,
 ) {
   const setContext = useChatAppearanceStore((s) => s.setContext)
+  const setTheme = useChatAppearanceStore((s) => s.setTheme)
   const load = useChatAppearanceStore((s) => s.load)
+  const { resolvedTheme } = useTheme()
+
+  useEffect(() => {
+    setTheme(resolvedTheme === "dark" ? "dark" : "light")
+  }, [setTheme, resolvedTheme])
 
   useEffect(() => {
     void load()

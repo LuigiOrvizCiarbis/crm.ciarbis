@@ -227,6 +227,36 @@ class ChatAppearanceTest extends TestCase
         ])->assertOk()->assertJsonCount(2, 'data');
     }
 
+    public function test_rules_are_kept_per_theme_and_reset_only_touches_that_theme(): void
+    {
+        [$owner] = $this->userWithRole('Owner');
+        Sanctum::actingAs($owner);
+
+        // Sin tema (clientes viejos) se guarda para claro.
+        $this->putJson('/api/chat-appearance', [
+            'layer' => 'user', 'scopes' => [['type' => 'general']],
+            'appearance' => ['background_color' => '#eee7dd'],
+        ])->assertOk()->assertJsonPath('data.0.theme', 'light');
+
+        $this->putJson('/api/chat-appearance', [
+            'layer' => 'user', 'theme' => 'dark', 'scopes' => [['type' => 'general']],
+            'appearance' => ['background_color' => '#111827'],
+        ])->assertOk()->assertJsonCount(2, 'data');
+
+        $rules = ChatAppearanceRule::withoutGlobalScopes()->where('user_id', $owner->id)->pluck('background_color', 'theme');
+        $this->assertSame('#eee7dd', $rules['light']);
+        $this->assertSame('#111827', $rules['dark']);
+
+        $this->postJson('/api/chat-appearance/reset', [
+            'layer' => 'user', 'theme' => 'dark', 'scopes' => [['type' => 'general']],
+        ])->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.theme', 'light');
+
+        $this->putJson('/api/chat-appearance', [
+            'layer' => 'user', 'theme' => 'sepia', 'scopes' => [['type' => 'general']],
+            'appearance' => ['background_color' => '#111827'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('theme');
+    }
+
     public function test_uploaded_background_is_stored_per_tenant_and_only_own_paths_are_accepted(): void
     {
         Storage::fake('public');

@@ -9,10 +9,14 @@ import type { ConversationView } from "@/data/types"
  * (la fija un Owner/Admin) y la propia del usuario. Acá se resuelve, por propiedad,
  * cuál gana: el alcance más específico (chat > canal > vista > general) y, en el
  * mismo alcance, la del usuario sobre la de la empresa.
+ *
+ * Cada regla es de un tema (claro u oscuro): lo elegido mirando en claro no se aplica
+ * en oscuro. Lo que ninguna regla define sale de la "Plantilla WP" de ese tema.
  */
 
 export type AppearanceScopeType = "chat" | "channel" | "view" | "general"
 export type AppearanceLayer = "user" | "tenant"
+export type AppearanceTheme = "light" | "dark"
 
 /** Vistas que admiten apariencia propia ("Por revisar" son mails, no chats). */
 export const APPEARANCE_VIEWS = ["inbox", "unread", "waiting", "priority", "delayed", "archived"] as const
@@ -30,6 +34,8 @@ export interface ChatAppearanceRule {
   layer: AppearanceLayer
   scope_type: AppearanceScopeType
   scope_value: string | null
+  /** Tema de la regla; las viejas sin tema son de claro. */
+  theme?: AppearanceTheme
   incoming_bubble: string | null
   outgoing_bubble: string | null
   background_color: string | null
@@ -82,8 +88,42 @@ function ruleBackground(rule: ChatAppearanceRule): BackgroundChoice | null {
   return null
 }
 
+/**
+ * "Plantilla WP": la apariencia predeterminada de todas las cuentas, una por tema.
+ * Es la base cuando nadie eligió nada y se puede volver a ella con un clic desde Apariencia.
+ */
+export const WP_TEMPLATE: Record<AppearanceTheme, ChatAppearance> = {
+  light: {
+    incoming_bubble: "#ffffff",
+    outgoing_bubble: "#d9fdd3",
+    background_color: "#eee7dd",
+    background: { kind: "preset", preset: "doodles" },
+  },
+  dark: {
+    incoming_bubble: "#102f5c",
+    outgoing_bubble: "#076e47",
+    background_color: "#111827",
+    background: { kind: "preset", preset: "doodles" },
+  },
+}
+
+/** Lo que ninguna regla definió, de la Plantilla WP del tema. */
+export function withTemplate(appearance: ChatAppearance, theme: AppearanceTheme): ChatAppearance {
+  const template = WP_TEMPLATE[theme]
+  return {
+    incoming_bubble: appearance.incoming_bubble ?? template.incoming_bubble,
+    outgoing_bubble: appearance.outgoing_bubble ?? template.outgoing_bubble,
+    background_color: appearance.background_color ?? template.background_color,
+    background: appearance.background ?? template.background,
+  }
+}
+
 /** Reglas que aplican al contexto, de la más específica a la más general. */
-export function matchingRules(rules: ChatAppearanceRule[], context: Partial<AppearanceContext>): ChatAppearanceRule[] {
+export function matchingRules(
+  rules: ChatAppearanceRule[],
+  context: Partial<AppearanceContext>,
+  theme: AppearanceTheme = "light",
+): ChatAppearanceRule[] {
   const levels: [AppearanceScopeType, string | null][] = []
   if (context.conversationId != null) levels.push(["chat", String(context.conversationId)])
   if (context.channelId != null) levels.push(["channel", String(context.channelId)])
@@ -95,7 +135,10 @@ export function matchingRules(rules: ChatAppearanceRule[], context: Partial<Appe
     for (const layer of ["user", "tenant"] as const) {
       const rule = rules.find(
         (candidate) =>
-          candidate.layer === layer && candidate.scope_type === type && (candidate.scope_value ?? null) === value,
+          candidate.layer === layer &&
+          (candidate.theme ?? "light") === theme &&
+          candidate.scope_type === type &&
+          (candidate.scope_value ?? null) === value,
       )
       if (rule) ordered.push(rule)
     }
@@ -104,9 +147,13 @@ export function matchingRules(rules: ChatAppearanceRule[], context: Partial<Appe
 }
 
 /** Apariencia efectiva, propiedad por propiedad: la primera regla que la define gana. */
-export function resolveAppearance(rules: ChatAppearanceRule[], context: Partial<AppearanceContext>): ChatAppearance {
+export function resolveAppearance(
+  rules: ChatAppearanceRule[],
+  context: Partial<AppearanceContext>,
+  theme: AppearanceTheme = "light",
+): ChatAppearance {
   const result: ChatAppearance = { ...EMPTY_APPEARANCE }
-  for (const rule of matchingRules(rules, context)) {
+  for (const rule of matchingRules(rules, context, theme)) {
     result.incoming_bubble ??= rule.incoming_bubble
     result.outgoing_bubble ??= rule.outgoing_bubble
     result.background_color ??= rule.background_color
@@ -178,6 +225,17 @@ export interface BubbleStyles {
 }
 
 /**
+ * Palomitas (enviado, entregado, leído) sobre el globo enviado: siguen al texto, claras
+ * sobre un globo oscuro y oscuras sobre uno claro. Leído conserva un tinte azul para
+ * distinguirse de entregado.
+ */
+function statusTickColors(fg: string): { status: string; read: string } {
+  return fg === LIGHT_TEXT
+    ? { status: "rgb(255 255 255 / 0.75)", read: "#bfe3ff" }
+    : { status: "rgb(17 24 39 / 0.6)", read: "#0b57d0" }
+}
+
+/**
  * Variables que la burbuja pisa en su propio elemento: el enviado usa bg-primary y
  * text-primary-foreground (y sus hijos "onAccent" también), el recibido bg-muted.
  */
@@ -188,6 +246,8 @@ export function bubbleStyles(appearance: ChatAppearance): BubbleStyles {
     styles.outgoing = {
       "--primary": appearance.outgoing_bubble,
       "--primary-foreground": fg,
+      "--message-status-on-primary": statusTickColors(fg).status,
+      "--message-read-on-primary": statusTickColors(fg).read,
     } as CSSProperties
   }
   if (appearance.incoming_bubble) {
@@ -269,10 +329,10 @@ export const BACKGROUND_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"]
 
 /** Colores sugeridos (además del selector libre). */
 export const BUBBLE_SWATCHES = [
-  "#dcf8c6", "#d9fdd3", "#e0f2fe", "#ede9fe", "#fde68a", "#fecdd3",
-  "#2563eb", "#0d9488", "#16a34a", "#7c3aed", "#db2777", "#1f2937",
+  "#ffffff", "#dcf8c6", "#d9fdd3", "#e0f2fe", "#ede9fe", "#fde68a", "#fecdd3",
+  "#102f5c", "#076e47", "#2563eb", "#0d9488", "#7c3aed", "#db2777", "#1f2937",
 ]
 export const BACKGROUND_SWATCHES = [
-  "#efeae2", "#f1f5f9", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
+  "#eee7dd", "#efeae2", "#f1f5f9", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
   "#0b141a", "#111827", "#172554", "#022c22", "#3b0764", "#1c1917",
 ]

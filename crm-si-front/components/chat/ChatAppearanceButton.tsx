@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react"
-import { ArrowLeft, Ban, Check, ImagePlus, Loader2, Palette, RotateCcw } from "lucide-react"
+import { ArrowLeft, Ban, Check, ImagePlus, Loader2, Palette, RotateCcw, Sparkles } from "lucide-react"
 
 import { ChatBackgroundLayers } from "@/components/chat/ChatPanelBackground"
 import { useToast } from "@/components/Toast"
@@ -28,6 +28,7 @@ import {
   EMPTY_APPEARANCE,
   HEX_COLOR,
   MAX_BACKGROUND_IMAGE_BYTES,
+  WP_TEMPLATE,
   type AppearanceDraft,
   type AppearanceLayer,
   type BackgroundChoice,
@@ -146,7 +147,10 @@ export function ChatAppearanceButton({ className }: { className?: string }) {
   const { t } = useTranslation()
   const { addToast } = useToast()
   const context = useChatAppearanceStore((s) => s.context)
-  const effective = useChatAppearanceStore((s) => s.chat)
+  // Lo elegido (null = por defecto) y lo que se ve, con la Plantilla WP debajo.
+  const effective = useChatAppearanceStore((s) => s.chatOwn)
+  const shown = useChatAppearanceStore((s) => s.chat)
+  const theme = useChatAppearanceStore((s) => s.theme)
   const draft = useChatAppearanceStore((s) => s.draft)
   const canManageTenant = useChatAppearanceStore((s) => s.canManageTenant)
   const setDraft = useChatAppearanceStore((s) => s.setDraft)
@@ -248,8 +252,8 @@ export function ChatAppearanceButton({ className }: { className?: string }) {
     try {
       const rules =
         step === "reset"
-          ? await resetChatAppearance(layer, selectedScopes())
-          : await saveChatAppearance(layer, selectedScopes(), draftToPayload(draft ?? {}))
+          ? await resetChatAppearance(layer, selectedScopes(), theme)
+          : await saveChatAppearance(layer, selectedScopes(), draftToPayload(draft ?? {}), theme)
       setDraft(null)
       setRules(rules)
       setOpen(false)
@@ -267,9 +271,18 @@ export function ChatAppearanceButton({ className }: { className?: string }) {
 
   const backgroundPreview = (background: BackgroundChoice | null): ChatAppearance => ({
     ...EMPTY_APPEARANCE,
-    background_color: effective.background_color,
+    background_color: shown.background_color,
     background,
   })
+
+  // Un clic: la Plantilla WP del tema en pantalla, en vivo; se guarda como cualquier cambio.
+  const template = WP_TEMPLATE[theme]
+  const isTemplate =
+    shown.incoming_bubble === template.incoming_bubble &&
+    shown.outgoing_bubble === template.outgoing_bubble &&
+    shown.background_color === template.background_color &&
+    sameBackground(shown.background, template.background)
+  const applyTemplate = () => update({ ...template })
 
   const scopeCheckbox = (key: string, label: string, hint?: string) => (
     <label key={key} className="flex cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent/60">
@@ -307,9 +320,37 @@ export function ChatAppearanceButton({ className }: { className?: string }) {
           <>
             <div className="border-b border-border px-4 py-3">
               <h2 className="text-sm font-semibold">{t("chats.appearance.title")}</h2>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{t("chats.appearance.hint")}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {t(theme === "dark" ? "chats.appearance.themeDark" : "chats.appearance.themeLight")} {t("chats.appearance.hint")}
+              </p>
             </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
+              <button
+                type="button"
+                onClick={applyTemplate}
+                aria-pressed={isTemplate}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  isTemplate && "border-primary bg-primary/5",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="relative isolate flex h-10 w-14 shrink-0 flex-col justify-center gap-1 overflow-hidden rounded-md border border-black/10 px-1.5 dark:border-white/15"
+                >
+                  <ChatBackgroundLayers appearance={template} className="-z-10" />
+                  <span className="h-2 w-7 rounded-sm" style={{ backgroundColor: template.incoming_bubble ?? undefined }} />
+                  <span className="ml-auto h-2 w-7 rounded-sm" style={{ backgroundColor: template.outgoing_bubble ?? undefined }} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                    <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                    {t("chats.appearance.wpTemplate")}
+                  </span>
+                  <span className="block text-[11px] text-muted-foreground">{t("chats.appearance.wpTemplateHint")}</span>
+                </span>
+                {isTemplate && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+              </button>
               <ColorRow
                 label={t("chats.appearance.incoming")}
                 value={effective.incoming_bubble}
