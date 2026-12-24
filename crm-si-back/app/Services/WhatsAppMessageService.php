@@ -1452,10 +1452,11 @@ class WhatsAppMessageService
     }
 
     /**
-     * @param  bool  $broadcast  false al importar historial: miles de mensajes viejos
-     *                           harían recargar la bandeja a cada usuario conectado.
+     * @param  bool  $isHistory  Mensaje viejo importado: no se avisa en tiempo real (miles
+     *                           harían recargar cada bandeja) ni lo responde la IA. La
+     *                           ventana de 24 h no lo frena: created_at es el de la importación.
      */
-    private function createMessage(array $messageData, bool $broadcast = true): Message
+    private function createMessage(array $messageData, bool $isHistory = false): Message
     {
         $message = Message::create($messageData);
 
@@ -1502,11 +1503,10 @@ class WhatsAppMessageService
             }
         }
 
-        if ($broadcast) {
+        if (! $isHistory) {
             $this->broadcastNewMessage($message, $messageData['tenant_id']);
+            $this->maybeDispatchAiReply($message);
         }
-
-        $this->maybeDispatchAiReply($message);
 
         return $message;
     }
@@ -2065,7 +2065,7 @@ class WhatsAppMessageService
                 'sent_from_native_app' => $isOutbound,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
-            ], broadcast: false);
+            ], isHistory: true);
 
             return 'created';
         }
@@ -2098,7 +2098,7 @@ class WhatsAppMessageService
             return 'updated';
         }
 
-        $this->createMessage($attributes, broadcast: false);
+        $this->createMessage($attributes, isHistory: true);
 
         return 'created';
     }
