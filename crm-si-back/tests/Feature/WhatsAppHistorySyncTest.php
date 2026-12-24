@@ -6,6 +6,9 @@ use App\Enums\ChannelType;
 use App\Enums\MessageDirection;
 use App\Enums\SenderType;
 use App\Enums\UserRole;
+use App\Events\HistorySyncCompleted;
+use App\Events\MessageSent;
+use App\Events\TenantMessageReceived;
 use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -14,6 +17,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WhatsAppConfig;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 /**
@@ -372,6 +376,58 @@ class WhatsAppHistorySyncTest extends TestCase
             $config->fresh()->contact_history_sync_messages_count,
             'el contador expuesto en /configuracion debe reflejar mensajes creados, no procesados'
         );
+    }
+
+    /**
+     * Incidente real (2026-12-22): importar ~25.000 mensajes emitía un evento
+     * por mensaje, cada bandeja abierta recalculaba sus contadores y la base se
+     * saturaba para todos los tenants. Se avisa una sola vez, al terminar.
+     */
+    public function test_import_broadcasts_only_once_when_the_sync_completes(): void
+    {
+        Event::fake([MessageSent::class, TenantMessageReceived::class, HistorySyncCompleted::class]);
+        [$tenant, $config] = $this->createChannelWithConfig();
+
+        $chunk = fn (string $id, string $type, int $progress) => $this->historyPayload($config, [[
+            'metadata' => ['phase' => 0, 'chunk_order' => 1, 'progress' => $progress],
+            'threads' => [['id' => '16505551234', 'messages' => [[
+                'from' => '16505551234',
+                'id' => $id,
+                'timestamp' => (string) now()->timestamp,
+                'type' => $type,
+                'text' => ['body' => 'mensaje viejo'],
+                'history_context' => ['status' => 'READ'],
+            ]]]],
+        ]]);
+
+        $this->postJson(self::WEBHOOK, $chunk('wamid.FIRST', 'text', 50))->assertOk();
+        Event::assertNotDispatched(HistorySyncCompleted::class);
+
+        $lastChunk = $chunk('wamid.LAST', 'media_placeholder', 100);
+        $this->postJson(self::WEBHOOK, $lastChunk)->assertOk();
+        $this->postJson(self::WEBHOOK, $lastChunk)->assertOk();
+
+        $this->assertSame(2, Message::count());
+        Event::assertNotDispatched(MessageSent::class);
+        Event::assertNotDispatched(TenantMessageReceived::class);
+        Event::assertDispatchedTimes(HistorySyncCompleted::class, 1);
+        Event::assertDispatched(
+            HistorySyncCompleted::class,
+            fn (HistorySyncCompleted $event) => $event->tenantId === $tenant->id && $event->importedCount === 2,
+        );
+    }
+
+    public function test_failed_completion_broadcast_keeps_the_sync_completed(): void
+    {
+        [, $config] = $this->createChannelWithConfig();
+        Event::listen(HistorySyncCompleted::class, fn () => throw new \RuntimeException('Reverb caído'));
+
+        $this->postJson(self::WEBHOOK, $this->historyPayload($config, [[
+            'metadata' => ['phase' => 0, 'chunk_order' => 1, 'progress' => 100],
+            'threads' => [],
+        ]]))->assertOk();
+
+        $this->assertSame(WhatsAppConfig::SYNC_COMPLETED, $config->fresh()->contact_history_sync_status);
     }
 
     /**
