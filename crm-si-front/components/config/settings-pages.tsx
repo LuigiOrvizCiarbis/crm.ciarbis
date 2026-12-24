@@ -21,6 +21,7 @@ import {
 
 import { AutomationsSettings } from "@/components/config/AutomationsSettings"
 import { BillingTemplatesCard } from "@/components/config/BillingTemplatesCard"
+import { BILLING_SETTINGS_UI_ENABLED } from "@/lib/features"
 import { BusinessVerificationCard } from "@/components/config/BusinessVerificationCard"
 import { ChannelPermissionsCard } from "@/components/config/ChannelPermissionsCard"
 import { ChannelsCard } from "@/components/config/ChannelsCard"
@@ -151,7 +152,7 @@ export function useSettingsPages(): SettingsGroupDefinition[] {
           { slug: "atajos", key: "shortcuts", icon: Zap, visible: true, render: () => <MessageHotkeysCard /> },
           { slug: "automatizaciones", key: "automations", icon: Workflow, visible: canViewAutomations, render: () => <AutomationsSettings /> },
           { slug: "formularios", key: "flows", icon: ClipboardList, visible: canViewFlows, render: () => <WhatsAppFlowsCard /> },
-          { slug: "cobranza", key: "billing", icon: BadgeDollarSign, visible: canManageBilling, render: () => <BillingTemplatesCard /> },
+          { slug: "cobranza", key: "billing", icon: BadgeDollarSign, visible: BILLING_SETTINGS_UI_ENABLED && canManageBilling, render: () => <BillingTemplatesCard /> },
         ],
       },
       {
