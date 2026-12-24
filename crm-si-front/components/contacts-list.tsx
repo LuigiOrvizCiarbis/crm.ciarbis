@@ -376,6 +376,9 @@ export function ContactsList({
   const canCustomizeColumns = tableSettings?.can_customize ?? false
   // Sólo los cambios hechos a mano se guardan (no la carga inicial ni los campos nuevos).
   const layoutDirtyRef = useRef(false)
+  // Sube cada vez que se aplica una vista guardada: la vista llega del servidor después de
+  // que los campos ya estaban cargados y pisaba las columnas nuevas (y dejaba las archivadas).
+  const [layoutVersion, setLayoutVersion] = useState(0)
   // La página restaurada sobrevive al "volver a la página 1" que dispara cambiar los criterios.
   const restoringRef = useRef(false)
 
@@ -392,6 +395,7 @@ export function ContactsList({
         : {},
     )
     setColumns(buildColumns(order, widths))
+    setLayoutVersion((version) => version + 1)
     return { order, widths, source }
   }, [])
 
@@ -458,7 +462,7 @@ export function ContactsList({
       if (actionsIndex === -1) return [...withLabels, ...additions]
       return [...withLabels.slice(0, actionsIndex), ...additions, ...withLabels.slice(actionsIndex)]
     })
-  }, [contactFieldsLoaded, customFieldColumns])
+  }, [contactFieldsLoaded, customFieldColumns, layoutVersion])
 
   // Guarda la vista propia (orden y anchos) un rato después del último cambio.
   useEffect(() => {
