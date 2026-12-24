@@ -35,7 +35,9 @@ class ScheduledMessageController extends Controller
                 ->where('status', ScheduledMessageStatus::Failed)
                 // updated_at es timestamptz: comparar en UTC. Ver HasTimezoneAwareDates.
                 ->where('updated_at', '>=', now()->utc()->subDays(self::FAILED_VISIBLE_DAYS))))
+            // Los que esperan respuesta no tienen hora: van en el orden en que se escribieron.
             ->orderBy('scheduled_for')
+            ->orderBy('id')
             ->get();
 
         return response()->json([

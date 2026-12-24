@@ -46,13 +46,38 @@ export function parseSlashCommand(value: string, cursorPos: number): SlashComman
  * Unknown variables collapse to an empty string.
  */
 export function expandHotkey(content: string, ctx: HotkeyExpansionContext): string {
-  const map: Record<string, string> = {
-    contact_name: ctx.contactName ?? "",
-    user_name: ctx.userName ?? "",
-    tenant_name: ctx.tenantName ?? "",
-  }
+  const map = variableMap(ctx)
 
   return content.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => {
     return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : ""
   })
+}
+
+/**
+ * Variables de los botones "+ Nombre / + Vendedor / + Empresa" (y las viejas de
+ * los atajos). A diferencia de expandHotkey, una variable desconocida o sin
+ * valor queda tal cual: el back la resuelve al enviar (App\Support\MessageVariables).
+ */
+export function expandMessageVariables(content: string, ctx: HotkeyExpansionContext): string {
+  const map = variableMap(ctx)
+
+  return content.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (token, key: string) => {
+    const value = Object.prototype.hasOwnProperty.call(map, key) ? map[key] : ""
+    return value !== "" ? value : token
+  })
+}
+
+function variableMap(ctx: HotkeyExpansionContext): Record<string, string> {
+  const contactName = ctx.contactName ?? ""
+  const userName = ctx.userName ?? ""
+  const tenantName = ctx.tenantName ?? ""
+
+  return {
+    contact_name: contactName,
+    user_name: userName,
+    tenant_name: tenantName,
+    nombre: contactName,
+    vendedor: userName,
+    empresa: tenantName,
+  }
 }

@@ -10,6 +10,7 @@ use App\Models\ContactField;
 use App\Support\ContactFieldRegistry;
 use App\Support\ExtractionPresetProvisioner;
 use App\Support\ExtractionPresetRegistry;
+use App\Support\FixedFieldChoices;
 use App\Support\RepeaterFieldSchema;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -85,6 +86,8 @@ class ContactFieldController extends Controller
             }
         } elseif (! $contactField->type->requiresOptions()) {
             unset($payload['options']);
+        } elseif (array_key_exists('options', $payload) && FixedFieldChoices::appliesTo($contactField)) {
+            $payload['options'] = FixedFieldChoices::normalizeUpdate($contactField, (array) $payload['options']);
         }
 
         $contactField->update($payload);
@@ -97,6 +100,9 @@ class ContactFieldController extends Controller
         if (! $request->user()?->can('contact_fields.manage')) {
             abort(403);
         }
+
+        // Los campos fijos (apellido, empresa, puesto…) se renombran pero no se borran.
+        abort_if($contactField->is_system, 422, 'Este campo es fijo: se puede renombrar pero no borrar.');
 
         $contactField->delete();
 
@@ -211,7 +217,9 @@ class ContactFieldController extends Controller
             'options' => $field->options,
             'is_required' => $field->is_required,
             'is_unique' => $field->is_unique,
-            'is_system' => false,
+            'is_system' => (bool) $field->is_system,
+            // Opciones de fábrica: no se borran ni renombran, se desactivan.
+            'locked_choices' => FixedFieldChoices::locked($field),
             'display_order' => $field->display_order,
             'created_at' => $field->created_at?->toIso8601String(),
             'updated_at' => $field->updated_at?->toIso8601String(),

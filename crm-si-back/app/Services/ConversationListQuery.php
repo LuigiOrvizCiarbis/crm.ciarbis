@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Enums\MessageDirection;
+use App\Models\ContactPriority;
 use App\Models\Conversation;
 use App\Models\User;
+use App\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rule;
 
@@ -24,7 +26,7 @@ class ConversationListQuery
     {
         $rules = [
             'awaiting_human' => 'sometimes|boolean',
-            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'archived', 'review'])],
+            'view' => ['sometimes', Rule::in(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived', 'review'])],
             'channel_ids' => ['sometimes', 'string', 'max:2000', 'regex:/^\d+(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail) {
                 if (substr_count((string) $value, ',') >= 200) {
                     $fail('channel_ids admite hasta 200 canales.');
@@ -34,8 +36,11 @@ class ConversationListQuery
             'tags' => 'sometimes|nullable|string',
             'stages' => 'sometimes|string|max:1000',
             'ads' => 'sometimes|string|max:2000',
+            'priorities' => 'sometimes|string|max:1000',
             'term' => 'sometimes|nullable|string|max:100',
             'exclude_term' => 'sometimes|nullable|string|max:100',
+            // Selector de Períodos sobre el último mensaje del chat (V5.28).
+            ...ReportPeriod::listRules(),
         ];
 
         return collect($rules)->mapWithKeys(fn ($rule, string $key) => [$prefix.$key => $rule])->all();
@@ -103,12 +108,27 @@ class ConversationListQuery
             $query->whereNot(fn (Builder $inner) => $this->matchTerm($inner, $excludedTerm));
         }
 
+        // Fecha del último mensaje, con el mismo COALESCE que ordena la bandeja
+        // (un chat sin mensajes cuenta desde que se creó). En la zona del tenant.
+        if (! in_array('periodo', $except, true)) {
+            ReportPeriod::applyRange($query, 'COALESCE(conversations.last_message_at, conversations.created_at)', ReportPeriod::listRange(
+                isset($params['periodo']) ? (string) $params['periodo'] : null,
+                $user->tenant,
+                isset($params['desde']) ? (string) $params['desde'] : null,
+                isset($params['hasta']) ? (string) $params['hasta'] : null,
+            ));
+        }
+
+        if ($this->filled($params, 'priorities') && ! in_array('priorities', $except, true)) {
+            $this->applyPriorityFilter($query, (string) $params['priorities'], $user);
+        }
+
         if ($this->filled($params, 'ads') && ! in_array('ads', $except, true)) {
             $this->applyAdFilter($query, (string) $params['ads']);
         }
 
         if ($this->filled($params, 'view') && ! in_array('view', $except, true)) {
-            $this->applyViewFilter($query, (string) $params['view']);
+            $this->applyViewFilter($query, (string) $params['view'], $user);
         }
 
         if (! in_array('stages', $except, true)) {
@@ -118,9 +138,30 @@ class ConversationListQuery
         return $query;
     }
 
-    /** Vistas de la bandeja; "Por revisar" muestra mails, no chats. */
-    public function applyViewFilter(Builder $query, string $view): void
+    /**
+     * Vistas de la bandeja; "Por revisar" muestra mails, no chats.
+     * Prioritarios y Demorados son filtros: el chat sigue en la bandeja.
+     * Demorados necesita al usuario (minutos de demora de su workspace).
+     */
+    public function applyViewFilter(Builder $query, string $view, ?User $user = null): void
     {
+        if ($view === 'priority') {
+            app(ConversationReplyState::class)->applyPriorityFilter($query);
+
+            return;
+        }
+
+        if ($view === 'delayed') {
+            if ($user === null) {
+                $query->whereRaw('1 = 0');
+
+                return;
+            }
+            app(ConversationReplyState::class)->applyDelayedFilter($query, $user->tenant->chatDelayMinutes());
+
+            return;
+        }
+
         if ($view === 'review') {
             $query->whereRaw('1 = 0');
 
@@ -179,6 +220,29 @@ class ConversationListQuery
                     ))))
             ->orWhereHas('whatsappGroup', fn (Builder $group) => $group->whereRaw($matches('subject'), [$pattern]))
             ->orWhereHas('channel', fn (Builder $channel) => $channel->whereRaw($matches('name'), [$pattern]));
+    }
+
+    /**
+     * `priorities=<id>,<id>`: prioridad del cliente del chat. Un contacto sin
+     * prioridad cuenta como «Baja», así que elegir Baja también trae a esos.
+     * Los grupos no tienen contacto: no entran.
+     */
+    private function applyPriorityFilter(Builder $query, string $priorities, User $user): void
+    {
+        $ids = array_values(array_map('intval', array_filter($this->splitTokens($priorities), 'ctype_digit')));
+        if ($ids === []) {
+            return;
+        }
+
+        $includesLow = ContactPriority::query()
+            ->where('tenant_id', $user->tenant_id)
+            ->whereIn('id', $ids)
+            ->where('system_key', 'baja')
+            ->exists();
+
+        $query->whereHas('contact', fn (Builder $contact) => $contact->where(fn (Builder $inner) => $inner
+            ->whereIn('priority_id', $ids)
+            ->when($includesLow, fn (Builder $low) => $low->orWhereNull('priority_id'))));
     }
 
     /** `ads=any,<ad_id>`: el chat vino de algún anuncio, o de alguno de esos. */

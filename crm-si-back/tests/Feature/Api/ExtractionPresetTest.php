@@ -194,6 +194,7 @@ class ExtractionPresetTest extends TestCase
     private function admin(): User
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
         $user = User::factory()->create(['tenant_id' => $tenant->id]);
         app(PermissionRegistrar::class)->setPermissionsTeamId($tenant->id);
         $user->assignRole('Admin');

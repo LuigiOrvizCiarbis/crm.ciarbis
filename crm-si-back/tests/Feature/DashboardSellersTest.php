@@ -131,6 +131,48 @@ class DashboardSellersTest extends TestCase
         $this->assertSame(2, $this->row($monthly, $this->juan)['attended']);
     }
 
+    public function test_replied_and_initiated_split_who_started_the_contact(): void
+    {
+        // Cliente escribe, Juan responde en dos mensajes seguidos: una Respondida, no una Emitida.
+        $a = $this->makeConversation($this->juan);
+        $this->message($a, 'contact', 'inbound', '2026-11-03 09:00:00');
+        $this->message($a, 'user', 'outbound', '2026-11-03 09:10:00', $this->juan);
+        $this->message($a, 'user', 'outbound', '2026-11-03 09:12:00', $this->juan);
+        // Tres horas después, sin que el cliente escriba: seguimiento dentro de las 24 h = Emitida.
+        $this->message($a, 'user', 'outbound', '2026-11-03 12:30:00', $this->juan);
+
+        // Juan escribe primero (plantilla o saludo automático, sin mensaje del cliente): Emitida.
+        $b = $this->makeConversation($this->juan);
+        $this->message($b, 'user', 'outbound', '2026-11-04 10:00:00', $this->juan);
+
+        // El cliente escribió hace más de 24 h y nadie contestó: escribir ahora es emitir.
+        $c = $this->makeConversation($this->keila);
+        $this->message($c, 'contact', 'inbound', '2026-11-01 08:00:00');
+        $this->message($c, 'user', 'outbound', '2026-11-05 10:00:00', $this->keila);
+
+        // La IA contestó primero, pero ninguna persona: la respuesta de Keila sigue siendo Respondida.
+        $d = $this->makeConversation($this->keila);
+        $this->message($d, 'contact', 'inbound', '2026-11-05 11:00:00');
+        $this->message($d, 'system', 'outbound', '2026-11-05 11:00:30');
+        $this->message($d, 'user', 'outbound', '2026-11-05 13:00:00', $this->keila);
+
+        $data = $this->sellers(['agrupar' => 'dia']);
+        $keys = array_column($data['buckets'], 'key');
+        $juan = $this->row($data, $this->juan);
+        $keila = $this->row($data, $this->keila);
+        $byDay = fn (array $values) => array_filter(array_combine($keys, $values));
+
+        $this->assertSame(['2026-11-03' => 1], $byDay($juan['replied']));
+        $this->assertSame(['2026-11-03' => 1, '2026-11-04' => 1], $byDay($juan['initiated']));
+        $this->assertSame(1, $juan['replied_total']);
+        $this->assertSame(2, $juan['initiated_total']);
+
+        $this->assertSame(['2026-11-05' => 1], $byDay($keila['replied']));
+        $this->assertSame(['2026-11-05' => 1], $byDay($keila['initiated']));
+        $this->assertSame(1, $keila['replied_total']);
+        $this->assertSame(1, $keila['initiated_total']);
+    }
+
     public function test_day_granularity_over_62_days_falls_back_to_week(): void
     {
         // Exactamente 62 días (1/7–31/8) sigue siendo diario.

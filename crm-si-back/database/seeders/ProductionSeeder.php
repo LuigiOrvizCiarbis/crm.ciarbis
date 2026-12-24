@@ -17,6 +17,7 @@ class ProductionSeeder extends Seeder
         $this->call([
             PermissionSeeder::class,
             PipelineStageSeeder::class,
+            ReferenceDataSeeder::class,
         ]);
     }
 }

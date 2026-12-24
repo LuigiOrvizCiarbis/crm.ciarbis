@@ -239,6 +239,7 @@ function Collections({ collections, ignoresFilters }: { collections: DashboardCo
 function ChannelRevenue({ channels }: { channels: DashboardRevenueChannel[] }) {
   const { t } = useTranslation()
   const max = Math.max(1, ...channels.map((row) => row.won_value))
+  const totalWon = channels.reduce((sum, row) => sum + row.won_value, 0)
 
   return (
     <div className="min-w-0">
@@ -257,6 +258,7 @@ function ChannelRevenue({ channels }: { channels: DashboardRevenueChannel[] }) {
                   )}
                   <span className="min-w-0 flex-1 truncate">{row.channel_name ?? t("dashboard.revenue.channels.none")}</span>
                   <span className="font-medium tabular-nums">{money(row.won_value)}</span>
+                  <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{pct(row.won_value, totalWon)}%</span>
                 </div>
                 <div className="mt-1.5 h-1.5 rounded-full bg-muted" aria-hidden="true">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${(row.won_value / max) * 100}%` }} />

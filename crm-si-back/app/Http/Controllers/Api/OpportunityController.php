@@ -8,9 +8,12 @@ use App\Models\Conversation;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\OpportunityBoard;
+use App\Support\ReportPeriod;
 use App\Support\BranchRuleResolver;
+use App\Support\ContactOriginFilter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -97,6 +100,8 @@ class OpportunityController extends Controller
             'status' => $validated['status'] ?? 'open',
             'source_type' => $conversation ? 'conversation' : ($validated['source_type'] ?? 'manual'),
             'value' => $validated['value'] ?? null,
+            'currency' => $validated['currency'] ?? Opportunity::DEFAULT_CURRENCY,
+            ...$this->productAttributes($validated),
             'notes' => $validated['notes'] ?? null,
             'last_activity_at' => $validated['last_activity_at'] ?? ($conversation?->last_message_at ?? now()),
         ];
@@ -162,7 +167,10 @@ class OpportunityController extends Controller
             $opportunity->assignedUser()->associate($this->resolveAssignedUser($validated));
         }
 
-        $opportunity->fill(collect($validated)->except(['contact_id', 'conversation_id', 'pipeline_stage_id', 'assigned_to'])->all());
+        $opportunity->fill(collect($validated)->except(['contact_id', 'conversation_id', 'pipeline_stage_id', 'assigned_to', 'product_id', 'product_name'])->all());
+        if (array_key_exists('product_id', $validated) || array_key_exists('product_name', $validated)) {
+            $opportunity->fill($this->productAttributes($validated));
+        }
         $opportunity->save();
 
         $opportunity->load(self::EAGER_LOAD);
@@ -194,10 +202,19 @@ class OpportunityController extends Controller
             // Monto cargado al mover a una etapa Ganado: entra en el mismo guardado
             // para que la venta que se informa a Meta ya lo lleve.
             'value' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', Rule::in(Opportunity::CURRENCIES)],
+            // Qué compra ("Depto 2 amb. Güemes"): se carga junto con el monto.
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        if (array_key_exists('value', $validated)) {
+        if (array_key_exists('value', $validated) || array_key_exists('currency', $validated) || array_key_exists('title', $validated)) {
             $this->authorize('update', $opportunity);
+        }
+        if (array_key_exists('title', $validated)) {
+            $validated['title'] = trim((string) $validated['title']);
+            if ($validated['title'] === '') {
+                unset($validated['title']);
+            }
         }
 
         $stage = $this->resolveStage($validated);
@@ -209,7 +226,7 @@ class OpportunityController extends Controller
         $opportunity->update([
             'pipeline_id' => $pipeline->id,
             'pipeline_stage_id' => $stage->id,
-            ...array_intersect_key($validated, ['value' => true]),
+            ...array_intersect_key($validated, ['value' => true, 'currency' => true, 'title' => true]),
         ]);
 
         $opportunity->load(self::EAGER_LOAD);
@@ -250,14 +267,31 @@ class OpportunityController extends Controller
     {
         $this->authorize('viewAny', Opportunity::class);
 
-        $columns = $this->boardFor($request)->columns($request->integer('per_column', 25));
+        $board = $this->boardFor($request);
+        $columns = $board->columns($request->integer('per_column', 25));
 
         return response()->json(['data' => [
             'columns' => $columns,
             'summary' => [
                 'total' => array_sum(array_column($columns, 'total')),
                 'value_sum' => round(array_sum(array_column($columns, 'value_sum')), 2),
+                'value_by_currency' => collect(Opportunity::CURRENCIES)
+                    ->mapWithKeys(fn (string $currency) => [$currency => round(array_sum(array_map(
+                        fn (array $column) => $column['value_by_currency'][$currency] ?? 0,
+                        $columns,
+                    )), 2)])
+                    ->all(),
+                // Promedio por moneda entre las que tienen valor (sin valor no bajan el promedio).
+                'value_avg_by_currency' => collect(Opportunity::CURRENCIES)
+                    ->mapWithKeys(function (string $currency) use ($columns) {
+                        $sum = array_sum(array_map(fn (array $column) => $column['value_by_currency'][$currency] ?? 0, $columns));
+                        $count = array_sum(array_map(fn (array $column) => $column['valued_by_currency'][$currency] ?? 0, $columns));
+
+                        return [$currency => $count > 0 ? round($sum / $count, 2) : 0.0];
+                    })
+                    ->all(),
             ],
+            'value_bounds' => $this->valueBounds($request),
         ]]);
     }
 
@@ -277,6 +311,56 @@ class OpportunityController extends Controller
         return response()->json(['data' => $opportunities]);
     }
 
+    /**
+     * Mínimo y máximo reales del valor por moneda en el embudo (sin los filtros
+     * del encabezado), para que el rango del filtro de valor sea coherente con
+     * lo que hay cargado.
+     *
+     * Los cuartiles (25, 50 y 75 %) arman los atajos del filtro: cada tenant
+     * maneja montos muy distintos, así que los cortes salen de sus datos.
+     *
+     * @return array<string, array{min: float, max: float, count: int, avg: float, quantiles: list<float>}>
+     */
+    private function valueBounds(Request $request): array
+    {
+        $values = Opportunity::query()
+            ->visibleTo($request->user())
+            ->where('opportunities.pipeline_id', $request->integer('pipeline_id'))
+            ->where('opportunities.status', '!=', 'archived')
+            ->whereNotNull('opportunities.value')
+            ->where('opportunities.value', '>', 0)
+            ->toBase()
+            ->reorder()
+            ->select(['opportunities.currency', 'opportunities.value'])
+            ->get()
+            ->groupBy('currency')
+            ->map(fn ($rows) => $rows->pluck('value')->map(fn ($value) => (float) $value)->sort()->values());
+
+        return collect(Opportunity::CURRENCIES)->mapWithKeys(function (string $currency) use ($values) {
+            $sorted = $values->get($currency, collect());
+            $count = $sorted->count();
+
+            return [$currency => [
+                'min' => (float) ($sorted->first() ?? 0),
+                'max' => (float) ($sorted->last() ?? 0),
+                'count' => $count,
+                'avg' => $count > 0 ? round($sorted->avg(), 2) : 0.0,
+                'quantiles' => $count > 0 ? array_map(fn (float $q) => self::quantile($sorted, $q), [0.25, 0.5, 0.75]) : [],
+            ]];
+        })->all();
+    }
+
+    /** Cuantil con interpolación lineal sobre valores ya ordenados. */
+    private static function quantile(\Illuminate\Support\Collection $sorted, float $q): float
+    {
+        $position = ($sorted->count() - 1) * $q;
+        $low = (int) floor($position);
+        $high = (int) ceil($position);
+        $value = $sorted[$low] + ($sorted[$high] - $sorted[$low]) * ($position - $low);
+
+        return round($value, 2);
+    }
+
     private function boardFor(Request $request): OpportunityBoard
     {
         $user = $request->user();
@@ -288,7 +372,24 @@ class OpportunityController extends Controller
             'assignee' => ['sometimes', 'string', 'regex:/^(all|none|\d+)$/'],
             'status' => ['sometimes', Rule::in(['all', 'open', 'won', 'lost', 'archived'])],
             'value' => ['sometimes', Rule::in(['all', 'low', 'medium', 'high'])],
-            'period' => ['sometimes', Rule::in(['all', 'today', 'week', 'month'])],
+            // Canales sueltos, como en Chats: "1,4,7". Pisa a `channel`.
+            'channel_ids' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
+            'currency' => ['sometimes', Rule::in(['all', ...Opportunity::CURRENCIES])],
+            'value_min' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            // Rango por moneda: con "Ambas" cada moneda filtra sólo lo suyo.
+            'value_min_ars' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max_ars' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_min_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'value_max_usd' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            // Selector estándar de Períodos (ReportPeriod) y, por clientes viejos, las claves V5.11.
+            'period' => ['sometimes', Rule::in(['all', ...OpportunityBoard::PERIODS, ...ReportPeriod::PAST])],
+            'date_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // Origen del contacto de la oportunidad (canal o manual), igual que en Contactos.
+            'origin_types' => ['sometimes', 'nullable', 'string', 'regex:/^[a-z]+(,[a-z]+)*$/'],
+            'origin_channels' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
+            'origins' => ['sometimes', 'nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
         ]);
 
         $pipelineId = (int) $validated['pipeline_id'];
@@ -302,6 +403,10 @@ class OpportunityController extends Controller
         }
 
         OpportunityBoard::applyFilters($base, $validated);
+
+        if (ContactOriginFilter::isActive($validated)) {
+            $base->whereHas('contact', fn ($contacts) => ContactOriginFilter::apply($contacts, $validated));
+        }
 
         $stageIds = PipelineStage::where('pipeline_id', $pipelineId)->orderBy('sort_order')->pluck('id');
 
@@ -324,12 +429,37 @@ class OpportunityController extends Controller
             'status' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['open', 'won', 'lost', 'archived'])],
             'source_type' => [$opportunity ? 'sometimes' : 'nullable', Rule::in(['manual', 'conversation'])],
             'value' => ['nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', Rule::in(Opportunity::CURRENCIES)],
+            // Producto: del catálogo (product_id) o texto libre (product_name).
+            'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId))],
+            'product_name' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
             'last_activity_at' => ['nullable', 'date'],
             'branch_id' => BranchRuleResolver::rulesFor(
                 $user,
                 __('No tienes permiso para asignar oportunidades a esa sucursal.')
             ),
+        ];
+    }
+
+    /**
+     * Producto elegido del catálogo (se copia su nombre si no vino uno) o texto
+     * libre (sin product_id). Vacío limpia los dos.
+     *
+     * @return array{product_id: int|null, product_name: string|null}
+     */
+    private function productAttributes(array $validated): array
+    {
+        $productId = isset($validated['product_id']) ? (int) $validated['product_id'] : null;
+        $name = trim((string) ($validated['product_name'] ?? ''));
+
+        if ($productId !== null && $name === '') {
+            $name = (string) Product::whereKey($productId)->value('name');
+        }
+
+        return [
+            'product_id' => $productId,
+            'product_name' => $name !== '' ? $name : null,
         ];
     }
 

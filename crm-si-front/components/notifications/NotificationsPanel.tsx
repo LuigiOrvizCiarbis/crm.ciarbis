@@ -4,10 +4,14 @@ import { useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { formatDistanceToNow } from "date-fns"
 import { enUS, es } from "date-fns/locale"
+import Link from "next/link"
 import {
+  AlarmClock,
   AlertTriangle,
   Bell,
   Building2,
+  Cake,
+  CalendarClock,
   CalendarX,
   CheckCheck,
   ClipboardCheck,
@@ -19,6 +23,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   PlugZap,
+  SendHorizontal,
   Sparkles,
   Upload,
   UserCheck,
@@ -51,9 +56,30 @@ const TYPE_ICONS: Record<NotificationType, LucideIcon> = {
   "lead.stage_changed": GitBranch,
   "zonaprop.found": Building2,
   "zonaprop.failed": Building2,
+  "task.due_soon": CalendarClock,
+  "task.overdue": AlarmClock,
+  "contact.birthday": Cake,
+  "scheduled_message.released": SendHorizontal,
 }
 
-const ATTENTION_TYPES = new Set<NotificationType>(["handoff.requested", "import.failed", "channel.token_invalid", "trial.expiring", "scheduled_message.failed", "zonaprop.failed"])
+export const ATTENTION_TYPES = new Set<NotificationType>(["handoff.requested", "import.failed", "channel.token_invalid", "trial.expiring", "scheduled_message.failed", "zonaprop.failed", "task.overdue"])
+
+export function notificationIcon(type: NotificationType): LucideIcon {
+  return TYPE_ICONS[type] ?? Bell
+}
+
+/** Lleva al destino de una notificación (lo usan la campana y la página de notificaciones). */
+export function goToNotificationUrl(url: string | undefined, router: { push: (href: string) => void }): void {
+  if (!url) return
+  // router.push a la misma página solo con otro #hash no dispara hashchange
+  // (usa pushState): las secciones que abren un detalle por hash no se enteran.
+  const [path, hash] = url.split("#")
+  if (hash && path === window.location.pathname) {
+    window.location.assign(`#${hash}`)
+  } else {
+    router.push(url)
+  }
+}
 
 interface NotificationsPanelProps {
   /** Se llama al abrir una notificación (para cerrar el popover/sheet). */
@@ -79,16 +105,7 @@ export function NotificationsPanel({ onNavigate, className, headerClassName }: N
   const open = (notification: AppNotification) => {
     markRead(notification.id).catch(() => {})
     onNavigate?.()
-    const url = notification.data?.url
-    if (!url) return
-    // router.push a la misma página solo con otro #hash no dispara hashchange
-    // (usa pushState): las secciones que abren un detalle por hash no se enteran.
-    const [path, hash] = url.split("#")
-    if (hash && path === window.location.pathname) {
-      window.location.assign(`#${hash}`)
-    } else {
-      router.push(url)
-    }
+    goToNotificationUrl(notification.data?.url, router)
   }
 
   const rows = useMemo(
@@ -180,6 +197,14 @@ export function NotificationsPanel({ onNavigate, className, headerClassName }: N
           ) : null}
         </div>
       )}
+
+      <div className="border-t p-1.5">
+        <Button asChild variant="ghost" size="sm" className="w-full text-xs font-medium text-primary hover:text-primary">
+          <Link href="/notificaciones" onClick={() => onNavigate?.()}>
+            {t("notifications.viewAll")}
+          </Link>
+        </Button>
+      </div>
     </div>
   )
 }

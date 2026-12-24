@@ -1,44 +1,50 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Download, Plus, Search, Upload, Wallet } from "lucide-react"
+import { Download, MoreHorizontal, Plus, Search, Upload, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
 import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
 import type { CustomFieldFilters } from "@/components/filters/customFieldFilters"
-import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactsAudience } from "@/components/contacts/contactFilters"
+import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactDateBasis, type ContactsAudience } from "@/components/contacts/contactFilters"
+import { ContactDateFilter } from "@/components/contacts/ContactDateFilter"
+import { HISTORIC_PERIOD, type ListPeriod } from "@/lib/report-periods"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
+import type { ChannelScope } from "@/lib/chats/channel-scope"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
+import { HeaderButton, HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-/** Orígenes filtrables; los usa el select del header y la hoja de filtros de teléfono. */
-export const CONTACT_SOURCES = [
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "instagram", label: "Instagram" },
-  { value: "facebook", label: "Facebook" },
-  { value: "manual", label: "Manual" },
-] as const
 
 interface ContactsCompactHeaderProps {
   searchQuery?: string
   onSearch?: (query: string) => void
-  sourceFilter?: string
-  onSourceFilter?: (source: string) => void
+  /** Origen: canales (mismo selector que Chats y Embudo) y orígenes manuales. */
+  originScope?: ChannelScope
+  origins?: number[]
+  onOriginChange?: (next: { originScope: ChannelScope; origins: number[] }) => void
   tagFilterSlugs?: string[]
   onTagFilter?: (slugs: string[]) => void
   stageFilterKeys?: string[]
   onStageFilter?: (keys: string[]) => void
   stageCounts?: Map<string, number>
+  /** Query string sin el filtro de Origen, para los conteos del filtro de Origen. */
+  originCountsQuery?: string
   stageCountsLoading?: boolean
   onStageMenuOpenChange?: (open: boolean) => void
   customFilters?: CustomFieldFilters
@@ -47,6 +53,10 @@ interface ContactsCompactHeaderProps {
   onAudienceChange?: (audience: ContactsAudience) => void
   /** El control de audiencia solo tiene sentido si el tenant usa cobranzas. */
   billingAvailable?: boolean
+  /** Filtro de fecha (Períodos) sobre el alta o el último mensaje. */
+  period?: ListPeriod
+  dateBasis?: ContactDateBasis
+  onDateFilterChange?: (next: { period: ListPeriod; dateBasis: ContactDateBasis }) => void
   onExportCSV?: () => void
   onImportCSV?: () => void
   onNewContact?: () => void
@@ -55,13 +65,15 @@ interface ContactsCompactHeaderProps {
 export function ContactsCompactHeader({
   searchQuery: searchQueryProp,
   onSearch,
-  sourceFilter = "all",
-  onSourceFilter,
+  originScope = null,
+  origins = [],
+  onOriginChange,
   tagFilterSlugs = [],
   onTagFilter,
   stageFilterKeys = [],
   onStageFilter,
   stageCounts,
+  originCountsQuery,
   stageCountsLoading = false,
   onStageMenuOpenChange,
   customFilters = {},
@@ -69,6 +81,9 @@ export function ContactsCompactHeader({
   audience = "all",
   onAudienceChange,
   billingAvailable = false,
+  period = HISTORIC_PERIOD,
+  dateBasis = "alta",
+  onDateFilterChange,
   onExportCSV,
   onImportCSV,
   onNewContact,
@@ -85,12 +100,24 @@ export function ContactsCompactHeader({
   const isSearchControlled = searchQueryProp !== undefined
   const searchQuery = isSearchControlled ? searchQueryProp : searchQueryInternal
 
+  // En el header de escritorio va sólo el ícono (resaltado si filtra): el chip de filtros activos dice cuál.
+  const dateFilter = (className?: string, iconOnly = false) => (
+    <ContactDateFilter
+      iconOnly={iconOnly}
+      period={period}
+      dateBasis={dateBasis}
+      onChange={(next) => onDateFilterChange?.(next)}
+      className={className}
+    />
+  )
+
   const handleSearchChange = (value: string): void => {
     if (!isSearchControlled) setSearchQueryInternal(value)
     onSearch?.(value)
   }
 
-  return (
+  // Teléfono: la barra de siempre (no hay header global).
+  const mobileBar = (
     <div className="sticky top-0 z-40 border-b border-border bg-background">
       {/* Tablet y laptop (md a xl): dos filas, título + acciones arriba y búsqueda + filtros abajo. Con el sidebar abierto,
           en una sola fila el buscador quedaba de 50px. Teléfono y desktop ancho: una fila. */}
@@ -142,17 +169,13 @@ export function ContactsCompactHeader({
             </ToggleGroup>
           )}
 
-          <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
-            <SelectTrigger className="h-9 w-auto min-w-[140px] gap-2 hidden sm:flex md:max-xl:h-10" aria-label={t("contactsPage.filters.source")}>
-              <SelectValue placeholder={t("contactsPage.filters.source")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("contactsPage.filters.allSources")}</SelectItem>
-              {CONTACT_SOURCES.map((source) => (
-                <SelectItem key={source.value} value={source.value}>{source.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ContactOriginFilter
+            scope={originScope}
+            origins={origins}
+            onChange={(next) => onOriginChange?.(next)}
+            countsQuery={originCountsQuery}
+            className="hidden sm:block"
+          />
 
           <TagFilterMenu
             selectedSlugs={tagFilterSlugs}
@@ -172,6 +195,9 @@ export function ContactsCompactHeader({
               triggerClassName="h-9 md:max-xl:h-10"
             />
           )}
+
+          {/* En teléfono, sólo el ícono junto a Etiquetas: la fila del buscador ya va justa. */}
+          {isMobile ? dateFilter("size-10 shrink-0 px-0", true) : dateFilter("h-9 md:max-xl:h-10")}
 
           {/* En teléfono "Campos" va junto al buscador (ver /contactos): acá desbordaba la fila del título. */}
           {!isMobile && (
@@ -219,5 +245,93 @@ export function ContactsCompactHeader({
         </div>
       </div>
     </div>
+  )
+
+  // Tablet y desktop: todo dentro del header global, compacto para que entre desde 1366px:
+  // Contactos | buscador (se achica primero) | fuentes | Etiquetas | Etapas | Campos (ícono) | ⋯ | Nuevo contacto.
+  // En "⋯" quedan CSV y, con cobranzas, la audiencia.
+  return (
+    <PageHeader
+      title={t("contactsPage.title")}
+      search={
+        <HeaderSearch
+          value={searchQuery}
+          onChange={handleSearchChange}
+          placeholder={t("contactsPage.searchPlaceholder")}
+          ariaLabel={t("contactsPage.searchLabel")}
+          className="max-w-xs"
+        />
+      }
+      controls={
+        <>
+          <ContactOriginFilter
+            scope={originScope}
+            origins={origins}
+            onChange={(next) => onOriginChange?.(next)}
+            countsQuery={originCountsQuery}
+            className="max-w-[11rem] shrink-0 [&_button]:h-8"
+          />
+          <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />
+          <StageFilterMenu
+            selected={stageFilterKeys}
+            onChange={(keys) => onStageFilter?.(keys)}
+            counts={stageCounts}
+            countsLoading={stageCountsLoading}
+            onOpenChange={onStageMenuOpenChange}
+            noneLabel={t("contactsPage.stage.filterNone")}
+            showSelection={false}
+            triggerClassName="h-8"
+          />
+          {dateFilter("size-8 shrink-0 px-0", true)}
+          <CustomFieldFilterMenu
+            triggerId={CONTACTS_CUSTOM_FILTER_TRIGGER_ID}
+            fields={contactFields}
+            value={customFilters}
+            onChange={(value) => onCustomFilters?.(value)}
+            compact
+            triggerClassName="size-8"
+          />
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t("contactsPage.actions.more")}>
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("contactsPage.actions.more")}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={onImportCSV}>
+                <Upload className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.importCsv")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onExportCSV}>
+                <Download className="size-4" aria-hidden="true" />
+                {t("contactsPage.actions.exportCsv")}
+              </DropdownMenuItem>
+              {billingAvailable && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>{t("contactsPage.filters.audience.label")}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup value={audience} onValueChange={(value) => onAudienceChange?.(value as ContactsAudience)}>
+                    <DropdownMenuRadioItem value="all">{t("contactsPage.filters.audience.all")}</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="clients">
+                      <Wallet className="size-4" aria-hidden="true" />
+                      {t("contactsPage.filters.audience.clients")}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      }
+      actions={
+        <HeaderButton icon={Plus} label={t("contactsPage.actions.newContact")} labelFrom="xl" variant="default" onClick={onNewContact} />
+      }
+      mobile={mobileBar}
+    />
   )
 }

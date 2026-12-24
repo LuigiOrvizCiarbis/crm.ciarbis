@@ -52,10 +52,6 @@ export const useChatState = () => {
     updateChatState(chatId, { pipeline_stage_id: stageId })
   }
 
-  const handleChangePriority = (chatId: number) => (priority: "baja" | "media" | "alta" | "hot") => {
-    updateChatState(chatId, { priority })
-  }
-
   const handleChangeAssignee = (chatId: number) => (assigneeId: number) => {
     updateChatState(chatId, { assigneeId: String(assigneeId) })
   }
@@ -72,7 +68,6 @@ export const useChatState = () => {
   return {
     chatStates,
     handleChangeStage,
-    handleChangePriority,
     handleChangeAssignee,
     handleMarkRead,
     handleToggleArchive,

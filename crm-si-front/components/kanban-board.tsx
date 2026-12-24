@@ -4,7 +4,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useRouter } from "next/navigation"
 import { Card, CardContent } from "@/components/ui/card"
 import { EmptyState } from "@/components/EmptyState"
-import { formatCompactCurrency } from "@/lib/currency"
+import { formatCompactCurrency, resolveCurrency, type CurrencyCode } from "@/lib/currency"
+import { SaleAmountFields, editableOpportunityTitle } from "@/components/opportunities/SaleAmountFields"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { usePermission } from "@/hooks/usePermission"
 import { StatStrip } from "@/components/ui/stat-strip"
 import { Badge, LeadScoreBadge } from "@/components/Badges"
 import { ContactAvatar } from "@/components/contact-avatar"
@@ -25,11 +28,12 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { useAuthStore } from "@/store/useAuthStore"
 import { fetchPipelineStages } from "@/lib/api/pipeline"
-import { getOpportunityBoard, getOpportunityBoardColumn, updateOpportunityStage } from "@/lib/api/opportunities"
+import { getOpportunityBoard, getOpportunityBoardColumn, updateOpportunityStage, updateOpportunityValue, type OpportunityValueBounds } from "@/lib/api/opportunities"
 import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard"
-import { EMPTY_PIPELINE_FILTERS, hasActiveFilters, type PipelineFilters } from "@/components/pipeline-compact-header"
-import { Phone, Mail, Calendar, GripVertical, Clock, Loader2, TrendingUp, MessageSquare, ArrowRightLeft, Check, Columns3, CheckCircle2, AlertCircle, Trash2 } from "lucide-react"
+import { EMPTY_PIPELINE_FILTERS, hasActiveFilters, toBoardFilters, type PipelineFilters } from "@/components/pipeline-compact-header"
+import { Phone, Mail, Calendar, Clock, Loader2, TrendingUp, MessageSquare, ArrowRightLeft, Check, Columns3, CheckCircle2, AlertCircle, Trash2 } from "lucide-react"
 import { useDeleteOpportunity } from "@/components/opportunities/useDeleteOpportunity"
+import { OpportunityPanel } from "@/components/opportunities/OpportunityPanel"
 import { AiSuggestionChip } from "@/components/lead-qualifier/AiSuggestionChip"
 import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
 import type { AiSuggestion, LeadQualificationEvent } from "@/lib/api/lead-qualifier"
@@ -41,7 +45,8 @@ import {
   closestCenter,
   pointerWithin,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
@@ -64,6 +69,8 @@ interface Opportunity {
   source?: string | null
   channel_type?: number | string | null
   value?: string | number | null
+  /** Moneda del valor; sin ella, pesos. */
+  currency?: CurrencyCode | null
   notes?: string | null
   last_activity_at: string | null
   pipeline_stage_id: number | null
@@ -155,7 +162,8 @@ interface Column {
   outcome?: PipelineStage["outcome"]
   /** Totales de la columna contados en la base, con los filtros aplicados. */
   total: number
-  valueSum: number
+  /** Suma por moneda: AR$ y US$ no se suman entre sí. */
+  valueByCurrency: Record<CurrencyCode, number>
   wonCount: number
 }
 
@@ -173,6 +181,10 @@ interface StageMoveContextValue {
   moveOpportunity: (opportunityId: number, destColumnId: number) => Promise<void>
   /** Saca la sugerencia de la IA de la tarjeta y, si se aceptó, la lleva a su etapa. */
   settleSuggestion: (opportunity: Opportunity, result: SettledReview) => void
+  /** Abre el panel lateral de la oportunidad (clic en desktop, toque corto en el celular). */
+  openPanel: (opportunity: Opportunity) => void
+  /** Guarda valor y moneda desde la tarjeta; ausente sin permiso para editar. */
+  saveValue?: (opportunity: Opportunity, value: number | null, currency: CurrencyCode, title: string) => Promise<boolean>
 }
 
 const StageMoveContext = createContext<StageMoveContextValue | null>(null)
@@ -264,14 +276,12 @@ const iconActionClassName = "h-6 w-6 p-0 pointer-coarse:size-10"
 
 function OpportunityCard({
   opportunity,
-  dragHandleProps,
   isDragging = false,
   isOverlay = false,
   onScheduleMeeting,
   onDelete,
 }: {
   opportunity: Opportunity
-  dragHandleProps?: Record<string, unknown>
   isDragging?: boolean
   isOverlay?: boolean
   onScheduleMeeting?: (opportunity: Opportunity) => void
@@ -285,7 +295,7 @@ function OpportunityCard({
 
   const { label: sourceLabel, className: sourceClassName, platform: sourcePlatform } = getOpportunitySource(opportunity)
   const valueFormatted = opportunity.value
-    ? formatCompactCurrency(Number(opportunity.value))
+    ? formatCompactCurrency(Number(opportunity.value), resolveCurrency(opportunity.currency))
     : "—"
   const outcomeBadge = OUTCOME_BADGES[opportunity.status]
   const probability = getOpportunityProbability(opportunity)
@@ -297,23 +307,30 @@ function OpportunityCard({
   const openConversation = () => {
     if (conversationId) router.push(`/chats?chat=${conversationId}`)
   }
+  const openPanel = useContext(StageMoveContext)?.openPanel
 
   return (
     <Card
       className={`transition-[box-shadow,transform,opacity] border-border/60 max-md:gap-0 max-md:py-0 ${
-        isOverlay ? "rotate-1 shadow-2xl ring-1 ring-primary/20" : "hover:shadow-md hover:border-border"
+        isOverlay ? "rotate-1 shadow-2xl ring-1 ring-primary/20 cursor-grabbing" : "hover:shadow-md hover:border-border cursor-grab active:cursor-grabbing"
       } ${isDragging ? "opacity-40 scale-[0.98]" : "opacity-100"}`}
+      // Clic (o toque corto) en cualquier parte libre de la tarjeta: abre el panel.
+      // Los botones, enlaces y el editor de valor (en portal) siguen haciendo lo suyo.
+      onClick={(event) => {
+        if (isOverlay || !openPanel) return
+        const target = event.target as HTMLElement
+        if (target.closest("button, a, input, textarea, select, [role='dialog'], [data-radix-popper-content-wrapper]")) return
+        openPanel(opportunity)
+      }}
+      data-testid="opportunity-card"
     >
       <CardContent className="p-4">
         <div className="flex items-start justify-between gap-2">
           <button
             type="button"
-            onClick={openConversation}
-            disabled={!conversationId}
-            className={`flex items-center gap-2 flex-1 min-w-0 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-              conversationId ? "cursor-pointer hover:bg-muted/60 active:bg-muted" : "cursor-default"
-            }`}
-            title={conversationId ? "Abrir conversación" : "Sin conversación"}
+            onClick={() => openPanel?.(opportunity)}
+            className="flex items-center gap-2 flex-1 min-w-0 rounded-md text-left cursor-pointer hover:bg-muted/60 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            title="Abrir oportunidad"
           >
             <ContactAvatar
               contactId={opportunity.contact.id}
@@ -329,15 +346,6 @@ function OpportunityCard({
           </button>
           <div className="flex items-center gap-1 shrink-0">
             <LeadScoreBadge score={score} />
-            <Button
-              variant="ghost"
-              size="sm"
-              className={`h-6 w-6 p-0 touch-none pointer-coarse:size-10 ${isOverlay ? "cursor-grabbing" : "cursor-grab active:cursor-grabbing"}`}
-              aria-label={`Mover oportunidad de ${opportunity.contact.name}`}
-              {...dragHandleProps}
-            >
-              <GripVertical className="w-3 h-3" aria-hidden="true" />
-            </Button>
           </div>
         </div>
 
@@ -354,7 +362,7 @@ function OpportunityCard({
                 </Badge>
               )}
             </div>
-            <span className="text-sm font-bold text-foreground tabular-nums">{valueFormatted}</span>
+            <OpportunityValue opportunity={opportunity} formatted={valueFormatted} disabled={isOverlay} />
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -439,6 +447,81 @@ function OpportunityCard({
   )
 }
 
+/** Valor estimado de la tarjeta; con permiso, se edita ahí mismo (qué compra, monto y AR$ / US$). */
+function OpportunityValue({ opportunity, formatted, disabled }: { opportunity: Opportunity; formatted: string; disabled?: boolean }) {
+  const context = useContext(StageMoveContext)
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState<number | null>(null)
+  const [currency, setCurrency] = useState<CurrencyCode>("ARS")
+  const [title, setTitle] = useState("")
+  const [saving, setSaving] = useState(false)
+  const saveValue = context?.saveValue
+  const display = <span className="text-sm font-bold text-foreground tabular-nums">{formatted}</span>
+  if (!saveValue || disabled) return display
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setAmount(opportunity.value === null || opportunity.value === undefined || opportunity.value === "" ? null : Number(opportunity.value))
+          setCurrency(resolveCurrency(opportunity.currency))
+          setTitle(editableOpportunityTitle(opportunity.title))
+        }
+        setOpen(next)
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="rounded-sm px-1 -mx-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          title="Editar valor estimado"
+          aria-label={`Valor estimado de ${opportunity.contact.name}: ${formatted}. Editar`}
+        >
+          {display}
+        </button>
+      </PopoverTrigger>
+      {/* El contenido va en un portal pero sus eventos suben por React hasta la tarjeta: sin esto,
+          seleccionar texto o mantener apretado acá arrastraría la tarjeta. */}
+      <PopoverContent
+        align="end"
+        className="w-80"
+        onMouseDown={(event) => event.stopPropagation()}
+        onTouchStart={(event) => event.stopPropagation()}
+      >
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            setSaving(true)
+            const ok = await saveValue(opportunity, amount, currency, title)
+            setSaving(false)
+            if (ok) setOpen(false)
+          }}
+        >
+          <p className="text-sm font-medium">Valor estimado</p>
+          <SaleAmountFields
+            title={title}
+            onTitleChange={setTitle}
+            amount={amount}
+            onAmountChange={setAmount}
+            currency={currency}
+            onCurrencyChange={setCurrency}
+            disabled={saving}
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={saving}>Cancelar</Button>
+            <Button type="submit" size="sm" disabled={saving}>
+              {saving && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+              Guardar
+            </Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function CardSuggestion({ opportunity }: { opportunity: Opportunity }) {
   const context = useContext(StageMoveContext)
   const suggestion = opportunity.pending_ai_suggestion
@@ -516,6 +599,10 @@ function MoveToStageButton({ opportunity }: { opportunity: Opportunity }) {
   )
 }
 
+function isTouchDevice(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
+}
+
 function SortableOpportunityCard({
   opportunity,
   onScheduleMeeting,
@@ -534,13 +621,30 @@ function SortableOpportunityCard({
     transition,
     opacity: isDragging ? 0.5 : 1,
   }
+  // Toda la tarjeta es el agarre, también en el teléfono (mantener apretado y arrastrar, como en
+  // Trello). El teclado sólo arranca el arrastre con la tarjeta enfocada: Enter o espacio sobre
+  // "Abrir chat" o el valor no deben levantarla.
+  const { onKeyDown, ...pointerListeners } = listeners ?? {}
 
   return (
-    <div ref={setNodeRef} style={style}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...pointerListeners}
+      aria-label={`Oportunidad de ${opportunity.contact.name}. Arrastrá o usá espacio para moverla de etapa`}
+      onKeyDown={(event) => {
+        if (event.target === event.currentTarget) onKeyDown?.(event)
+      }}
+      // Sin menú de "copiar / compartir" del sistema al mantener apretado.
+      className="select-none touch-manipulation rounded-xl outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-primary"
+      onContextMenu={(event) => {
+        if (isTouchDevice()) event.preventDefault()
+      }}
+    >
       <OpportunityCard
         opportunity={opportunity}
         isDragging={isDragging}
-        dragHandleProps={{ ...attributes, ...listeners }}
         onScheduleMeeting={onScheduleMeeting}
         onDelete={onDelete}
       />
@@ -600,13 +704,16 @@ function KanbanColumn({
   return (
     // Teléfono: columna casi a pantalla completa con un asomo de la siguiente, imantada al deslizar;
     // la cabecera queda fija y las tarjetas scrollean dentro de la columna.
+    // La cabecera queda fija y las tarjetas scrollean dentro de la columna (también en escritorio):
+    // así el título de cada etapa y la barra horizontal del tablero siempre están a la vista.
+    // Teléfono: columna casi a pantalla completa con un asomo de la siguiente, imantada al deslizar.
     <div
       data-stage-id={column.id}
-      className="flex-1 min-w-80 max-md:flex max-md:w-[min(20rem,calc(100vw-3.5rem))] max-md:min-w-0 max-md:flex-none max-md:snap-start max-md:flex-col"
+      className="flex min-h-0 flex-1 min-w-80 flex-col max-md:w-[min(20rem,calc(100vw-3.5rem))] max-md:min-w-0 max-md:flex-none max-md:snap-start"
     >
-      <Card className={`bg-muted/20 overflow-hidden transition-colors max-md:min-h-0 max-md:flex-1 max-md:gap-0 max-md:py-0 ${isOver ? "ring-2 ring-primary/30 bg-primary/5" : ""}`}>
+      <Card className={`flex min-h-0 flex-1 flex-col gap-0 py-0 bg-muted/20 overflow-hidden transition-colors ${isOver ? "ring-2 ring-primary/30 bg-primary/5" : ""}`}>
         <div className="h-1.5 w-full shrink-0" style={{ backgroundColor: stripeColor }} />
-        <CardContent className="p-4 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:p-2">
+        <CardContent className="flex min-h-0 flex-1 flex-col p-4 pb-0 max-md:p-2 max-md:pb-0">
           <div className="flex items-center gap-2 mb-2 max-md:px-1 max-md:pt-1">
             <div className="w-3 h-3 rounded-full" style={{ backgroundColor: stripeColor }} />
             <h3
@@ -623,14 +730,14 @@ function KanbanColumn({
           </div>
 
           <div className="space-y-1 mb-4 max-md:mb-3 max-md:px-1">
-            <p className="text-sm font-medium">{formatCompactCurrency(column.valueSum)}</p>
+            <p className="text-sm font-medium tabular-nums">{formatCurrencyTotals(column.valueByCurrency)}</p>
             <p className="text-xs text-muted-foreground">Prob. promedio: {avgProb}%</p>
           </div>
 
           <SortableContext items={opportunities.map((item) => item.id.toString())} strategy={verticalListSortingStrategy}>
             <div
               ref={setNodeRef}
-              className={`space-y-2 min-h-96 rounded-md border border-transparent transition-colors max-md:min-h-0 max-md:flex-1 max-md:overflow-y-auto max-md:overscroll-contain ${
+              className={`min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain rounded-md border border-transparent pb-4 transition-colors max-md:pb-2 ${
                 isOver ? "bg-primary/5 border-primary/30" : ""
               }`}
             >
@@ -679,13 +786,29 @@ interface KanbanBoardProps {
   focusStageId?: number | null
   /** Se llama tras atender `focusStageId`, exista o no la etapa, para que la página limpie la URL. */
   onStageFocusHandled?: () => void
+  /** Mínimo y máximo reales del valor por moneda, para el filtro de valor del encabezado. */
+  onValueBoundsChange?: (bounds: OpportunityValueBounds | null) => void
+}
+
+const NO_VALUE: Record<CurrencyCode, number> = { ARS: 0, USD: 0 }
+
+/** Suma un monto a la moneda que corresponde (sin moneda, pesos). */
+function addValue(totals: Record<CurrencyCode, number>, opportunity: Pick<Opportunity, "value" | "currency">, sign: number): Record<CurrencyCode, number> {
+  const code = resolveCurrency(opportunity.currency)
+  return { ...totals, [code]: totals[code] + sign * Number(opportunity.value || 0) }
+}
+
+/** "$48k · US$3.2k": cada moneda por su lado; sin montos, "$0". */
+function formatCurrencyTotals(totals: Record<CurrencyCode, number>): string {
+  const parts = (["ARS", "USD"] as const).filter((code) => totals[code] !== 0).map((code) => formatCompactCurrency(totals[code], code))
+  return parts.length > 0 ? parts.join(" · ") : formatCompactCurrency(0)
 }
 
 // Suma (1) o resta (-1) una tarjeta a los totales de su columna.
-function countCard(column: Column, opportunity: Opportunity, sign: 1 | -1): Pick<Column, "total" | "valueSum" | "wonCount"> {
+function countCard(column: Column, opportunity: Opportunity, sign: 1 | -1): Pick<Column, "total" | "valueByCurrency" | "wonCount"> {
   return {
     total: column.total + sign,
-    valueSum: column.valueSum + sign * Number(opportunity.value || 0),
+    valueByCurrency: addValue(column.valueByCurrency, opportunity, sign),
     wonCount: column.wonCount + (opportunity.status === "won" ? sign : 0),
   }
 }
@@ -749,13 +872,13 @@ function normalizeOpportunity(opportunity: Opportunity): Opportunity {
 
 const FALLBACK_COLORS = ["bg-blue-500", "bg-yellow-500", "bg-orange-500", "bg-green-500", "bg-purple-500"]
 
-/** El texto de búsqueda, una vez que se dejó de escribir: cada cambio vuelve a pedir el tablero. */
-function useSettledSearch(search: string): string {
-  const [settled, setSettled] = useState(search.trim())
+/** Un valor ya asentado (se dejó de escribir): cada cambio vuelve a pedir el tablero. */
+function useSettled<T>(value: T): T {
+  const [settled, setSettled] = useState(value)
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(search.trim()), 300)
+    const timer = setTimeout(() => setSettled(value), 300)
     return () => clearTimeout(timer)
-  }, [search])
+  }, [value])
   return settled
 }
 
@@ -767,6 +890,7 @@ export function KanbanBoard({
   onManageStages,
   focusStageId = null,
   onStageFocusHandled,
+  onValueBoundsChange,
 }: KanbanBoardProps) {
   const [columns, setColumns] = useState<Column[]>([])
   // Embudo al que pertenecen las columnas cargadas; `columns` queda desfasado mientras llega el siguiente.
@@ -774,7 +898,9 @@ export function KanbanBoard({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Totales del embudo con los filtros aplicados, contados en la base.
-  const [summary, setSummary] = useState({ total: 0, valueSum: 0 })
+  const [summary, setSummary] = useState<{ total: number; valueByCurrency: Record<CurrencyCode, number> }>({ total: 0, valueByCurrency: NO_VALUE })
+  // Promedio por moneda entre las que tienen valor, según el último pedido del tablero.
+  const [avgByCurrency, setAvgByCurrency] = useState<Record<CurrencyCode, number>>(NO_VALUE)
   const [loadingMoreColumnId, setLoadingMoreColumnId] = useState<number | null>(null)
   const [activeOpportunityId, setActiveOpportunityId] = useState<number | null>(null)
   // Oportunidad para la que se está agendando una reunión desde su tarjeta.
@@ -785,13 +911,18 @@ export function KanbanBoard({
   const isMobile = useIsMobile()
   // Oportunidad cuyo destino se elige en la hoja inferior (sólo teléfono).
   const [movingOpportunity, setMovingOpportunity] = useState<Opportunity | null>(null)
+  // Oportunidad abierta en el panel lateral; se lee del tablero para ver al instante etapa y valor nuevos.
+  const [panelOpportunityId, setPanelOpportunityId] = useState<number | null>(null)
+  // Al soltar un arrastre el navegador puede disparar un clic: no tiene que abrir el panel.
+  const lastDragEndRef = useRef(0)
+  const router = useRouter()
   const deletion = useDeleteOpportunity((opportunityId) => {
     const deleted = columns.flatMap((col) => col.opportunities).find((item) => item.id === opportunityId)
     if (!deleted) return
     setColumns((prev) => prev.map((col) => (col.opportunities.some((item) => item.id === opportunityId)
       ? { ...col, ...countCard(col, deleted, -1), opportunities: col.opportunities.filter((item) => item.id !== opportunityId) }
       : col)))
-    setSummary((prev) => ({ total: prev.total - 1, valueSum: prev.valueSum - Number(deleted.value || 0) }))
+    setSummary((prev) => ({ total: prev.total - 1, valueByCurrency: addValue(prev.valueByCurrency, deleted, -1) }))
   })
   const requestDelete = (opportunity: Opportunity) => {
     const column = columns.find((col) => col.opportunities.some((item) => item.id === opportunity.id))
@@ -803,10 +934,18 @@ export function KanbanBoard({
     })
   }
 
+  // Mouse: arrastra al mover 8 px (un clic corto sigue siendo un clic).
+  // Táctil: mantener apretado 250 ms y arrastrar; un toque corto abre y deslizar sin esperar scrollea.
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: {
         distance: 8,
+      },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 250,
+        tolerance: 6,
       },
     }),
     useSensor(KeyboardSensor, {
@@ -828,12 +967,9 @@ export function KanbanBoard({
     },
   )
 
-  const search = useSettledSearch(filters.search)
-  const { channel, assignee, status, value, period } = filters
-  const boardFilters = useMemo(
-    () => ({ search, channel, assignee, status, value, period }),
-    [search, channel, assignee, status, value, period],
-  )
+  // Búsqueda, montos y fechas se tipean: el tablero se pide cuando se dejan de tocar.
+  const settledKey = useSettled(JSON.stringify(toBoardFilters(filters, filters.search.trim())))
+  const boardFilters = useMemo(() => JSON.parse(settledKey) as ReturnType<typeof toBoardFilters>, [settledKey])
   // Sólo vale la última respuesta: un filtro nuevo deja vieja a la anterior.
   const requestIdRef = useRef(0)
   const loadedPipelineIdRef = useRef<number | null>(null)
@@ -860,7 +996,10 @@ export function KanbanBoard({
           color,
           outcome,
           total: data?.total ?? 0,
-          valueSum: Number(data?.value_sum ?? 0),
+          valueByCurrency: {
+            ARS: Number(data?.value_by_currency?.ARS ?? data?.value_sum ?? 0),
+            USD: Number(data?.value_by_currency?.USD ?? 0),
+          },
           wonCount: data?.won_count ?? 0,
           opportunities: (data?.opportunities ?? []).map(normalizeOpportunity),
         }
@@ -876,7 +1015,18 @@ export function KanbanBoard({
       if (unassigned.total > 0 || columnsData.length === 0) columnsData.unshift(unassigned)
 
       setColumns(columnsData)
-      setSummary({ total: board.summary.total, valueSum: Number(board.summary.value_sum) })
+      setSummary({
+        total: board.summary.total,
+        valueByCurrency: {
+          ARS: Number(board.summary.value_by_currency?.ARS ?? board.summary.value_sum ?? 0),
+          USD: Number(board.summary.value_by_currency?.USD ?? 0),
+        },
+      })
+      setAvgByCurrency({
+        ARS: Number(board.summary.value_avg_by_currency?.ARS ?? 0),
+        USD: Number(board.summary.value_avg_by_currency?.USD ?? 0),
+      })
+      onValueBoundsChange?.(board.value_bounds ?? null)
       loadedPipelineIdRef.current = pipelineId
       setLoadedPipelineId(pipelineId)
     } catch (err) {
@@ -885,7 +1035,7 @@ export function KanbanBoard({
     } finally {
       if (requestId === requestIdRef.current) setLoading(false)
     }
-  }, [pipelineId, boardFilters])
+  }, [pipelineId, boardFilters, onValueBoundsChange])
 
   useEffect(() => {
     fetchPipelineData()
@@ -931,7 +1081,6 @@ export function KanbanBoard({
     onStageFocusHandled?.()
   }, [loading, loadedPipelineId, pipelineId, focusStageId, onStageFocusHandled])
 
-  const avgValue = summary.total > 0 ? Math.round(summary.valueSum / summary.total) : 0
   const filtersHideAll = summary.total === 0 && hasActiveFilters(filters)
 
   const activeOpportunity =
@@ -952,24 +1101,35 @@ export function KanbanBoard({
       if (destColumn.id === 0) return
 
       let value: number | undefined
+      let currency: CurrencyCode | undefined
+      let saleTitle: string | undefined
       if (needsSaleValue(destColumn.outcome, sourceOpportunity.value)) {
-        const decision = await confirmSaleValue(sourceOpportunity.contact.name)
+        const decision = await confirmSaleValue(sourceOpportunity.contact.name, { currency: sourceOpportunity.currency, title: sourceOpportunity.title })
         if (!decision) return
         value = decision.value
+        currency = value !== undefined ? decision.currency : undefined
+        saleTitle = decision.title
       }
 
       // Optimista: la tarjeta queda en destino mientras guarda y vuelve si el servidor falla.
       // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
-      const movedOpportunity = { ...sourceOpportunity, pipeline_stage_id: destColumn.id, pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}) }
+      const movedOpportunity = {
+        ...sourceOpportunity,
+        pipeline_stage_id: destColumn.id,
+        pending_ai_suggestion: null,
+        ...(value !== undefined ? { value } : {}),
+        ...(currency ? { currency } : {}),
+        ...(saleTitle ? { title: saleTitle } : {}),
+      }
       setColumns((prev) => relocateOpportunity(prev, movedOpportunity, sourceColumn.id, destColumn.id))
 
       try {
-        const updated = await updateOpportunityStage(opportunityId, destColumn.id, pipelineId, value)
+        const updated = await updateOpportunityStage(opportunityId, destColumn.id, pipelineId, value, currency, saleTitle)
         // El estado lo deriva el backend de la etapa (Ganado/Perdido cierran, salir reabre).
         const status: Opportunity["status"] = updated?.status ?? sourceOpportunity.status
         setColumns((prev) => setOpportunityStatus(prev, opportunityId, status))
         if (value !== undefined) {
-          setSummary((prev) => ({ ...prev, valueSum: prev.valueSum + value - Number(sourceOpportunity.value || 0) }))
+          setSummary((prev) => ({ ...prev, valueByCurrency: addValue(addValue(prev.valueByCurrency, sourceOpportunity, -1), movedOpportunity, 1) }))
         }
         const title =
           status === "won" && sourceOpportunity.status !== "won"
@@ -1011,8 +1171,35 @@ export function KanbanBoard({
       value: resolution.value,
     }))
     // Igual que al mover a mano: el monto cargado al ganar suma al total del embudo.
-    setSummary((prev) => ({ ...prev, valueSum: prev.valueSum + Number(resolution.value || 0) - Number(opportunity.value || 0) }))
+    setSummary((prev) => ({
+      ...prev,
+      valueByCurrency: addValue(addValue(prev.valueByCurrency, opportunity, -1), { value: resolution.value, currency: opportunity.currency }, 1),
+    }))
   }, [])
+
+  const canEditValue = usePermission("opportunities.update")
+  const saveValue = useCallback(async (opportunity: Opportunity, value: number | null, currency: CurrencyCode, title: string) => {
+    try {
+      const trimmed = title.trim()
+      const saved = await updateOpportunityValue(opportunity.id, { value, currency, ...(trimmed ? { title: trimmed } : {}) })
+      const next = { value: saved.value ?? value, currency: resolveCurrency(saved.currency ?? currency), title: saved.title ?? opportunity.title }
+      setColumns((prev) => prev.map((col) => {
+        const current = col.opportunities.find((item) => item.id === opportunity.id)
+        if (!current) return col
+        return {
+          ...col,
+          valueByCurrency: addValue(addValue(col.valueByCurrency, current, -1), next, 1),
+          opportunities: col.opportunities.map((item) => (item.id === opportunity.id ? { ...item, ...next } : item)),
+        }
+      }))
+      setSummary((prev) => ({ ...prev, valueByCurrency: addValue(addValue(prev.valueByCurrency, opportunity, -1), next, 1) }))
+      addToast({ type: "success", title: "Valor guardado" })
+      return true
+    } catch (error) {
+      addToast({ type: "error", title: "No se pudo guardar el valor", description: error instanceof Error ? error.message : "Intentá de nuevo." })
+      return false
+    }
+  }, [addToast])
 
   // Lo que la IA mueve o sugiere (y lo que otra persona resuelve) aparece sin recargar.
   useTenantEvent<LeadQualificationEvent>("lead-qualification.updated", (event) => {
@@ -1032,20 +1219,31 @@ export function KanbanBoard({
       openMoveSheet: setMovingOpportunity,
       moveOpportunity,
       settleSuggestion,
+      openPanel: (opportunity: Opportunity) => {
+        if (Date.now() - lastDragEndRef.current < 400) return
+        setPanelOpportunityId(opportunity.id)
+      },
+      saveValue: canEditValue ? saveValue : undefined,
     }),
-    [columns, isMobile, moveOpportunity, settleSuggestion]
+    [columns, isMobile, moveOpportunity, settleSuggestion, canEditValue, saveValue]
   )
+
+  const panelOpportunity = panelOpportunityId === null
+    ? null
+    : columns.flatMap((column) => column.opportunities).find((item) => item.id === panelOpportunityId) ?? null
 
   function handleDragStart(event: DragStartEvent) {
     setActiveOpportunityId(parseInt(String(event.active.id), 10))
   }
 
   function handleDragCancel(_event: DragCancelEvent) {
+    lastDragEndRef.current = Date.now()
     setActiveOpportunityId(null)
   }
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
+    lastDragEndRef.current = Date.now()
     setActiveOpportunityId(null)
 
     if (!over) return
@@ -1124,13 +1322,25 @@ export function KanbanBoard({
   }
 
   // Sin "Etapas del pipeline": las columnas ya están a la vista.
+  // AR$ y US$ por separado: no se convierten ni se promedian juntos.
   const kpis = [
     { value: summary.total, label: "Total de oportunidades" },
-    { value: formatCompactCurrency(avgValue), label: "Valor promedio" },
+    {
+      value: formatCompactCurrency(summary.valueByCurrency.ARS, "ARS"),
+      label: "Valor en AR$",
+      detail: avgByCurrency.ARS > 0 ? `Promedio ${formatCompactCurrency(avgByCurrency.ARS, "ARS")}` : undefined,
+    },
+    ...(summary.valueByCurrency.USD !== 0
+      ? [{
+          value: formatCompactCurrency(summary.valueByCurrency.USD, "USD"),
+          label: "Valor en US$",
+          detail: avgByCurrency.USD > 0 ? `Promedio ${formatCompactCurrency(avgByCurrency.USD, "USD")}` : undefined,
+        }]
+      : []),
   ]
 
   return (
-    <div className="space-y-6 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:gap-3 max-md:space-y-0">
+    <div className="flex min-h-0 flex-1 flex-col gap-6 max-md:gap-3">
       <StatStrip stats={kpis} />
 
       {filtersHideAll && (
@@ -1160,7 +1370,8 @@ export function KanbanBoard({
           onDragCancel={handleDragCancel}
           onDragEnd={handleDragEnd}
         >
-          <div className="flex gap-6 overflow-x-auto pb-4 max-md:-mx-4 max-md:min-h-0 max-md:flex-1 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4 max-md:gap-3 max-md:px-4 max-md:pb-1">
+          {/* Alto fijo (el que queda en pantalla): la barra horizontal queda siempre abajo, a la vista. */}
+          <div className="flex min-h-0 flex-1 gap-6 overflow-x-auto pb-2 max-md:-mx-4 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4 max-md:gap-3 max-md:px-4 max-md:pb-1">
             {columns.map((column) => (
               <KanbanColumn
                 key={column.id}
@@ -1225,6 +1436,19 @@ export function KanbanBoard({
           </div>
         </SheetContent>
       </Sheet>
+
+      <OpportunityPanel
+        opportunity={panelOpportunity}
+        stages={stageMoveContext.stages}
+        isMobile={isMobile}
+        resolveStageColor={resolveColumnColor}
+        onClose={() => setPanelOpportunityId(null)}
+        onMoveStage={moveOpportunity}
+        onSaveValue={canEditValue && panelOpportunity
+          ? (value, currency, title) => saveValue(panelOpportunity, value, currency, title)
+          : undefined}
+        onOpenChat={(conversationId) => router.push(`/chats?chat=${conversationId}`)}
+      />
 
       {saleValueDialog}
       {deletion.dialog}

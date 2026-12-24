@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationType;
 use App\Events\UserNotificationsRead;
 use App\Http\Controllers\Controller;
 use App\Models\UserNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use App\Support\ReportPeriod;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 /**
@@ -21,10 +24,25 @@ class NotificationController extends Controller
         $validated = $request->validate([
             'unread' => ['sometimes', 'boolean'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            // Página "Todas las notificaciones": filtro por tipo y por período.
+            'types' => ['sometimes', 'array', 'max:40'],
+            'types.*' => ['string', Rule::in(NotificationType::values())],
+            // Mismo selector de Períodos que Métricas › Mensajes y costos (App\Support\ReportPeriod).
+            'periodo' => ['sometimes', 'nullable', 'string', Rule::in(ReportPeriod::PERIODS)],
+            'mes' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+            'desde' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d', 'after_or_equal:desde'],
         ]);
+
+        [$from, $to] = isset($validated['periodo'])
+            ? ReportPeriod::resolve($validated['periodo'], $request->user()->tenant, $validated['mes'] ?? null, $validated['desde'] ?? null, $validated['hasta'] ?? null)
+            : [null, null];
 
         $page = $this->query($request)
             ->when($request->boolean('unread'), fn (Builder $query) => $query->unread())
+            ->when(! empty($validated['types']), fn (Builder $query) => $query->whereIn('type', $validated['types']))
+            ->when($from !== null, fn (Builder $query) => $query->where('updated_at', '>=', $from))
+            ->when($to !== null, fn (Builder $query) => $query->where('updated_at', '<=', $to))
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->cursorPaginate($validated['per_page'] ?? 20);

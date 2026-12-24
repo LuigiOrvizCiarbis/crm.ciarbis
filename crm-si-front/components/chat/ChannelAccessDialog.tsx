@@ -29,6 +29,8 @@ interface ChannelAccessDialogProps {
   /** Canal recién conectado; null cierra el diálogo. */
   channel: ConnectedChannel | null
   onClose: () => void
+  /** Desde Ajustes › Canales: se edita un canal existente, no uno recién conectado. */
+  edit?: boolean
 }
 
 /**
@@ -36,24 +38,24 @@ interface ChannelAccessDialogProps {
  * cierra sin guardar, queda el owner de la cuenta hasta que se cambie desde
  * Ajustes > Equipo.
  */
-export function ChannelAccessDialog({ channel, onClose }: ChannelAccessDialogProps) {
+export function ChannelAccessDialog({ channel, onClose, edit = false }: ChannelAccessDialogProps) {
   const { t } = useTranslation()
 
   return (
     <Dialog open={channel !== null} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("chats.channelAccess.title", { name: channel?.name ?? "" })}</DialogTitle>
-          <DialogDescription>{t("chats.channelAccess.description")}</DialogDescription>
+          <DialogTitle>{t(edit ? "chats.channelAccess.editTitle" : "chats.channelAccess.title", { name: channel?.name ?? "" })}</DialogTitle>
+          <DialogDescription>{t(edit ? "chats.channelAccess.editDescription" : "chats.channelAccess.description")}</DialogDescription>
         </DialogHeader>
         {/* key: cada canal arranca con su propio estado. */}
-        {channel && <ChannelAccessForm key={channel.id} channel={channel} onClose={onClose} />}
+        {channel && <ChannelAccessForm key={channel.id} channel={channel} onClose={onClose} edit={edit} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function ChannelAccessForm({ channel, onClose }: { channel: ConnectedChannel; onClose: () => void }) {
+function ChannelAccessForm({ channel, onClose, edit }: { channel: ConnectedChannel; onClose: () => void; edit: boolean }) {
   const { t } = useTranslation()
   const { addToast } = useToast()
   const [users, setUsers] = useState<ChannelAccessUser[] | null>(null)
@@ -94,7 +96,7 @@ function ChannelAccessForm({ channel, onClose }: { channel: ConnectedChannel; on
     setSaving(true)
     try {
       await updateChannelPermissions([{ id: channel.id, user_ids: draft.userIds, responsible_user_id: draft.responsibleId }])
-      addToast({ type: "success", title: t("chats.channelAccess.saved", { name: channel.name }) })
+      addToast({ type: "success", title: t(edit ? "chats.channelAccess.editSaved" : "chats.channelAccess.saved", { name: channel.name }) })
       onClose()
     } catch (error) {
       addToast({
@@ -115,7 +117,7 @@ function ChannelAccessForm({ channel, onClose }: { channel: ConnectedChannel; on
           {t("settings.channelAccess.loadError")}
         </p>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("chats.channelAccess.later")}</Button>
+          <Button variant="outline" onClick={onClose}>{t(edit ? "chats.cancel" : "chats.channelAccess.later")}</Button>
         </DialogFooter>
       </>
     )
@@ -178,7 +180,7 @@ function ChannelAccessForm({ channel, onClose }: { channel: ConnectedChannel; on
       </div>
 
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={saving}>{t("chats.channelAccess.later")}</Button>
+        <Button variant="outline" onClick={onClose} disabled={saving}>{t(edit ? "chats.cancel" : "chats.channelAccess.later")}</Button>
         <Button onClick={() => void save()} disabled={saving || draft.responsibleId === null}>
           {saving && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
           {t("chats.save")}

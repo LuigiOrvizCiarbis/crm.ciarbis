@@ -13,6 +13,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import { ContactsMobileFilters } from "@/components/contacts/ContactsMobileFilters"
+import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 import { CustomFieldFilterMenu } from "@/components/filters/CustomFieldFilterMenu"
 import { pruneCustomFilters, syncFilterParamsToUrl } from "@/components/filters/customFieldFilters"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
@@ -48,6 +49,7 @@ function ContactosView() {
   }, [storedFilters, contactFieldsLoaded, contactFields])
 
   const stageCounts = useContactStageCounts(filters, stageMenuOpen, refreshKey)
+  const originCountsQuery = useMemo(() => contactFiltersToParams({ ...filters, originScope: null, origins: [], stages: [] }).toString(), [filters])
 
   useEffect(() => {
     syncFilterParamsToUrl(contactFiltersToParams(filters), isContactFilterParam)
@@ -88,13 +90,15 @@ function ContactosView() {
       <ContactsCompactHeader
         searchQuery={filters.search}
         onSearch={(search) => patchFilters({ search })}
-        sourceFilter={filters.source}
-        onSourceFilter={(source) => patchFilters({ source })}
+        originScope={filters.originScope}
+        origins={filters.origins}
+        onOriginChange={patchFilters}
         tagFilterSlugs={filters.tags}
         onTagFilter={(tags) => patchFilters({ tags })}
         stageFilterKeys={filters.stages}
         onStageFilter={(stages) => patchFilters({ stages })}
         stageCounts={stageCounts.counts}
+        originCountsQuery={originCountsQuery}
         stageCountsLoading={stageCounts.loading}
         onStageMenuOpenChange={setStageMenuOpen}
         customFilters={filters.custom}
@@ -102,6 +106,9 @@ function ContactosView() {
         audience={filters.audience}
         onAudienceChange={(audience) => patchFilters({ audience })}
         billingAvailable={billingAvailable}
+        period={filters.period}
+        dateBasis={filters.dateBasis}
+        onDateFilterChange={patchFilters}
         onExportCSV={handleExportCSV}
         onImportCSV={handleImportCSV}
         onNewContact={handleNewContact}
@@ -135,14 +142,20 @@ function ContactosView() {
             )}
           </div>
           <ContactsMobileFilters
-            sourceFilter={filters.source}
-            onSourceFilter={(source) => patchFilters({ source })}
             audience={filters.audience}
             onAudienceChange={(audience) => patchFilters({ audience })}
             billingAvailable={billingAvailable}
           />
           {isMobile && (
             <>
+              <ContactOriginFilter
+                scope={filters.originScope}
+                origins={filters.origins}
+                onChange={patchFilters}
+                resultCount={listTotal}
+                countsQuery={originCountsQuery}
+                className="max-w-[9rem] shrink-0"
+              />
               <StageFilterMenu
                 compact
                 selected={filters.stages}

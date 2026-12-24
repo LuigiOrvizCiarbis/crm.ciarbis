@@ -67,9 +67,29 @@ export function describeNotification(notification: AppNotification, t: Translate
     case "zonaprop.failed":
       // El back manda el motivo en español listo para mostrar.
       return { title: t(`${key}.title`), body: data.error ?? "" }
+    case "task.due_soon":
+    case "task.overdue":
+      return {
+        title: t(`${key}.title`, { task: data.task_name ?? "" }),
+        body: data.deadline ? t(`${key}.body`, { when: formatShortDateTime(data.deadline) }) : "",
+      }
+    case "contact.birthday":
+      return { title: t(`${key}.title`, { name }), body: t(`${key}.body`) }
+    case "scheduled_message.released":
+      return {
+        title: (data.count ?? 1) > 1 ? t(`${key}.titleMany`, { name, count: data.count ?? 1 }) : t(`${key}.title`, { name }),
+        body: t(`${key}.body`),
+      }
     default:
       return { title: t("notifications.title"), body: "" }
   }
+}
+
+/** "23/12 14:30": vencimientos de tareas en el texto del aviso. */
+function formatShortDateTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
 }
 
 export function canUseBrowserNotifications(): boolean {

@@ -43,6 +43,33 @@ class NotificationService
     }
 
     /**
+     * Como notify, pero cada usuario recibe a lo sumo una notificación con ese
+     * tipo y group_key, leída o no: para recordatorios que un barrido periódico
+     * vuelve a encontrar (tarea por vencer, cumpleaños).
+     *
+     * @param  iterable<User>  $users
+     * @param  array<string, mixed>  $data
+     */
+    public function notifyOnce(iterable $users, int $tenantId, NotificationType $type, array $data, string $groupKey): void
+    {
+        $users = collect($users);
+        if ($users->isEmpty()) {
+            return;
+        }
+
+        $already = UserNotification::withoutGlobalScopes()
+            ->where('tenant_id', $tenantId)
+            ->where('type', $type->value)
+            ->where('group_key', $groupKey)
+            ->whereIn('user_id', $users->pluck('id')->all())
+            ->pluck('user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $this->notify($users->reject(fn (User $user) => in_array((int) $user->id, $already, true)), $tenantId, $type, $data, $groupKey);
+    }
+
+    /**
      * Con group_key, un índice único parcial (una sola fila no leída por
      * usuario/workspace/tipo/grupo) serializa la creación: si dos jobs
      * concurrentes no encuentran fila y ambos insertan, el segundo choca con

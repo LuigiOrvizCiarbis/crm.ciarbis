@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { SidebarLayout } from "@/components/SidebarLayout"
 import { TasksCompactHeader } from "@/components/tasks-compact-header"
 import { Badge } from "@/components/ui/badge"
@@ -23,18 +23,71 @@ import { useTaskStore } from "@/store/useTaskStore"
 import { fetchUsers, type SystemUser } from "@/lib/api/users"
 import type { TaskStatus, TaskType } from "@/lib/types/task"
 import { useIsMobile } from "@/hooks/use-mobile"
-import type { TaskFilters } from "@/lib/types/task-filters"
-import { isSameDay } from "date-fns"
+import type { StoredTaskView, TaskFilters, TaskViewMode } from "@/lib/types/task-filters"
+import { useAuthStore } from "@/store/useAuthStore"
+import { updateTaskViewPreferences } from "@/lib/api/profile"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { useTenantTimezone } from "@/hooks/useTenantTimezone"
+import { dateInZone, normalizePeriod, periodDays } from "@/lib/report-periods"
 
-const STATUS_FILTER_OPTIONS: TaskStatus[] = ["nuevo", "en-curso", "bloqueado", "hecho", "cancelado"]
-const TYPE_FILTER_OPTIONS: TaskType[] = ["llamado", "reunion", "seguimiento", "soporte", "demo"]
-const DEADLINE_FILTER_OPTIONS: { value: NonNullable<TaskFilters["deadline"]>; label: string }[] = [
-  { value: "overdue", label: "Vencidas" },
-  { value: "today", label: "Hoy" },
-  { value: "this-week", label: "Esta semana" },
-  { value: "next-7-days", label: "Próximos 7 días" },
-  { value: "no-date", label: "Sin fecha" },
+const STATUS_FILTER_OPTIONS: { value: TaskStatus; label: string }[] = [
+  { value: "nuevo", label: "Nuevo" },
+  { value: "en-curso", label: "En curso" },
+  { value: "en-espera", label: "En espera" },
+  { value: "reprogramado", label: "Reprogramado" },
+  { value: "bloqueado", label: "Bloqueado" },
+  { value: "hecho", label: "Hecho" },
+  { value: "cancelado", label: "Cancelado" },
 ]
+const TYPE_FILTER_OPTIONS: { value: TaskType; label: string }[] = [
+  { value: "llamado", label: "Llamado" },
+  { value: "reunion", label: "Reunión" },
+  { value: "seguimiento", label: "Seguimiento" },
+  { value: "soporte", label: "Soporte" },
+  { value: "demo", label: "Demo" },
+  { value: "propuesta", label: "Propuesta" },
+  { value: "visita", label: "Visita" },
+]
+const EMPTY_FILTERS: TaskFilters = { status: [], assigneeIds: [], types: [], deadline: null, deadlineFrom: "", deadlineTo: "" }
+const NO_CUSTOM_RANGE = { desde: "", hasta: "" }
+
+/** Hechas y canceladas: los períodos y los chips las dejan afuera salvo que el filtro de estado las pida. */
+function isClosedTask(task: { status: TaskStatus }): boolean {
+  return task.status === "hecho" || task.status === "cancelado"
+}
+
+/** ¿El vencimiento cae en el rango de días (yyyy-MM-dd, zona del tenant)? Sin vencimiento nunca cae. */
+function deadlineInDays(
+  task: { deadline?: Date | string | null },
+  range: { from: string | null; to: string | null },
+  timezone: string,
+): boolean {
+  if (!task.deadline) return false
+  const day = dateInZone(task.deadline, timezone)
+  return (!range.from || day >= range.from) && (!range.to || day <= range.to)
+}
+
+/** Vencimiento guardado → filtro vigente: valores viejos al período más parecido; "historico" es sin filtro. */
+function restoreDeadline(value: unknown): TaskFilters["deadline"] {
+  if (value === "no-date") return "no-date"
+  const periodo = normalizePeriod(value)
+  return periodo === "historico" ? null : periodo
+}
+const VIEW_MODES: TaskViewMode[] = ["lista", "kanban", "gantt", "calendario"]
+
+function toStoredTaskView(view: TaskViewMode, filters: TaskFilters): StoredTaskView {
+  return {
+    view,
+    filters: {
+      status: filters.status,
+      types: filters.types,
+      assignee_ids: filters.assigneeIds,
+      deadline: filters.deadline,
+      deadline_from: filters.deadline === "personalizado" ? filters.deadlineFrom || null : null,
+      deadline_to: filters.deadline === "personalizado" ? filters.deadlineTo || null : null,
+    },
+  }
+}
 
 export default function TareasPage() {
   const tasks = useTaskStore((state) => state.tasks)
@@ -42,7 +95,7 @@ export default function TareasPage() {
   const error = useTaskStore((state) => state.error)
   const fetchTasks = useTaskStore((state) => state.fetchTasks)
   const flushPendingDeletes = useTaskStore((state) => state.flushPendingDeletes)
-  const [activeView, setActiveView] = useState("lista")
+  const [activeView, setActiveView] = useState<TaskViewMode>("lista")
   const [searchQuery, setSearchQuery] = useState("")
   const [filteredTasks, setFilteredTasks] = useState(tasks)
   const [showNewTask, setShowNewTask] = useState(false)
@@ -52,13 +105,59 @@ export default function TareasPage() {
   const [users, setUsers] = useState<SystemUser[]>([])
   const [usersError, setUsersError] = useState(false)
   const [usersLoading, setUsersLoading] = useState(true)
-  const [filters, setFilters] = useState<TaskFilters>({
-    status: [],
-    assignees: [],
-    types: [],
-    deadline: null,
-  })
+  const [filters, setFilters] = useState<TaskFilters>(EMPTY_FILTERS)
   const isMobile = useIsMobile()
+  const timezone = useTenantTimezone()
+
+  // La vista y los filtros se guardan por usuario y workspace
+  // (el back manda sólo la del workspace activo en preferences.tasks_view), así sobreviven a recargar o cambiar de sección.
+  const user = useAuthStore((state) => state.user)
+  const updateUser = useAuthStore((state) => state.updateUser)
+  const tenantKey = user?.tenant_id != null ? String(user.tenant_id) : null
+  const hydratedTenantRef = useRef<string | null>(null)
+  const lastSavedRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!tenantKey || hydratedTenantRef.current === tenantKey) return
+    hydratedTenantRef.current = tenantKey
+
+    const stored = user?.preferences?.tasks_view
+    if (!stored) {
+      lastSavedRef.current = JSON.stringify(toStoredTaskView("lista", EMPTY_FILTERS))
+      return
+    }
+
+    const view = VIEW_MODES.includes(stored.view) ? stored.view : "lista"
+    const restored: TaskFilters = {
+      status: stored.filters?.status ?? [],
+      types: stored.filters?.types ?? [],
+      assigneeIds: stored.filters?.assignee_ids ?? [],
+      deadline: restoreDeadline(stored.filters?.deadline),
+      deadlineFrom: stored.filters?.deadline_from ?? "",
+      deadlineTo: stored.filters?.deadline_to ?? "",
+    }
+    lastSavedRef.current = JSON.stringify(toStoredTaskView(view, restored))
+    setActiveView(view)
+    setFilters(restored)
+  }, [tenantKey, user?.preferences])
+
+  useEffect(() => {
+    if (!tenantKey || hydratedTenantRef.current !== tenantKey) return
+
+    const payload = toStoredTaskView(activeView, filters)
+    const serialized = JSON.stringify(payload)
+    if (serialized === lastSavedRef.current) return
+
+    const timeout = window.setTimeout(() => {
+      lastSavedRef.current = serialized
+      updateTaskViewPreferences(payload).then(({ data }) => {
+        if (data) updateUser({ preferences: data })
+        else lastSavedRef.current = null
+      })
+    }, 600)
+
+    return () => window.clearTimeout(timeout)
+  }, [activeView, filters, tenantKey, updateUser])
 
   useEffect(() => {
     fetchTasks()
@@ -128,8 +227,8 @@ export default function TareasPage() {
     }
 
     // Apply assignee filter
-    if (filters.assignees.length > 0) {
-      filtered = filtered.filter((task) => filters.assignees.includes(task.assignee))
+    if (filters.assigneeIds.length > 0) {
+      filtered = filtered.filter((task) => task.assignedToId != null && filters.assigneeIds.includes(task.assignedToId))
     }
 
     // Apply type filter
@@ -138,39 +237,26 @@ export default function TareasPage() {
     }
 
     // Apply deadline filter
-    if (filters.deadline) {
+    // Selector estándar de Períodos sobre el vencimiento, por día en la zona del tenant.
+    // Como antes, cualquier período deja afuera lo hecho o cancelado salvo que el
+    // filtro de estado lo pida. "Vencidas" compara con la hora exacta y nunca
+    // incluye cerradas: una tarea hecha no está vencida.
+    const deadlineFilter = filters.deadline
+    if (deadlineFilter === "no-date") {
+      filtered = filtered.filter((task) => !task.deadline)
+    } else if (deadlineFilter === "vencidas") {
       const now = new Date()
-      const weekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-
-      filtered = filtered.filter((task) => {
-        if (filters.deadline === "overdue") {
-          return (
-            task.deadline && new Date(task.deadline) < now && task.status !== "hecho" && task.status !== "cancelado"
-          )
-        }
-        if (filters.deadline === "today") {
-          return Boolean(task.deadline && isSameDay(new Date(task.deadline), now) && task.status !== "hecho")
-        }
-        if (filters.deadline === "this-week") {
-          if (!task.deadline || task.status === "hecho" || task.status === "cancelado") return false
-          const deadline = new Date(task.deadline)
-          return deadline >= now && deadline <= weekFromNow
-        }
-        if (filters.deadline === "next-7-days") {
-          if (!task.deadline || task.status === "hecho" || task.status === "cancelado") return false
-          const deadline = new Date(task.deadline)
-          const next7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-          return deadline >= now && deadline <= next7Days
-        }
-        if (filters.deadline === "no-date") {
-          return !task.deadline
-        }
-        return true
-      })
+      filtered = filtered.filter((task) => task.deadline && new Date(task.deadline) < now && !isClosedTask(task))
+    } else if (deadlineFilter && deadlineFilter !== "historico") {
+      const range = periodDays(deadlineFilter, { desde: filters.deadlineFrom, hasta: filters.deadlineTo }, timezone)
+      filtered = filtered.filter(
+        (task) =>
+          deadlineInDays(task, range, timezone) && (!isClosedTask(task) || filters.status.includes(task.status)),
+      )
     }
 
     setFilteredTasks(filtered)
-  }, [searchQuery, filters, tasks])
+  }, [searchQuery, filters, tasks, timezone])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -225,20 +311,16 @@ export default function TareasPage() {
   const overdueTasks = tasks.filter((task) => {
     if (!task.deadline) return false
     const deadline = new Date(task.deadline)
-    return deadline < new Date() && task.status !== "hecho" && task.status !== "cancelado"
+    return deadline < new Date() && !isClosedTask(task)
   })
 
-  const todayTasks = tasks.filter((task) => {
-    return Boolean(task.deadline && isSameDay(new Date(task.deadline), new Date()) && task.status !== "hecho")
-  })
+  // Los chips cuentan lo mismo que el selector de Períodos con el mismo nombre
+  // (sin filtro de estado): días en la zona del tenant, semana de lunes a domingo.
+  const todayRange = periodDays("hoy", NO_CUSTOM_RANGE, timezone)
+  const todayTasks = tasks.filter((task) => deadlineInDays(task, todayRange, timezone) && !isClosedTask(task))
 
-  const weekTasks = tasks.filter((task) => {
-    if (!task.deadline) return false
-    const now = new Date()
-    const weekFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-    const deadline = new Date(task.deadline)
-    return deadline >= now && deadline <= weekFromNow && task.status !== "hecho" && task.status !== "cancelado"
-  })
+  const weekRange = periodDays("esta-semana", NO_CUSTOM_RANGE, timezone)
+  const weekTasks = tasks.filter((task) => deadlineInDays(task, weekRange, timezone) && !isClosedTask(task))
 
   const completedLast7Days = tasks.filter((task) => {
     if (!task.completedAt) return false
@@ -264,13 +346,13 @@ export default function TareasPage() {
   const hasActiveFilters =
     Boolean(searchQuery) ||
     filters.status.length > 0 ||
-    filters.assignees.length > 0 ||
+    filters.assigneeIds.length > 0 ||
     filters.types.length > 0 ||
     filters.deadline !== null
 
   const clearFilters = () => {
     setSearchQuery("")
-    setFilters({ status: [], assignees: [], types: [], deadline: null })
+    setFilters(EMPTY_FILTERS)
   }
 
   // El sondeo de sincronización vuelve a llamar fetchTasks: el esqueleto sólo va en la primera carga.
@@ -283,7 +365,9 @@ export default function TareasPage() {
     <SidebarLayout>
       <TasksCompactHeader
         activeView={activeView}
-        onViewChange={setActiveView}
+        onViewChange={(view) => {
+          if (VIEW_MODES.includes(view as TaskViewMode)) setActiveView(view as TaskViewMode)
+        }}
         searchValue={searchQuery}
         onSearch={setSearchQuery}
         onNewTask={() => setShowNewTask(true)}
@@ -400,18 +484,18 @@ export default function TareasPage() {
       {/* Simple Sheet for Filters */}
       <Sheet open={showFilters} onOpenChange={setShowFilters}>
         {/* En teléfonos, hoja inferior: el panel lateral de 400px no entra en 390px. */}
-        <SheetContent side={isMobile ? "bottom" : "right"} className={isMobile ? undefined : "w-[400px] sm:w-[540px]"}>
-          <SheetHeader>
+        <SheetContent side={isMobile ? "bottom" : "right"} className={isMobile ? "gap-0" : "w-[400px] sm:w-[540px] gap-0"}>
+          <SheetHeader className="border-b border-border">
             <SheetTitle>Filtros</SheetTitle>
             <SheetDescription>Filtrá tus tareas por estado, responsable, tipo y fecha.</SheetDescription>
           </SheetHeader>
 
-          <div className="px-4 py-6 space-y-6 max-md:py-2">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-6 space-y-6 max-md:py-2">
             {/* Estado */}
             <div className="space-y-3">
               <Label className="text-sm font-medium">Estado</Label>
               <div className="space-y-2">
-                {STATUS_FILTER_OPTIONS.map((status) => (
+                {STATUS_FILTER_OPTIONS.map(({ value: status, label }) => (
                   <div key={status} className="flex items-center space-x-2 max-md:min-h-10">
                     <Checkbox
                       id={`status-${status}`}
@@ -425,7 +509,7 @@ export default function TareasPage() {
                       }}
                     />
                     <label htmlFor={`status-${status}`} className="text-sm cursor-pointer max-md:flex-1 max-md:py-2.5">
-                      {statusLabels[status]}
+                      {label}
                     </label>
                   </div>
                 ))}
@@ -440,12 +524,12 @@ export default function TareasPage() {
                   <div key={user.id} className="flex items-center space-x-2 max-md:min-h-10">
                     <Checkbox
                       id={`assignee-${user.id}`}
-                      checked={filters.assignees.includes(user.name)}
+                      checked={filters.assigneeIds.includes(user.id)}
                       onCheckedChange={(checked) => {
                         if (checked) {
-                          setFilters({ ...filters, assignees: [...filters.assignees, user.name] })
+                          setFilters({ ...filters, assigneeIds: [...filters.assigneeIds, user.id] })
                         } else {
-                          setFilters({ ...filters, assignees: filters.assignees.filter((a) => a !== user.name) })
+                          setFilters({ ...filters, assigneeIds: filters.assigneeIds.filter((id) => id !== user.id) })
                         }
                       }}
                     />
@@ -472,7 +556,7 @@ export default function TareasPage() {
             <div className="space-y-3">
               <Label className="text-sm font-medium">Tipo</Label>
               <div className="space-y-2">
-                {TYPE_FILTER_OPTIONS.map((type) => (
+                {TYPE_FILTER_OPTIONS.map(({ value: type, label }) => (
                   <div key={type} className="flex items-center space-x-2 max-md:min-h-10">
                     <Checkbox
                       id={`type-${type}`}
@@ -486,7 +570,7 @@ export default function TareasPage() {
                       }}
                     />
                     <label htmlFor={`type-${type}`} className="text-sm cursor-pointer max-md:flex-1 max-md:py-2.5">
-                      {typeLabels[type]}
+                      {label}
                     </label>
                   </div>
                 ))}
@@ -495,31 +579,53 @@ export default function TareasPage() {
 
             {/* Fecha */}
             <div className="space-y-3">
-              <Label className="text-sm font-medium">Fecha</Label>
-              <div className="space-y-2">
-                {DEADLINE_FILTER_OPTIONS.map((deadline) => (
-                  <div key={deadline.value} className="flex items-center space-x-2 max-md:min-h-10">
-                    <Checkbox
-                      id={`deadline-${deadline.value}`}
-                      checked={filters.deadline === deadline.value}
-                      onCheckedChange={(checked) => {
-                        setFilters({ ...filters, deadline: checked ? deadline.value : null })
-                      }}
-                    />
-                    <label htmlFor={`deadline-${deadline.value}`} className="text-sm cursor-pointer max-md:flex-1 max-md:py-2.5">
-                      {deadline.label}
-                    </label>
-                  </div>
-                ))}
-              </div>
+              <Label htmlFor="tasks-deadline-period" className="text-sm font-medium">Vencimiento</Label>
+              {/* Selector estándar de Períodos con fechas futuras; "Histórico" es sin filtro. */}
+              <PeriodPicker
+                id="tasks-deadline-period"
+                future
+                value={
+                  filters.deadline && filters.deadline !== "no-date"
+                    ? { periodo: filters.deadline, desde: filters.deadlineFrom, hasta: filters.deadlineTo }
+                    : null
+                }
+                onChange={(next) =>
+                  setFilters({
+                    ...filters,
+                    deadline: next.periodo === "historico" ? null : next.periodo,
+                    deadlineFrom: next.periodo === "personalizado" ? next.desde : "",
+                    deadlineTo: next.periodo === "personalizado" ? next.hasta : "",
+                  })
+                }
+                extras={[
+                  {
+                    value: "no-date",
+                    label: "Sin fecha",
+                    selected: filters.deadline === "no-date",
+                    onSelect: () => setFilters({ ...filters, deadline: "no-date", deadlineFrom: "", deadlineTo: "" }),
+                  },
+                ]}
+                requireBothDates={false}
+                className="h-10 w-full justify-start md:h-9"
+              />
+              {filters.deadline && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 text-xs text-muted-foreground"
+                  onClick={() => setFilters({ ...filters, deadline: null, deadlineFrom: "", deadlineTo: "" })}
+                >
+                  Quitar filtro de vencimiento
+                </Button>
+              )}
             </div>
           </div>
 
-          <SheetFooter className="gap-2">
+          <SheetFooter className="flex-row justify-end gap-2 border-t border-border bg-background">
             <Button
               variant="outline"
               onClick={() => {
-                setFilters({ status: [], assignees: [], types: [], deadline: null })
+                setFilters(EMPTY_FILTERS)
               }}
             >
               Limpiar

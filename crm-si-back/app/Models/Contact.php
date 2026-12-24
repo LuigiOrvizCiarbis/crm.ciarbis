@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $avatar_path
  * @property string|null $avatar_source
  * @property Carbon|null $avatar_checked_at
+ * @property int|null $priority_id
  * @property-read string|null $avatar_url
  */
 class Contact extends Model
@@ -52,6 +53,8 @@ class Contact extends Model
         'marketing_consent_source',
         'marketing_consent_at',
         'marketing_consent_evidence',
+        'origin_channel_id',
+        'contact_origin_id',
     ];
 
     protected $attributes = [
@@ -88,6 +91,12 @@ class Contact extends Model
         ];
     }
 
+    /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
+    public function priority(): BelongsTo
+    {
+        return $this->belongsTo(ContactPriority::class, 'priority_id');
+    }
+
     public function isBlocked(): bool
     {
         return $this->blocked_at !== null;
@@ -102,6 +111,18 @@ class Contact extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    /** Canal por el que entró (su primer chat). */
+    public function originChannel(): BelongsTo
+    {
+        return $this->belongsTo(Channel::class, 'origin_channel_id')->withoutGlobalScopes();
+    }
+
+    /** Origen manual (Manual, Referido, Calle, Evento u otro del tenant). */
+    public function contactOrigin(): BelongsTo
+    {
+        return $this->belongsTo(ContactOrigin::class, 'contact_origin_id');
     }
 
     public function conversations(): HasMany
@@ -175,6 +196,12 @@ class Contact extends Model
     public function notes(): HasMany
     {
         return $this->hasMany(Note::class);
+    }
+
+    /** Llamadas, reuniones y videollamadas registradas con el contacto. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
     }
 
     public function scopeFromSource($query, string $source)

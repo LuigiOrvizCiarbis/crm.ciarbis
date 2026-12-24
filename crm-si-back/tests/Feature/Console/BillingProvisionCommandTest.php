@@ -166,7 +166,7 @@ class BillingProvisionCommandTest extends TestCase
         ])->assertSuccessful();
 
         $this->assertDatabaseCount('billing_configs', 1);
-        $this->assertSame(0, ContactField::where('tenant_id', $tenantB->id)->count());
+        $this->assertSame(0, ContactField::where('tenant_id', $tenantB->id)->where('is_system', false)->count());
         $this->assertSame(0, AutomationRule::withoutGlobalScopes()->where('tenant_id', $tenantB->id)->count());
     }
 

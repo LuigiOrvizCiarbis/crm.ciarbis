@@ -20,6 +20,7 @@ class ExtractionSchemaBuilderTest extends TestCase
         // declara null, el modelo no puede decir "este dato no está" y se ve
         // empujado a inventar un valor.
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         $expected = [
             [ContactFieldType::Text, 'string'],
@@ -56,6 +57,7 @@ class ExtractionSchemaBuilderTest extends TestCase
         // Sin esta aclaración el modelo devuelve "$1.250.000" como string y el
         // schema estricto rechaza la respuesta entera.
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -77,6 +79,7 @@ class ExtractionSchemaBuilderTest extends TestCase
     public function currency_without_an_explicit_option_falls_back_to_the_default(): void
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -95,6 +98,7 @@ class ExtractionSchemaBuilderTest extends TestCase
     public function select_exposes_its_choices_plus_null(): void
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -127,6 +131,7 @@ class ExtractionSchemaBuilderTest extends TestCase
         // volvía como "5210-01-01" en vez de null. Es la peor falla posible acá
         // — un dato inventado que parece válido en un campo legal.
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         foreach ([ContactFieldType::Date, ContactFieldType::Email, ContactFieldType::Url] as $index => $type) {
             ContactField::create([
@@ -153,6 +158,7 @@ class ExtractionSchemaBuilderTest extends TestCase
     public function multi_select_restricts_items_to_its_choices(): void
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -172,6 +178,7 @@ class ExtractionSchemaBuilderTest extends TestCase
     public function repeater_schema_avoids_anthropic_unsupported_array_constraints(): void
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -204,6 +211,7 @@ class ExtractionSchemaBuilderTest extends TestCase
         // El valor de un File es el id de un MediaAsset del tenant: el modelo no
         // puede conocerlo, y cualquier número que devolviera sería un id ajeno.
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -229,6 +237,7 @@ class ExtractionSchemaBuilderTest extends TestCase
     public function the_schema_is_closed_and_requires_every_property(): void
     {
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,
@@ -274,6 +283,7 @@ class ExtractionSchemaBuilderTest extends TestCase
         // El snapshot es lo que permite descartar una clave si el tenant borra
         // el campo mientras el usuario revisa la extracción.
         $tenant = $this->createTenantWithRoles();
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
 
         ContactField::create([
             'tenant_id' => $tenant->id,

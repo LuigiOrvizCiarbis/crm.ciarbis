@@ -41,7 +41,8 @@ export function CurrencyInput({ id, value, currency, onChange, disabled, classNa
     if (!focused) setDraft(value === null || value === undefined ? "" : String(value))
   }, [value, focused])
 
-  const display = focused ? draft : formatCurrency(value, code)
+  // El símbolo ya está dibujado como prefijo: el importe formateado va sin él ("$ 150.000,00", no "$ $ 150.000,00").
+  const display = focused ? draft : formatCurrency(value, code).replace(/^\s*(US\$|\$)\s*/, "")
   const isEmpty = value === null || value === undefined || value === ""
 
   return (

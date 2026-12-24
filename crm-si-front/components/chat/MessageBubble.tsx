@@ -5,7 +5,7 @@ import { MessageStatus } from "./MessageStatus"
 import { MessageReactions } from "./MessageReactions"
 import { ReactionPicker } from "./ReactionPicker"
 import { EmojiPicker } from "./EmojiPicker"
-import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp } from "lucide-react"
+import { MoreHorizontal, Pencil, Trash2, Bot, Languages, EyeOff, Phone, Mail, Ban, AlertCircle, Reply, ShoppingCart, ThumbsDown, ThumbsUp, Forward } from "lucide-react"
 import { RatingButton } from "@/components/RatingButton"
 import { AiReasonPicker } from "./AiReasonPicker"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -44,6 +44,7 @@ import { LinkPreviewCard } from "./LinkPreviewCard"
 import { AudioPlayer } from "./AudioPlayer"
 import { CatalogMessageCard, isCatalogInteractive } from "./CatalogMessageCard"
 import { FlowMessageCard } from "./FlowMessageCard"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 
 export interface TranslationState {
   content?: string
@@ -77,6 +78,9 @@ interface MessageBubbleProps {
   canReact: boolean
   canReply: boolean
   onReply?: (message: Message) => void
+  /** Reenviar a otros chats (Chats › Reenviar). */
+  canForward?: boolean
+  onForward?: (message: Message) => void
   onJumpToMessage?: (messageId: number) => void
   isHighlighted?: boolean
   contactName?: string | null
@@ -118,6 +122,8 @@ export const MessageBubble = memo(function MessageBubble({
   canReact,
   canReply,
   onReply,
+  canForward = false,
+  onForward,
   onJumpToMessage,
   isHighlighted = false,
   contactName,
@@ -133,6 +139,7 @@ export const MessageBubble = memo(function MessageBubble({
   onExplainAiRating,
 }: MessageBubbleProps) {
   const { t, language } = useTranslation()
+  const bubbleAppearance = useChatAppearanceStore((state) => state.bubbles)
   const [showOriginal, setShowOriginal] = useState(false)
   const [askingAiReason, setAskingAiReason] = useState(false)
   const aiReasonTitleId = useId()
@@ -178,7 +185,8 @@ export const MessageBubble = memo(function MessageBubble({
   // Un mensaje sin ninguna otra acción (p.ej. imagen inbound sin texto) igual
   // necesita menú/long-press si se puede reaccionar: sin esto en hasActions,
   // esos mensajes se quedan sin forma de abrir el picker.
-  const hasActions = canEdit || canDelete || canTranslate || canReact || canReply
+  const showForward = canForward && !!onForward
+  const hasActions = canEdit || canDelete || canTranslate || canReact || canReply || showForward
 
   // El menú por hover es inalcanzable en touch: ahí las acciones se abren con
   // toque sostenido sobre la burbuja, igual que en WhatsApp.
@@ -231,6 +239,15 @@ export const MessageBubble = memo(function MessageBubble({
           Icon: Reply,
           destructive: false,
           onSelect: () => onReply(msg),
+        }]
+      : []),
+    ...(showForward
+      ? [{
+          key: "forward",
+          label: t("chats.forward.action"),
+          Icon: Forward,
+          destructive: false,
+          onSelect: () => onForward!(msg),
         }]
       : []),
     ...(canTranslate
@@ -309,6 +326,12 @@ export const MessageBubble = memo(function MessageBubble({
                   {t("chats.replyMessage")}
                 </DropdownMenuItem>
               )}
+              {showForward && (
+                <DropdownMenuItem onClick={() => onForward!(msg)}>
+                  <Forward className="h-4 w-4 mr-2" />
+                  {t("chats.forward.action")}
+                </DropdownMenuItem>
+              )}
               {canTranslate && (
                 <DropdownMenuItem
                   onClick={() => onTranslate(msg)}
@@ -377,18 +400,25 @@ export const MessageBubble = memo(function MessageBubble({
   // nativa, sin relleno y con borde del canal, para no confundirse nunca con un agente.
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
+  // Con un color de "Apariencia" para los enviados, todo lo que manda el equipo (vos u otro
+  // agente) va en ese color; quién lo escribió lo dice el nombre arriba del globo, en su color.
+  const paintsTeamOutgoing = !isDeleted && isOtherAgent && !!bubbleAppearance.outgoing
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
     : nativeApp
       ? `border ${nativeApp.outline}`
-      : isMine
+      : isMine || paintsTeamOutgoing
         ? "bg-primary text-primary-foreground"
         : isOtherAgent
           ? senderTint
           : isBot
             ? "border border-ai/30 bg-ai/10"
             : "bg-muted"
-  const onAccent = isMine && !isDeleted
+  const onAccent = (isMine || paintsTeamOutgoing) && !isDeleted
+  // Colores elegidos en "Apariencia": los enviados por el equipo y el del cliente. La IA y la
+  // app nativa conservan su color para seguir distinguiéndose.
+  const isPlainIncoming = !isDeleted && !nativeApp && !isMine && !isOtherAgent && !isBot
+  const appearanceStyle = onAccent ? bubbleAppearance.outgoing : isPlainIncoming ? bubbleAppearance.incoming : undefined
 
   const timestamp = msg.delivered_at || msg.created_at
   // Los mensajes fallidos siempre conservan su estado visible, aunque otro
@@ -605,7 +635,7 @@ export const MessageBubble = memo(function MessageBubble({
               ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background transition-shadow motion-reduce:transition-none"
               : ""
           }`}
-          style={authorHueStyle}
+          style={appearanceStyle ? { ...authorHueStyle, ...appearanceStyle } : authorHueStyle}
           {...bubbleTouchHandlers}
         >
           {isBot && (
@@ -618,7 +648,13 @@ export const MessageBubble = memo(function MessageBubble({
           {authorLabel && isFirstOfGroup && (
             <div
               className={`mb-0.5 text-[11px] font-semibold ${
-                isOtherAgent ? senderInk : onAccent ? "text-primary-foreground/80" : "text-muted-foreground"
+                paintsTeamOutgoing
+                  ? "text-[color:var(--sender-ink-on-primary)]"
+                  : onAccent
+                    ? "text-primary-foreground/80"
+                    : isOtherAgent
+                      ? senderInk
+                      : "text-muted-foreground"
               }`}
             >
               {authorLabel}
@@ -635,6 +671,13 @@ export const MessageBubble = memo(function MessageBubble({
           {isGroupConversation && !isOwn && isFirstOfGroup && msg.sender?.name && (
             <div className={`mb-0.5 text-[11px] font-semibold ${senderInk}`}>
               {msg.sender.name}
+            </div>
+          )}
+
+          {msg.forwarded_from_message_id && !isDeleted && (
+            <div className={`mb-0.5 flex items-center gap-1 text-[11px] italic ${onAccent ? "text-primary-foreground/80" : "text-muted-foreground"}`}>
+              <Forward className="h-3 w-3" aria-hidden="true" />
+              {t("chats.forward.forwarded")}
             </div>
           )}
 

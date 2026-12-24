@@ -5,7 +5,9 @@ import { Contact, PlugZap, Users, type LucideIcon } from "lucide-react"
 
 import { ChatPanelBackground } from "@/components/chat/ChatPanelBackground"
 import { useTranslation } from "@/hooks/useTranslation"
+import { hasCustomBackground } from "@/lib/chat-appearance"
 import { cn } from "@/lib/utils"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 
 interface ChatEmptyPanelProps {
   className?: string
@@ -30,10 +32,19 @@ function ActionIcon({ icon: Icon }: { icon: LucideIcon }) {
 /** Panel derecho de Chats en escritorio cuando no hay un chat abierto (como WhatsApp Web o Telegram). */
 export function ChatEmptyPanel({ className, onConnectChannel, onNewGroup }: ChatEmptyPanelProps) {
   const { t } = useTranslation()
+  // Apariencia de la vista que se está mirando (o la general). Con fondo propio, el
+  // contenido va sobre una tarjeta para que se lea sobre cualquier color o imagen.
+  const appearance = useChatAppearanceStore((s) => s.panel)
+  const onCustomBackground = hasCustomBackground(appearance)
 
   return (
-    <ChatPanelBackground className={cn("flex-1 flex-col items-center justify-center p-8", className)}>
-      <div className="flex max-w-sm flex-col items-center text-center">
+    <ChatPanelBackground appearance={appearance} className={cn("flex-1 flex-col items-center justify-center p-8", className)}>
+      <div
+        className={cn(
+          "flex max-w-sm flex-col items-center text-center",
+          onCustomBackground && "rounded-2xl border border-border/60 bg-card/90 p-6 shadow-sm backdrop-blur-sm",
+        )}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- SVG estático de marca, igual que BimsLogo */}
         <img src="/brand/bims-mark.svg" alt="" aria-hidden="true" width={72} height={72} className="size-18 opacity-90" />
         <h2 className="mt-6 text-lg font-semibold tracking-tight text-foreground">{t("chats.emptyPanel.title")}</h2>
@@ -58,7 +69,9 @@ export function ChatEmptyPanel({ className, onConnectChannel, onNewGroup }: Chat
           </Link>
         </div>
       </div>
-      <p className="absolute inset-x-0 bottom-5 px-6 text-center text-xs text-muted-foreground/80">{t("chats.emptyPanel.footer")}</p>
+      <p className="absolute inset-x-0 bottom-5 px-6 text-center text-xs text-muted-foreground/80">
+        <span className={cn(onCustomBackground && "rounded-full bg-card/90 px-3 py-1 backdrop-blur-sm")}>{t("chats.emptyPanel.footer")}</span>
+      </p>
     </ChatPanelBackground>
   )
 }

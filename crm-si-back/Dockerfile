@@ -67,10 +67,32 @@ COPY ./docker/apache/mpm_prefork.conf /etc/apache2/mods-available/mpm_prefork.co
 
 RUN a2enconf servername
 
+# Un solo MPM (prefork, el que usa mod_php). En Railway Apache no arrancaba
+# ("More than one MPM loaded"): su runtime no respeta los borrados entre capas
+# y el mpm_event que la imagen base deshabilita vuelve a aparecer. Por eso no
+# se borra: se pisa con archivos vacíos (una capa nueva sí se respeta).
+RUN for m in mpm_event mpm_worker; do \
+        rm -f /etc/apache2/mods-enabled/$m.load /etc/apache2/mods-enabled/$m.conf; \
+        : > /etc/apache2/mods-enabled/$m.load; : > /etc/apache2/mods-enabled/$m.conf; \
+    done \
+    && ln -sf ../mods-available/mpm_prefork.load /etc/apache2/mods-enabled/mpm_prefork.load \
+    && ln -sf ../mods-available/mpm_prefork.conf /etc/apache2/mods-enabled/mpm_prefork.conf \
+    && . /etc/apache2/envvars && apache2 -t && apache2 -M 2>/dev/null | grep -c mpm_ | grep -qx 1
+
 WORKDIR /var/www/html
 EXPOSE 80 443
 
+# ── Development (code via bind mount, no build stages needed) ──
+FROM base AS dev
+
+RUN a2ensite default-ssl || true
+
+CMD ["apache2-foreground"]
+
 # ── Production ──
+# Va última a propósito: Railway (staging) no deja elegir target y construye la
+# última etapa. Los compose y el deploy de prod piden el target por nombre, así
+# que el orden no les cambia nada.
 FROM base AS production
 
 # --chown en el COPY: un chown -R posterior duplicaría todo el árbol (vendor
@@ -87,11 +109,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD curl -f http://localhost:80/api/health || exit 1
 
 ENTRYPOINT ["entrypoint.sh"]
-CMD ["apache2-foreground"]
-
-# ── Development (code via bind mount, no build stages needed) ──
-FROM base AS dev
-
-RUN a2ensite default-ssl || true
-
 CMD ["apache2-foreground"]

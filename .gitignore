@@ -12,3 +12,6 @@ PRODUCT.md
 .impeccable/design.json
 AGENTS.md
 *.md
+
+# Local Netlify folder
+.netlify

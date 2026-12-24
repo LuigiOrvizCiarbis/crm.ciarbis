@@ -109,6 +109,8 @@ class AppServiceProvider extends ServiceProvider
                 && ! $this->app->environment('testing')
         );
 
+        \App\Support\StagingFakeExternal::register();
+
         Message::observe(MessageObserver::class);
         Contact::observe(ContactAutomationObserver::class);
         Conversation::observe(ConversationAutomationObserver::class);

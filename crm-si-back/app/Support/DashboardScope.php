@@ -59,6 +59,18 @@ final class DashboardScope
         );
     }
 
+    /** Para el desglose por etiqueta: filtrar por una dejaría una sola fila. */
+    public function withoutTag(): self
+    {
+        return new self(
+            canalId: $this->canalId,
+            ownerId: $this->ownerId,
+            pipelineId: $this->pipelineId,
+            branchId: $this->branchId,
+            broadcastId: $this->broadcastId,
+        );
+    }
+
     /** Sólo etiqueta y difusión: para acotar por contenido lo que se cruza por id. */
     private function contentOnly(): self
     {

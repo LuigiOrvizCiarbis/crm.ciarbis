@@ -1,4 +1,57 @@
 {
+  "reportPeriods": {
+    "label": "Períodos",
+    "monthNav": "Navegar por mes",
+    "previousMonth": "Mes anterior",
+    "nextMonth": "Mes siguiente",
+    "from": "Desde",
+    "to": "Hasta",
+    "apply": "Aplicar",
+    "chooseTitle": "Elegí un período",
+    "invalidRange": "«Desde» tiene que ser igual o anterior a «Hasta».",
+    "range": "{{from}} – {{to}}",
+    "since": "Desde {{from}}",
+    "until": "Hasta {{to}}",
+    "groups": {
+      "dias": "Días",
+      "ultimos": "Últimos",
+      "semana": "Semana",
+      "quincena": "Quincena",
+      "mes": "Mes",
+      "ano": "Año",
+      "otros": "Otros",
+      "futuro": "Próximos",
+      "extra": "Más"
+    },
+    "options": {
+      "hoy": "Hoy",
+      "ayer": "Ayer",
+      "ultimos-7-dias": "7 días",
+      "ultimos-15-dias": "15 días",
+      "ultimos-30-dias": "30 días",
+      "esta-semana": "Esta semana",
+      "semana-pasada": "Semana pasada",
+      "esta-quincena": "Esta quincena",
+      "quincena-anterior": "Quincena anterior",
+      "este-mes": "Este mes",
+      "mes-pasado": "Mes pasado",
+      "ultimos-3-meses": "Últimos 3 meses",
+      "ultimos-6-meses": "Últimos 6 meses",
+      "este-ano": "Este año",
+      "ano-pasado": "Año pasado",
+      "historico": "Histórico",
+      "personalizado": "Personalizado",
+      "manana": "Mañana",
+      "proxima-semana": "Próxima semana",
+      "proximo-mes": "Próximo mes",
+      "vencidas": "Vencidas"
+    },
+    "buttonLabels": {
+      "ultimos-7-dias": "Últimos 7 días",
+      "ultimos-15-dias": "Últimos 15 días",
+      "ultimos-30-dias": "Últimos 30 días"
+    }
+  },
   "calendarAvailability": {
     "entry": "Bloquear mi agenda",
     "title": "Bloquear mi agenda",
@@ -124,9 +177,9 @@
     }
   },
   "nav": {
-    "panel": "Panel",
+    "panel": "Métricas",
     "chats": "Chats",
-    "instagramComments": "Comentarios IG",
+    "instagramComments": "Comentarios",
     "contacts": "Contactos",
     "catalog": "Catálogo",
     "pipeline": "Embudo",
@@ -135,23 +188,24 @@
     "invoices": "Facturas",
     "automation": "Automatización & IA",
     "admin": "Administración",
-    "settings": "Configuración",
+    "settings": "Ajustes",
     "profile": "Mi perfil",
     "logout": "Cerrar sesión",
     "otherAccounts": "Otras cuentas",
     "addAccount": "Agregar otra cuenta",
     "dashboard": "Tablero principal",
-    "panelShort": "Panel",
+    "panelShort": "Métricas",
     "chatsShort": "Chats",
     "contactsShort": "Contactos",
     "catalogShort": "Catálogo",
     "pipelineShort": "Embudo",
     "tasksShort": "Tareas",
     "automationShort": "Auto IA",
-    "settingsShort": "Config",
+    "settingsShort": "Ajustes",
     "expandSidebar": "Expandir menú lateral",
     "collapseSidebar": "Contraer menú lateral",
     "userMenu": "Abrir menú de usuario",
+    "myDay": "Mi día",
     "more": "Más",
     "mobileNavigation": "Navegación principal"
   },
@@ -294,7 +348,44 @@
     }
   },
   "dashboard": {
-    "title": "Panel",
+    "messageCosts": {
+      "title": "Mensajes y costos",
+      "description": "Mensajes enviados por agente y por número o canal, con lo que cobra Meta.",
+      "descriptionOwn": "Tus mensajes enviados y tus difusiones, con lo que cobra Meta.",
+      "kind": {
+        "individual": "Mensajes individuales",
+        "broadcast": "Difusión masiva"
+      },
+      "agent": {
+        "automatic": "IA y automatizaciones",
+        "phone": "Desde el celular"
+      },
+      "columns": {
+        "detail": "Detalle",
+        "messages": "Mensajes",
+        "cost": "Costo"
+      },
+      "messagesShort": "{{count}} msjs",
+      "messagesShortOne": "1 msj",
+      "notBilled": "Sin costo",
+      "estimated": "estimado",
+      "partlyEstimated": "incluye {{amount}} estimado",
+      "totals": {
+        "individual": "Total individuales",
+        "broadcast": "Total difusiones",
+        "total": "Total"
+      },
+      "empty": "No hay mensajes enviados en este período.",
+      "loadError": "No se pudieron cargar los mensajes y costos.",
+      "legend": {
+        "billing": "Meta cobra los mensajes de plantilla según la categoría y el país del contacto: marketing (difusiones incluidas) y autenticación siempre; utility sólo fuera de la ventana de 24 h. Los mensajes comunes dentro de la ventana de 24 h no se cobran. Instagram, Facebook y los demás canales no cobran por mensaje.",
+        "estimated": "«estimado»: Meta todavía no informó si ese mensaje se cobra (o es anterior a que lo guardáramos); se calcula con la tabla de tarifas. El resto usa lo que Meta informa en cada envío.",
+        "editRates": "Editar tarifas por país en Ajustes"
+      },
+      "backToMetrics": "Volver a Métricas",
+      "goToBroadcasts": "Ir a Difusiones"
+    },
+    "title": "Métricas",
     "filters": {
       "branch": "Sucursal",
       "allBranches": "Todas las sucursales",
@@ -320,19 +411,75 @@
       "broadcast": "Difusión",
       "allBroadcasts": "Todas las difusiones"
     },
+    "sections": {
+      "label": "Subsecciones de Métricas",
+      "all": "Todo",
+      "summary": "Resumen",
+      "conversations": "Conversaciones",
+      "sales": "Embudo y ventas",
+      "team": "Equipo",
+      "costs": "Mensajes y costos",
+      "fields": "Campos y etiquetas"
+    },
     "layout": {
       "moveSection": "Mover sección {{name}}",
       "target": "la posición de {{name}}",
       "reset": "Restablecer orden",
-      "saveFailed": "No se pudo guardar el orden del Panel."
+      "saveFailed": "No se pudo guardar el orden de Métricas."
     },
     "kpis": {
-      "title": "Resumen",
+      "title": "Números clave",
       "totalConversations": "Total de conversaciones",
       "totalRevenue": "Ingresos totales",
       "globalConversion": "Tasa de conversión global",
       "avgTicket": "Ticket promedio",
       "vsPrevious": "vs {value} período anterior"
+    },
+    "funnel": {
+      "title": "Embudo",
+      "description": "Oportunidades del período en cada etapa (más los chats con etapa que todavía no tienen oportunidad).",
+      "total_one": "{{count}} en el período",
+      "total_other": "{{count}} en el período",
+      "withoutStage": "Sin etapa",
+      "withoutStageHint": "Oportunidades a las que nadie les asignó una etapa",
+      "withoutPipeline": "Sin embudo",
+      "viewStage": "Ver {{stage}} en Oportunidades",
+      "empty": "No hubo oportunidades en este período."
+    },
+    "tags": {
+      "title": "Por etiqueta",
+      "description": "En el período elegido. No depende del filtro de etiqueta.",
+      "subjectLabel": "Qué contar",
+      "subject": {
+        "conversations": "Chats",
+        "opportunities": "Oportunidades"
+      },
+      "percentHint": {
+        "conversations": "% sobre {{total}} chats del período. Un chat con varias etiquetas suma en cada una.",
+        "opportunities": "% sobre {{total}} oportunidades del período. Cuenta la etiqueta de la oportunidad o de su chat."
+      },
+      "empty": {
+        "conversations": "Ningún chat del período tiene etiquetas.",
+        "opportunities": "Ninguna oportunidad del período tiene etiquetas."
+      }
+    },
+    "ads": {
+      "title": "Por anuncio",
+      "description": "Chats que entraron desde un anuncio de Meta en el período.",
+      "total_one": "{{count}} chat",
+      "total_other": "{{count}} chats",
+      "adNumber": "Anuncio {{id}}",
+      "unknown": "Anuncio sin identificar",
+      "empty": "No entraron chats desde anuncios en este período."
+    },
+    "customFields": {
+      "title": "Campos personalizados",
+      "description": "Contactos del período (nuevos o con chats en el período) según el valor del campo.",
+      "pick": "Campo",
+      "empty": "Sin valor",
+      "noContacts": "No hubo contactos en este período.",
+      "percentHint": "% sobre {{total}} contactos del período.",
+      "percentHintMulti": "% sobre {{total}} contactos del período. Un contacto puede tener varios valores: los % no suman 100."
     },
     "stalled": {
       "title": "Dónde se trabó",
@@ -344,6 +491,7 @@
       "legendActive": "Con actividad",
       "open_one": "{{count}} abierta",
       "open_other": "{{count}} abiertas",
+      "openShare": "{{pct}}% del total",
       "stale_one": "{{count}} sin movimiento",
       "stale_other": "{{count}} sin movimiento",
       "viewInPipeline": "Ver en el embudo",
@@ -356,15 +504,17 @@
     },
     "trend": {
       "title": "Oportunidades nuevas",
-      "description": "Últimos 30 días",
-      "total_one": "{{count}} en 30 días",
-      "total_other": "{{count}} en 30 días",
-      "peak": "Máximo: {{count}}",
-      "chartLabel": "Oportunidades nuevas por día en los últimos 30 días: {{total}} en total, con un máximo de {{peak}} en un día.",
+      "description": "En el período elegido",
+      "total_one": "{{count}} en el período",
+      "total_other": "{{count}} en el período",
+      "peak": "Máximo: {{count}} en un día ({{pct}})",
+      "peakWeek": "Máximo: {{count}} en una semana ({{pct}})",
+      "weekOf": "Semana del {{date}}",
+      "chartLabel": "Oportunidades nuevas en el período elegido: {{total}} en total, con un máximo de {{peak}}.",
       "dayHeader": "Día",
       "countHeader": "Oportunidades",
       "today": "Hoy",
-      "empty": "No se crearon oportunidades en los últimos 30 días."
+      "empty": "No se crearon oportunidades en este período."
     },
     "channels": {
       "title": "Conversaciones por canal",
@@ -450,6 +600,14 @@
       "withoutStage": "Sin etapa",
       "responded": "Respondidas por período",
       "respondedHint": "Cada conversación cuenta una vez por período; el total no repite conversaciones.",
+      "initiated": "Emitidas por período",
+      "kindLabel": "Quién inició el contacto",
+      "kindReplied": "Respondidas",
+      "kindInitiated": "Emitidas",
+      "repliedHint": "Respondidas: el cliente escribió y una persona del equipo le contestó dentro de las 24 h. Varios mensajes seguidos cuentan como una sola respuesta; la IA y las automatizaciones no cuentan.",
+      "initiatedHint": "Emitidas: el agente escribió primero, sin un mensaje del cliente pendiente: un seguimiento dentro de las 24 h (más de una hora después de su último mensaje) o una plantilla, incluido el saludo automático para escribir fuera de las 24 h. Las difusiones van aparte.",
+      "repliedEmpty": "Nadie respondió conversaciones iniciadas por clientes en este período.",
+      "initiatedEmpty": "Nadie inició conversaciones en este período.",
       "total": "Total",
       "granularity": "Agrupar por",
       "day": "Día",
@@ -582,11 +740,17 @@
         "label": "Audiencia",
         "all": "Todos",
         "clients": "Clientes"
+      },
+      "date": {
+        "basisLabel": "Filtrar por fecha de",
+        "alta": "Alta",
+        "mensaje": "Último mensaje"
       }
     },
     "actions": {
       "exportCsv": "Exportar CSV",
       "importCsv": "Importar CSV",
+      "more": "Más acciones",
       "newContact": "Nuevo contacto"
     },
     "stats": {
@@ -604,9 +768,26 @@
       "contact": "Contacto",
       "phone": "Teléfono",
       "email": "Email",
-      "source": "Fuente",
-      "lastContact": "Último contacto",
+      "source": "Origen",
+      "name": "Nombre",
+      "origin": "Origen",
+      "agent": "Agente",
+      "lastContact": "Últ. contacto",
       "actions": "Acciones"
+    },
+    "columns": {
+      "menu": "Columnas",
+      "noPermission": "Tu rol no permite cambiar el orden ni el ancho de las columnas.",
+      "usingOwn": "Estás usando tu propia vista de columnas.",
+      "usingWorkspace": "Estás usando la vista de columnas del equipo. Si movés o achicás una columna, pasa a ser tu vista.",
+      "saveWorkspace": "Usar esta vista como la del equipo",
+      "backToWorkspace": "Volver a la vista del equipo",
+      "workspaceSaved": "Listo: esta es la vista de columnas del equipo",
+      "saveError": "No se pudo guardar la vista de columnas"
+    },
+    "origin": {
+      "otherOrigins": "Otros orígenes",
+      "count": "{{count}} orígenes"
     },
     "bulk": {
       "editFields": "Editar campos",
@@ -772,7 +953,31 @@
       "dateToday": "Hoy",
       "dateWeek": "Esta semana",
       "dateMonth": "Este mes",
-      "dateAll": "Todo el tiempo"
+      "dateAll": "Todo el tiempo",
+      "dateLastWeek": "Semana pasada",
+      "dateLastMonth": "Mes pasado",
+      "dateLast3Months": "Últimos 3 meses",
+      "dateLast6Months": "Últimos 6 meses",
+      "dateYear": "Este año",
+      "dateLastYear": "Año pasado",
+      "dateCustom": "Personalizado",
+      "dateFrom": "Desde",
+      "dateTo": "Hasta",
+      "currency": "Moneda",
+      "currencyAll": "Cualquier moneda",
+      "currencyBoth": "Ambas",
+      "valueMin": "Mínimo",
+      "valueMax": "Máximo",
+      "valueBoundsHint": "Valores cargados en {{currency}}: de {{min}} a {{max}}",
+      "valueAvgHint": "{{count}} con monto · promedio {{avg}}",
+      "valueShortcuts": "Atajos por tramos de tu embudo",
+      "valueShortcutUpTo": "Hasta {{value}}",
+      "valueShortcutBetween": "{{from}} a {{to}}",
+      "valueShortcutFrom": "Más de {{value}}",
+      "valueShortcutAll": "Todos",
+      "valueLogScale": "Escala logarítmica: los montos van de muy chicos a muy grandes",
+      "valueNoData": "No hay oportunidades con valor en {{currency}}",
+      "valuePickCurrency": "Elegí una moneda para filtrar por rango de valor"
     },
     "kpis": {
       "totalOpportunities": "Total de oportunidades",
@@ -797,7 +1002,7 @@
       "namePlaceholder": "Nombre de la etapa",
       "empty": "Aún no hay etapas. Agregá la primera.",
       "editHint": "Editá el nombre o color y hacé clic fuera para guardar. Arrastrá para reordenar.",
-      "probabilityHint": "El % es la probabilidad de cierre de cada etapa: el Panel la usa para proyectar los ingresos. Vacío = no suma.",
+      "probabilityHint": "El % es la probabilidad de cierre de cada etapa: Métricas la usa para proyectar los ingresos. Vacío = no suma.",
       "outcomeHint": "Resultado: Ganado/Perdido cierran la oportunidad cuando se mueve a esa etapa; las que ya están ahí no cambian. Ganado le informa la venta a Meta si el chat vino de un anuncio de WhatsApp.",
       "outcomeColumn": "Resultado",
       "probabilityColumn": "Prob.",
@@ -899,6 +1104,130 @@
     "hidePassword": "Ocultar contraseña"
   },
   "chats": {
+    "forward": {
+      "action": "Reenviar",
+      "title": "Reenviar mensaje",
+      "description": "Elegí uno o varios chats. Cada uno lo recibe por su canal y con sus reglas; los que no pueden recibirlo te dicen por qué.",
+      "preview": "Vas a reenviar",
+      "searchPlaceholder": "Buscar por nombre, teléfono o canal",
+      "searchLabel": "Buscar chats",
+      "listLabel": "Chats para reenviar",
+      "loading": "Cargando chats",
+      "loadError": "No se pudieron cargar los chats.",
+      "retry": "Reintentar",
+      "empty": "Ningún chat coincide con la búsqueda.",
+      "group": "Grupo",
+      "checking": "Revisando si se puede enviar",
+      "cantSend": "No se puede enviar a este chat.",
+      "selectedCount": "{{count}}/{{max}} elegidos",
+      "send": "Reenviar",
+      "sendTo": "Reenviar a {{count}}",
+      "cancel": "Cancelar",
+      "close": "Cerrar",
+      "sent": "Enviado",
+      "sentAll": "Mensaje reenviado a {{count}} chat(s)",
+      "sentSome": "Se reenvió a {{ok}} de {{total}} chats. Mirá en la lista por qué no salieron los otros.",
+      "sentNone": "No se pudo reenviar a ninguno de los chats elegidos. Mirá el motivo en cada uno.",
+      "error": "No se pudo reenviar el mensaje.",
+      "forwarded": "Reenviado",
+      "outsideSection": "Fuera de las 24 h · van con plantilla",
+      "outsideListLabel": "Chats fuera de las 24 h",
+      "viaTemplate": "Fuera de las 24 h: le llega una plantilla",
+      "sentTemplate": "Plantilla enviada",
+      "viaQueue": "Fuera de las 24 h: le mandamos un saludo y el mensaje sale cuando responda",
+      "sentQueued": "Saludo enviado, sale cuando responda",
+      "template": {
+        "title": "Plantilla para {{channel}}",
+        "forChats": "Para {{count}} chat(s) fuera de las 24 h. El mensaje no puede salir; sale esta plantilla aprobada.",
+        "choose": "Elegí una plantilla",
+        "loading": "Cargando plantillas…",
+        "loadError": "No se pudieron cargar las plantillas.",
+        "empty": "Este WhatsApp no tiene plantillas aprobadas. Creá una en Difusiones.",
+        "needsMedia": "Esta plantilla lleva un archivo en el encabezado: mandala desde el chat o elegí otra.",
+        "paramSource": "Origen de {{name}}",
+        "paramValue": "Valor de {{name}}",
+        "contactName": "Nombre del contacto",
+        "contactPhone": "Teléfono del contacto",
+        "custom": "Texto fijo",
+        "customPlaceholder": "Escribí el valor…",
+        "contactNameSample": "«nombre del contacto»",
+        "contactPhoneSample": "«teléfono del contacto»",
+        "missing": "Elegí la plantilla para los chats fuera de las 24 h"
+      },
+      "kind": {
+        "image": "📷 Imagen",
+        "video": "🎥 Video",
+        "document": "📄 Documento",
+        "audio": "🎤 Audio",
+        "contacts": "👤 Contactos"
+      }
+    },
+    "priorityFilter": {
+      "label": "Prioridad",
+      "title": "Filtrar por prioridad del cliente",
+      "loading": "Cargando prioridades",
+      "loadError": "No se pudieron cargar las prioridades.",
+      "retry": "Reintentar",
+      "empty": "No hay prioridades cargadas.",
+      "lowHint": "incluye sin prioridad",
+      "clear": "Limpiar filtro de prioridad"
+    },
+    "appearance": {
+      "themeLight": "Tema claro: lo que elijas acá no cambia el oscuro.",
+      "themeDark": "Tema oscuro: lo que elijas acá no cambia el claro.",
+      "wpTemplate": "Plantilla WP",
+      "wpTemplateHint": "La predeterminada: volvé a ella con un clic.",
+      "button": "Apariencia",
+      "title": "Apariencia del chat",
+      "hint": "Los cambios se ven en vivo. Al guardar elegís dónde aplicarlos.",
+      "incoming": "Globo recibido",
+      "outgoing": "Globo enviado",
+      "backgroundColor": "Color de fondo",
+      "backgroundImage": "Imagen de fondo",
+      "default": "Por defecto",
+      "custom": "Elegir otro color",
+      "hexLabel": "Código",
+      "none": "Sin imagen",
+      "upload": "Subir",
+      "uploading": "Subiendo…",
+      "uploadHint": "Subir una imagen (JPG, PNG o WebP, hasta 2 MB)",
+      "uploaded": "Imagen subida",
+      "uploadInvalidType": "La imagen tiene que ser JPG, PNG o WebP.",
+      "uploadTooLarge": "La imagen no puede pesar más de 2 MB.",
+      "uploadError": "No se pudo subir la imagen",
+      "presets": {
+        "dots": "Puntos",
+        "grid": "Cuadrícula",
+        "diagonal": "Diagonales",
+        "waves": "Ondas",
+        "doodles": "Garabatos",
+        "hexagons": "Panal",
+        "zigzag": "Zigzag",
+        "confetti": "Confeti"
+      },
+      "reset": "Restablecer",
+      "cancel": "Cancelar",
+      "save": "Guardar",
+      "back": "Volver",
+      "scopeTitle": "¿Dónde lo aplicamos?",
+      "resetTitle": "¿Qué querés restablecer?",
+      "scopeHint": "Podés marcar varios. Gana lo más específico: el chat, después el canal, la categoría y por último todos.",
+      "forMe": "Para mí",
+      "forCompany": "Para toda la empresa",
+      "companyHint": "La ve todo el equipo; cada persona puede cambiarla para sí.",
+      "thisChat": "Sólo este chat",
+      "general": "Todos los chats",
+      "generalHint": "La apariencia general",
+      "categories": "Categorías",
+      "channels": "Canales",
+      "currentChannel": "Canal de este chat",
+      "channelsLoading": "Cargando canales…",
+      "channelsEmpty": "No hay canales conectados.",
+      "pickScope": "Elegí al menos una opción.",
+      "saved": "Apariencia guardada",
+      "resetDone": "Apariencia restablecida",
+      "saveError": "No se pudo guardar la apariencia"
+    },
     "scheduleAction": "Programar",
     "scheduleMessage": "Programar mensaje",
     "schedulePresetInOneHour": "En 1 hora",
@@ -912,6 +1241,41 @@
     "scheduleWindowWarning": "La ventana de 24 h vence {{when}}. Si el contacto no escribe antes, el mensaje va a fallar.",
     "windowClosedWhatsApp": "La ventana de 24 h de WhatsApp está cerrada. Sólo podés escribirle con una plantilla aprobada.",
     "windowSendTemplate": "Enviar plantilla",
+    "filtersScrollLeft": "Ver filtros anteriores",
+    "filtersScrollRight": "Ver más filtros",
+    "outsideWindow": {
+      "friendly": "Este cliente no escribe hace más de 24 h. Le mandamos un saludo para retomar y tu mensaje sale apenas responda.",
+      "openerSent": "Ya le mandamos un saludo. Lo que escribas queda en espera y sale apenas responda.",
+      "greetingMissing": "Este cliente no escribe hace más de 24 h y este número todavía no tiene el saludo para retomar la charla, así que por ahora no se le puede escribir.",
+      "greetingPending": "Este cliente no escribe hace más de 24 h. El saludo para retomar la charla está en revisión de WhatsApp (suele tardar unos minutos): cuando lo aprueben vas a poder escribirle.",
+      "greetingRejected": "Este cliente no escribe hace más de 24 h y WhatsApp rechazó el saludo para retomar la charla.",
+      "requestGreeting": "Enviar saludo a aprobar",
+      "requestedToast": "Listo: mandamos el saludo a WhatsApp para que lo apruebe.",
+      "requestError": "No se pudo enviar el saludo a aprobar.",
+      "askAdmin": "Pedile al owner o a un admin que lo envíe a aprobar.",
+      "openWith": "Para retomar le mandamos:",
+      "autoGreeting": "Saludo automático",
+      "willReceive": "Le va a llegar:",
+      "placeholder": "Escribí tu mensaje: sale apenas responda",
+      "queuedWithGreetingToast": "Le mandamos el saludo. Tu mensaje sale apenas responda.",
+      "queuedToast": "Tu mensaje sale apenas responda."
+    },
+    "pendingReply": {
+      "badge": "Pendiente, sale cuando responda",
+      "edit": "Editar",
+      "cancel": "Cancelar",
+      "editLabel": "Editar mensaje pendiente",
+      "listLabel": "Mensajes que esperan la respuesta del cliente",
+      "updatedToast": "Mensaje pendiente actualizado.",
+      "cancelledToast": "Mensaje pendiente cancelado."
+    },
+    "variables": {
+      "group": "Insertar dato",
+      "name": "Nombre",
+      "seller": "Vendedor",
+      "company": "Empresa",
+      "insertHint": "Inserta {{token}}: se reemplaza al enviar."
+    },
     "windowClosedMeta": "La ventana de respuesta de {{channel}} está cerrada: el contacto tiene que volver a escribir.",
     "windowHumanAgent": "Pasaron más de 24 h. Podés responder como agente hasta el {{when}}. Sin promociones ni respuestas automáticas.",
     "contactBlockedBanner": "Contacto bloqueado. Desbloquealo para volver a escribirle.",
@@ -947,13 +1311,103 @@
     "scheduledKeep": "Mantener",
     "scheduledEditContent": "Texto del mensaje",
     "scheduledSaveText": "Guardar texto",
+    "composerMore": "Más opciones del mensaje",
+    "composerMoreShort": "Más",
+    "templatesBusiness": "Plantilla de WhatsApp Business",
+    "shareContacts": "Compartir contactos",
+    "headerMore": "Más opciones del chat",
+    "emoji": {
+      "button": "Emoji",
+      "recent": "Recientes",
+      "smileys": "Caritas y personas",
+      "animals": "Animales y naturaleza",
+      "food": "Comida y bebida",
+      "activities": "Actividades",
+      "travel": "Viajes y lugares",
+      "objects": "Objetos",
+      "symbols": "Símbolos",
+      "flags": "Banderas",
+      "search": "Buscar emoji",
+      "clear": "Borrar búsqueda",
+      "none": "No hay emojis con ese nombre",
+      "one": "1 emoji",
+      "many": "%n emojis",
+      "results": "Resultados",
+      "loadError": "No se pudieron cargar los emojis"
+    },
+    "stickers": {
+      "button": "Sticker",
+      "title": "Stickers guardados",
+      "search": "Buscar sticker por nombre",
+      "upload": "Subir",
+      "uploadHint": "Subí un sticker .webp (hasta 500 KB, 512×512)",
+      "empty": "Todavía no hay stickers. Los que lleguen o mandes por WhatsApp quedan acá.",
+      "noResults": "No hay stickers con ese nombre. Renombrálos con el lápiz para encontrarlos.",
+      "send": "Enviar sticker",
+      "sendNamed": "Enviar sticker {{name}}",
+      "unnamed": "Sin nombre",
+      "name": "Nombre del sticker",
+      "rename": "Renombrar",
+      "delete": "Borrar de la biblioteca",
+      "loadError": "No se pudieron cargar los stickers",
+      "renameError": "No se pudo renombrar el sticker",
+      "deleteError": "No se pudo borrar el sticker",
+      "uploadError": "No se pudo subir el sticker",
+      "sendError": "No se pudo enviar el sticker"
+    },
+    "gifs": {
+      "button": "GIF",
+      "title": "Buscar GIF",
+      "search": "Buscar en GIPHY",
+      "noResults": "No hay GIFs para esa búsqueda",
+      "send": "Enviar GIF",
+      "loadError": "No se pudo buscar GIFs",
+      "sendError": "No se pudo enviar el GIF"
+    },
+    "note": {
+      "add": "Nota",
+      "active": "Nota interna",
+      "hint": "Nota interna: queda en el chat y el cliente no la ve",
+      "placeholder": "Nota interna (el cliente no la ve)…",
+      "save": "Guardar nota",
+      "saved": "Nota guardada",
+      "saveError": "No se pudo guardar la nota",
+      "internal": "Nota interna",
+      "pinnedHint": "Notas internas del chat",
+      "listTitle": "Notas internas ({{count}})"
+    },
+    "summary": {
+      "title": "Resumen de conversación",
+      "short": "Resumen",
+      "hint": "Resumen con IA: quién es, qué busca, en qué quedó y próximos pasos",
+      "unconfigured": "Para usar el resumen, cargá una API key de IA en Configuración → IA.",
+      "loading": "Leyendo la conversación…",
+      "error": "No se pudo generar el resumen",
+      "copy": "Copiar",
+      "copied": "Resumen copiado",
+      "copyError": "No se pudo copiar",
+      "refresh": "Regenerar",
+      "meta": "Con IA, sobre {{count}} mensajes · {{date}}"
+    },
     "title": "Chats",
     "searchInChat": "Buscar en la conversación",
     "platformLink": {
-      "whatsapp": { "menu": "Seguir en WhatsApp", "title": "Escribir desde WhatsApp Business" },
-      "instagram": { "menu": "Seguir en Instagram", "title": "Abrir la bandeja de Instagram en Meta Business Suite" },
-      "facebook": { "menu": "Seguir en Messenger", "title": "Abrir la bandeja de Messenger en Meta Business Suite" },
-      "mail": { "menu": "Seguir por correo", "title": "Escribir desde tu correo" }
+      "whatsapp": {
+        "menu": "Seguir en WhatsApp",
+        "title": "Escribir desde WhatsApp Business"
+      },
+      "instagram": {
+        "menu": "Seguir en Instagram",
+        "title": "Abrir la bandeja de Instagram en Meta Business Suite"
+      },
+      "facebook": {
+        "menu": "Seguir en Messenger",
+        "title": "Abrir la bandeja de Messenger en Meta Business Suite"
+      },
+      "mail": {
+        "menu": "Seguir por correo",
+        "title": "Escribir desde tu correo"
+      }
     },
     "threadLabel": "Mensajes de la conversación",
     "newMessageAnnouncement": "Nuevo mensaje: {{text}}",
@@ -1084,6 +1538,8 @@
     "attachmentFormatsHintMediaOnly": "Podés adjuntar imágenes o audios.",
     "documentInstagramPdfOnly": "Instagram sólo admite documentos PDF",
     "documentChannelUnsupported": "Este canal no admite enviar documentos",
+    "videoFormatUnsupported": "Este canal sólo admite videos {{formats}}",
+    "videoChannelUnsupported": "Este canal no admite enviar videos",
     "onlyImages": "Solo se permiten imágenes",
     "recordAudio": "Grabar audio",
     "stopRecording": "Detener grabación",
@@ -1120,6 +1576,17 @@
     "contactInfo": "Información del contacto",
     "viewFullHistory": "Ver historial completo",
     "createTask": "Crear tarea",
+    "agenda": {
+      "button": "Agenda",
+      "hint": "Agendar una tarea, una reunión o un turno con este contacto",
+      "title": "Agendar",
+      "task": "Tarea",
+      "meeting": "Reunión",
+      "appointment": "Turno",
+      "appointmentTitle": "Turno con {{name}}",
+      "appointmentTitleFallback": "Turno"
+    },
+    "profileGroup": "Perfil y datos del contacto",
     "createInvoice": "Crear cobro",
     "invoiceDialog": {
       "description": "Para {{name}}. Elegí si querés enviarlo ahora o dejarlo como borrador.",
@@ -1319,6 +1786,8 @@
       "contacts": "Contactos",
       "footer": "Tus conversaciones de WhatsApp, Instagram, Messenger y mail, en un solo lugar."
     },
+    "priorityUpdateError": "No se pudo cambiar la prioridad",
+    "prioritiesLoadError": "No se cargaron las prioridades",
     "chatAssigned": "Chat derivado",
     "chatAssignedTo": "Chat derivado a:",
     "assignError": "Error al derivar",
@@ -1590,15 +2059,24 @@
       "unread": "No leídos",
       "waiting": "Derivadas",
       "waitingHint": "Derivadas a una persona que todavía esperan respuesta",
+      "priority": "Prioritarios",
+      "priorityHint": "Clientes con prioridad alta que esperan respuesta o se respondieron hace menos de un minuto",
+      "delayed": "Demorados",
+      "delayedHint": "Clientes que esperan respuesta hace más de los minutos configurados",
       "review": "Por revisar",
       "archived": "Archivados",
-      "switch": "Cambiar vista"
+      "switch": "Cambiar vista",
+      "scrollLeft": "Ver pestañas anteriores",
+      "scrollRight": "Ver más pestañas"
     },
     "conversationRail": {
       "label": "Lista de conversaciones"
     },
     "channelAccess": {
       "title": "¿Quién atiende {{name}}?",
+      "editTitle": "Quién ve {{name}}",
+      "editDescription": "Tildá quién ve este canal y sus chats, y elegí su responsable. Owner y Admin ven todos los canales igual: aparecen tildados y no se pueden destildar.",
+      "editSaved": "Listo: se guardó quién ve {{name}}",
       "description": "Elegí quién ve el canal y su responsable. Si lo dejás para después, queda el owner de la cuenta y lo cambiás en Ajustes › Equipo y permisos.",
       "whoSees": "Quién ve el canal",
       "responsibleHint": "Recibe cada chat nuevo del canal y sus derivaciones a humano.",
@@ -1621,7 +2099,8 @@
       "hintOn": "La IA responde en este canal. Apagala para que no conteste en ningún chat del canal.",
       "hintOff": "IA apagada en este canal: no responde en ningún chat.",
       "conversationBlocked": "La IA está apagada en el canal. Un administrador puede prenderla desde la lista de canales.",
-      "tenantPaused": "La IA está apagada en Configuración.",
+      "tenantPaused": "La IA está apagada en Ajustes.",
+      "tenantUnconfigured": "Los robots IA todavía no están configurados. Un owner o admin los activa en Ajustes › IA cargando la API key.",
       "enabled": "IA prendida en {{name}}",
       "disabled": "IA apagada en {{name}}",
       "error": "No se pudo cambiar la IA del canal"
@@ -1651,6 +2130,14 @@
       "waiting": {
         "title": "Nadie espera a una persona",
         "description": "Cuando la IA derive una conversación, aparece acá hasta que alguien responda."
+      },
+      "priority": {
+        "title": "Ningún cliente prioritario esperando",
+        "description": "Los clientes con prioridad que va a Prioritarios aparecen acá mientras esperan respuesta."
+      },
+      "delayed": {
+        "title": "No hay demoras",
+        "description": "Cuando un cliente espera respuesta más de los minutos configurados, el chat aparece acá."
       },
       "archived": {
         "title": "No hay conversaciones archivadas",
@@ -1759,7 +2246,49 @@
     }
   },
   "settings": {
-    "title": "Configuración",
+    "messageRates": {
+      "title": "Tarifas de mensajes de WhatsApp",
+      "description": "US$ por mensaje de plantilla, por país del contacto y categoría. Métricas › Mensajes y costos las usa para poner precio a lo que se cobra y para estimar lo que Meta todavía no informó.",
+      "usingDefaults": "Estás usando la tabla de referencia (precios aproximados de Meta, julio 2025). Revisala con la tabla vigente de tu cuenta de Meta y guardá.",
+      "country": "País (ISO)",
+      "otherCountries": "Resto de los países",
+      "categories": {
+        "marketing": "Marketing",
+        "utility": "Utility",
+        "authentication": "Autenticación"
+      },
+      "actions": "Acciones",
+      "remove": "Quitar {{country}}",
+      "add": "Agregar país",
+      "save": "Guardar tarifas",
+      "saved": "Tarifas guardadas",
+      "saveError": "No se pudieron guardar las tarifas",
+      "loadError": "No se pudieron cargar las tarifas.",
+      "hint": "Código de país de 2 letras (AR, UY, MX…). Los países que no estén en la lista usan «Resto de los países». Marketing y autenticación se cobran siempre; utility sólo fuera de la ventana de 24 h."
+    },
+    "chatList": {
+      "title": "Dato junto al nombre",
+      "description": "Elegí qué dato del contacto querés ver al lado del nombre en la lista de chats. Es tu preferencia: no cambia lo que ven los demás.",
+      "pageDescription": "Qué dato del contacto se ve junto al nombre en la lista de chats.",
+      "none": "Ninguno",
+      "asCompany": "Como la empresa ({{field}})",
+      "companyTitle": "Para toda la empresa",
+      "companyDescription": "Dato que ve todo el equipo junto al nombre, salvo quien elija otro. Esta parte la ve y la cambia sólo el Owner.",
+      "companyNone": "Ninguno por defecto",
+      "companyMissing": "El campo elegido para la empresa ya no existe. Elegí otro o dejá «Ninguno por defecto».",
+      "email": "Mail",
+      "phone": "Teléfono",
+      "loading": "Cargando campos",
+      "previewMessage": "¿Tienen stock del taladro?",
+      "fieldsLoadError": "No se pudieron cargar los campos personalizados: por ahora sólo podés elegir mail o teléfono.",
+      "missing": "El campo que tenías elegido ya no existe en esta empresa. Elegí otro.",
+      "hint": "Los campos del contacto aparecen acá solos. ¿Te falta alguno? Podés crearlo en Campos.",
+      "hintLink": "Ir a Campos",
+      "saving": "Guardando…",
+      "saved": "Guardado",
+      "saveError": "No se pudo guardar la preferencia."
+    },
+    "title": "Ajustes",
     "page": {
       "description": "Todo lo que define cómo trabaja tu equipo en BIMS. Elegí qué querés ajustar.",
       "navigationLabel": "Secciones de configuración",
@@ -1769,7 +2298,7 @@
       },
       "notFound": {
         "title": "Esta sección no está disponible",
-        "description": "No existe o tu usuario no tiene permiso para verla. Volvé a Configuración para ver lo que sí podés ajustar."
+        "description": "No existe o tu usuario no tiene permiso para verla. Volvé a Ajustes para ver lo que sí podés ajustar."
       }
     },
     "workspace": {
@@ -1801,7 +2330,12 @@
         "restoreDescription": "Este espacio está programado para eliminarse. Restauralo para volver a usarlo.",
         "restoreAction": "Restaurar",
         "restored": "Workspace restaurado"
-      }
+      },
+      "timezoneLabel": "Zona horaria",
+      "timezoneHint": "Los períodos de fecha (Hoy, Esta semana, Este mes…) se calculan en esta zona para todo el equipo.",
+      "timezoneOwnerOnly": "Sólo el Owner puede cambiar la zona horaria del workspace.",
+      "timezoneInvalid": "Elegí una zona horaria de la lista (ej. America/Argentina/Buenos_Aires).",
+      "timezoneSaved": "Zona horaria actualizada"
     },
     "navigationLabels": {
       "title": "Nombres de navegación",
@@ -1971,7 +2505,8 @@
     "channelsCard": {
       "subtitle": "Renombrá tus canales, prendé o apagá la IA, configurá las derivaciones y revisá la importación de contactos.",
       "empty": "No hay canales conectados.",
-      "responsible": "Responsable: {{name}}"
+      "responsible": "Responsable: {{name}}",
+      "whoSees": "Quién ve {{name}}"
     },
     "channelAccess": {
       "title": "Permisos por canal",
@@ -2053,10 +2588,10 @@
     "perMonth": "/mes",
     "toggleTheme": "Cambiar tema",
     "goals": {
-      "title": "Metas del Panel",
-      "description": "Las metas aparecen en el Panel junto a los ingresos y a cada métrica de eficiencia. Dejá el campo vacío para no mostrar meta.",
+      "title": "Metas de Métricas",
+      "description": "Las metas aparecen en Métricas junto a los ingresos y a cada métrica de eficiencia. Dejá el campo vacío para no mostrar meta.",
       "revenueLabel": "Meta de ingresos",
-      "revenueHint": "Lo que querés ganar por mes. En el trimestre y el año el Panel la multiplica.",
+      "revenueHint": "Lo que querés ganar por mes. En el trimestre y el año Métricas la multiplica.",
       "perMonth": "por mes",
       "responseLabel": "Tiempo de respuesta",
       "responseHint": "Lo que debería tardar un vendedor en responder un mensaje.",
@@ -2070,6 +2605,39 @@
       "saveError": "No se pudieron guardar las metas",
       "loadError": "No se pudieron cargar las metas.",
       "retry": "Reintentar"
+    },
+    "chatPriorities": {
+      "title": "Prioridades del cliente",
+      "description": "La prioridad es del cliente y vale para todos sus chats. Las que van a Prioritarios aparecen en esa pestaña mientras esperan respuesta. Baja, Media, Alta y Urgente son fijas.",
+      "loading": "Cargando prioridades",
+      "loadError": "No se pudieron cargar las prioridades.",
+      "retry": "Reintentar",
+      "goesToPriority": "Va a Prioritarios",
+      "goesToPriorityLabel": "{{name}} va a Prioritarios",
+      "systemHint": "Prioridad del sistema: no se renombra ni se borra",
+      "changeColor": "Cambiar color de {{name}}",
+      "colorLabel": "Color de {{name}}",
+      "renameLabel": "Nombre de {{name}}",
+      "newLabel": "Nombre de la nueva prioridad",
+      "newPlaceholder": "Nueva prioridad, p. ej. Platino",
+      "create": "Agregar",
+      "created": "Prioridad «{{name}}» creada",
+      "saveError": "No se pudo guardar",
+      "delete": "Borrar {{name}}",
+      "deleteTitle": "¿Borrar la prioridad «{{name}}»?",
+      "deleteDescription": "Los clientes que la tenían quedan sin prioridad (cuentan como Baja).",
+      "confirmDelete": "Borrar",
+      "deleting": "Borrando…",
+      "cancel": "Cancelar",
+      "deleted": "Prioridad borrada",
+      "deleteError": "No se pudo borrar la prioridad",
+      "delayTitle": "Demorados",
+      "delayDescription": "Un chat pasa a Demorados cuando el cliente espera respuesta hace más de estos minutos, contados desde su primer mensaje sin responder.",
+      "delayLabel": "Minutos de espera",
+      "delayInvalid": "Ingresá un número entero entre 1 y 1440.",
+      "delaySaved": "Minutos de Demorados guardados",
+      "save": "Guardar",
+      "saving": "Guardando…"
     },
     "tags": {
       "title": "Etiquetas",
@@ -2138,7 +2706,7 @@
       },
       "sectionTenant": "Del equipo",
       "sectionPersonal": "Personales",
-      "variablesHelp": "Variables disponibles: {{contact_name}}, {{user_name}}, {{tenant_name}}.",
+      "variablesHelp": "Usá los botones + Nombre, + Vendedor y + Empresa para insertar {{nombre}}, {{vendedor}} y {{empresa}}: se completan solos al enviar.",
       "empty": "Todavía no hay atajos. Creá uno para responder más rápido.",
       "confirmDelete": "¿Eliminar este atajo?",
       "created": "Atajo creado",
@@ -2614,6 +3182,10 @@
       }
     },
     "pages": {
+      "messageRates": {
+        "title": "Tarifas de mensajes",
+        "description": "Costo de WhatsApp por país y categoría para Mensajes y costos."
+      },
       "workspace": {
         "title": "Workspace",
         "description": "Nombre del espacio, salir o desactivarlo."
@@ -2636,15 +3208,27 @@
       },
       "goals": {
         "title": "Metas",
-        "description": "Objetivos de ingresos, respuesta y ciclo que muestra el Panel."
+        "description": "Objetivos de ingresos, respuesta y ciclo que muestra Métricas."
       },
       "fields": {
         "title": "Campos personalizados",
         "description": "Datos propios para contactos y productos."
       },
+      "contactOrigins": {
+        "title": "Orígenes de contacto",
+        "description": "De dónde llega cada contacto: canales, Manual y los que sumes."
+      },
       "tags": {
         "title": "Etiquetas",
         "description": "Colores y limpieza de las etiquetas del equipo."
+      },
+      "chatPriorities": {
+        "title": "Prioridades y demoras",
+        "description": "Prioridades de los clientes y cuándo un chat pasa a Demorados."
+      },
+      "chatList": {
+        "title": "Lista de chats",
+        "description": "Qué dato del contacto ves junto al nombre."
       },
       "shortcuts": {
         "title": "Atajos de chat",
@@ -2811,15 +3395,15 @@
       "navigation_labels": "Etiquetas de navegación"
     },
     "perms": {
-      "sections.dashboard": "Acceder al Panel",
+      "sections.dashboard": "Acceder a Métricas",
       "sections.chats": "Acceder a Chats",
-      "sections.instagram_comments": "Acceder a Comentarios IG",
+      "sections.instagram_comments": "Acceder a Comentarios",
       "sections.contacts": "Acceder a Contactos",
       "sections.catalog": "Acceder al Catálogo",
       "sections.pipeline": "Acceder a Embudo",
       "sections.tasks": "Acceder a Tareas",
       "sections.broadcasts": "Acceder a Difusiones",
-      "sections.settings": "Acceder a Configuración",
+      "sections.settings": "Acceder a Ajustes",
       "conversations.view_any": "Ver todas las conversaciones",
       "conversations.view_assigned": "Ver conversaciones asignadas",
       "conversations.view": "Abrir una conversación",
@@ -2842,6 +3426,7 @@
       "contacts.delete": "Eliminar contactos",
       "contacts.import": "Importar contactos desde CSV",
       "contacts.view_history": "Ver historial de contacto",
+      "contacts.customize_columns": "Cambiar orden y ancho de columnas de Contactos",
       "contact_fields.view": "Ver campos de contacto",
       "contact_fields.manage": "Gestionar campos de contacto",
       "document_extraction.use": "Extraer datos de documentos",
@@ -2981,12 +3566,128 @@
       "response_time": "Tiempo de respuesta"
     }
   },
+  "oppControl": {
+    "label": "Oportunidad en {{pipeline}}",
+    "since": "desde {{date}}",
+    "moreActions": "Más acciones de la oportunidad",
+    "switch": "Ver las otras {{count}} oportunidades",
+    "switchHint": "Este chat tiene más oportunidades: elegí cuál ver",
+    "product": {
+      "menu": "Producto y precio",
+      "add": "producto y precio",
+      "title": "Producto y precio",
+      "productLabel": "Producto",
+      "productPlaceholder": "Escribí o elegí del catálogo",
+      "catalog": "Productos del catálogo",
+      "fromCatalog": "Del catálogo",
+      "priceLabel": "Precio (ARS)",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "saved": "Producto y precio guardados",
+      "saveError": "No se pudo guardar producto y precio"
+    }
+  },
+  "chatBar": {
+    "more": "Más acciones del chat"
+  },
+  "contactProfile": {
+    "title": "Perfil del contacto",
+    "open": "Ver perfil del contacto",
+    "short": "Perfil",
+    "openFullPage": "Abrir en página completa",
+    "close": "Cerrar perfil",
+    "backToContacts": "Volver a Contactos",
+    "lookingForEmpty": "Todavía no sabemos qué busca.",
+    "noTags": "Sin etiquetas",
+    "noNotes": "Sin notas todavía",
+    "sections": {
+      "data": "Datos",
+      "lookingFor": "Qué busca",
+      "notes": "Notas",
+      "activity": "Actividad"
+    },
+    "fields": {
+      "firstName": "Nombre",
+      "lastName": "Apellido",
+      "position": "Puesto",
+      "type": "Tipo",
+      "seller": "Vendedor",
+      "score": "Score"
+    },
+    "tabs": {
+      "timeline": "Línea de tiempo",
+      "tasks": "Tareas"
+    },
+    "add": {
+      "button": "Agregar nuevo",
+      "note": "Nota",
+      "call": "Llamada",
+      "email": "Email",
+      "meeting": "Reunión",
+      "demo": "Demo",
+      "proposal": "Propuesta",
+      "visit": "Visita",
+      "videocall": "Videollamada",
+      "followup": "Mensaje de seguimiento",
+      "support": "Soporte",
+      "file": "Archivo",
+      "videocallTitle": "Videollamada",
+      "followupTitle": "Mensaje de seguimiento",
+      "noteTitle": "Nueva nota",
+      "callTitle": "Registrar llamada",
+      "notePlaceholder": "Escribí una nota…",
+      "callPlaceholder": "¿De qué hablaron? Resultado de la llamada…",
+      "noteSave": "Guardar nota",
+      "callSave": "Registrar llamada"
+    },
+    "history": {
+      "unknownAuthor": "Sin autor",
+      "team": "Equipo",
+      "ai": "IA",
+      "system": "Sistema",
+      "note": "Nota",
+      "call": "Llamada",
+      "task": "Tarea",
+      "taskOfType": "Tarea ({{type}})",
+      "assignee": "para {{name}}",
+      "messageIn": "Mensaje recibido {{channel}}",
+      "messageOut": "Mensaje enviado {{channel}}",
+      "stageChange": "Cambio etapa de pipeline",
+      "stageCreated": "Alta en pipeline {{pipeline}}"
+    },
+    "taskTypes": {
+      "reunion": "Reunión",
+      "llamado": "Llamado",
+      "demo": "Demo",
+      "propuesta": "Propuesta",
+      "visita": "Visita",
+      "seguimiento": "Seguimiento",
+      "soporte": "Soporte"
+    },
+    "danger": {
+      "menu": "Más acciones del contacto",
+      "title": "Acciones sensibles",
+      "block": "Bloquear contacto",
+      "delete": "Eliminar contacto",
+      "deleted": "{{name}} fue eliminado",
+      "deleteError": "No se pudo eliminar el contacto",
+      "deleteTitle": "¿Eliminar a {{name}}?",
+      "deleteBody": "Se borran el contacto, sus conversaciones, notas y oportunidades. No se puede deshacer.",
+      "continue": "Continuar",
+      "deleteConfirmTitle": "Confirmá la eliminación",
+      "blockConfirmTitle": "Confirmá el bloqueo",
+      "typeName": "Para confirmar, escribí el nombre exacto: {{name}}",
+      "typeNameLabel": "Nombre del contacto",
+      "deleteFinal": "Eliminar definitivamente"
+    }
+  },
   "timeline": {
     "title": "Línea de tiempo",
     "tasks": "Tareas",
     "addNote": "Agregar nota",
     "allEvents": "Todos los eventos",
     "note": "Nota",
+    "activity": "Llamadas, reuniones y videollamadas",
     "task": "Tarea",
     "message": "Mensaje",
     "stageChange": "Cambio de etapa",
@@ -3057,6 +3758,57 @@
     "optionsPlaceholder": "S\nM\nL",
     "optionColor": "Color de la opción {option}",
     "optionsColorHint": "Elegí un color para identificar cada opción en el selector.",
+    "factoryChoices": "Opciones de fábrica",
+    "factoryChoicesHint": "No se pueden borrar ni renombrar. Desactivá las que no uses: no se ofrecen al cargar un contacto y los que ya la tienen la conservan.",
+    "factoryChoiceActive": "{option} activa",
+    "ownChoices": "Opciones propias (una por línea)",
+    "suggested": {
+      "title": "Sugeridos",
+      "subtitle": "Campos listos por rubro. Sumalos con un clic y después editalos como cualquier otro: renombrar, sacar o sumar opciones.",
+      "add": "Agregar",
+      "added": "Agregado",
+      "addedTitle": "Campo \"{{label}}\" agregado",
+      "alreadyAdded": "Ese campo ya está en tu CRM",
+      "error": "No se pudo agregar el campo",
+      "loadError": "No se pudieron cargar los sugeridos",
+      "empty": "No hay campos sugeridos todavía.",
+      "zoneHint": "Ciudad y barrio",
+      "fieldsCount": "{{count}} campos"
+    },
+    "zone": {
+      "city": "Ciudad",
+      "neighborhood": "Barrio",
+      "pickCity": "Elegí la ciudad",
+      "pickNeighborhood": "Elegí el barrio",
+      "searchCity": "Buscar ciudad…",
+      "searchNeighborhood": "Buscar barrio…",
+      "typeNeighborhood": "Escribí el barrio",
+      "noResults": "Sin resultados",
+      "useTyped": "Usar \"{{value}}\"",
+      "clear": "Borrar",
+      "sortLabel": "Ordenar barrios",
+      "sortFavs": "Favs",
+      "sortRelevant": "Relevantes",
+      "searchOrAdd": "Buscar o agregar barrio…",
+      "addTyped": "Agregar \"{{value}}\"",
+      "addError": "No se pudo agregar el barrio",
+      "favError": "No se pudieron guardar los favoritos",
+      "fav": "Marcar {{name}} como favorito",
+      "unfav": "Quitar {{name}} de favoritos",
+      "lockedFav": "Favorito del equipo: solo lo quita quien administra los campos",
+      "dragFav": "Arrastrar {{name}} para ordenar",
+      "noFavs": "Todavía no hay favoritos. Marcá barrios con la estrella.",
+      "scopeDefault": "Estás editando los favoritos del equipo: los ven todos los usuarios.",
+      "owners": {
+        "title": "Barrios favoritos",
+        "subtitle": "Los favoritos del equipo se arman desde el selector de barrio, con la estrella y arrastrando. Cada usuario puede sumar los suyos. Con \"Favoritos propios\" el usuario arma su propia lista y no hereda la del equipo.",
+        "ownFavorites": "Favoritos propios",
+        "ownFavoritesFor": "Favoritos propios para {{name}}",
+        "managesDefault": "Edita los favoritos del equipo",
+        "loadError": "No se pudieron cargar los usuarios",
+        "saveError": "No se pudo guardar el cambio"
+      }
+    },
     "required": "Obligatorio",
     "unique": "Valor único",
     "typeImmutable": "El tipo no se puede cambiar después de crear el campo.",
@@ -3125,7 +3877,7 @@
     }
   },
   "pricing": {
-    "back": "Volver a Configuración",
+    "back": "Volver a Ajustes",
     "backHome": "Volver al inicio",
     "title": "Planes y precios",
     "subtitle": "Elegí el plan que mejor se adapte a tu equipo",
@@ -3332,6 +4084,70 @@
       "disabled": "Alertas de WhatsApp desactivadas"
     }
   },
+  "myDay": {
+    "title": "Mi día",
+    "shortcut": "Mi día",
+    "subtitle": "Lo que tenés que mirar hoy.",
+    "subtitleTeam": "Lo que el equipo tiene que mirar hoy.",
+    "seller": "Vendedor",
+    "allSellers": "Todo el equipo",
+    "refresh": "Actualizar",
+    "loadError": "No pudimos cargar Mi día.",
+    "retry": "Reintentar",
+    "showingFirst": "Mostrando {{shown}} de {{total}}",
+    "assignedTo": "de {{name}}",
+    "tasks": {
+      "title": "Tareas de hoy y vencidas",
+      "overdue": "Vencidas",
+      "today": "Hoy",
+      "empty": "No tenés tareas para hoy ni vencidas.",
+      "dueAt": "vence {{time}}",
+      "dueSince": "venció {{when}}",
+      "viewAll": "Ver tareas",
+      "titlePeriod": "Tareas: {{period}} y vencidas",
+      "emptyPeriod": "No tenés tareas pendientes en este período ni vencidas.",
+      "titleOverdue": "Tareas vencidas",
+      "titleAll": "Tareas pendientes y vencidas",
+      "upcoming": "Próximas"
+    },
+    "waiting": {
+      "title": "Chats esperando respuesta",
+      "empty": "Ningún cliente espera respuesta.",
+      "since": "espera hace {{when}}",
+      "viewAll": "Ir a Chats"
+    },
+    "queued": {
+      "title": "Mensajes en cola (fuera de las 24 h)",
+      "hint": "Salen solos cuando el cliente responda.",
+      "empty": "No hay mensajes esperando respuesta del cliente.",
+      "attachment": "Archivo adjunto",
+      "since": "en cola desde {{when}}"
+    },
+    "stalled": {
+      "title": "Oportunidades trabadas",
+      "hint": "Abiertas y sin movimiento hace más de {{days}} días (igual que \"Dónde se trabó\" de Métricas).",
+      "empty": "No hay oportunidades trabadas.",
+      "lastActivity": "sin movimiento {{when}}",
+      "viewAll": "Ver en el embudo"
+    },
+    "birthdays": {
+      "title": "Cumpleaños",
+      "today": "Hoy",
+      "week": "Esta semana",
+      "empty": "No hay cumpleaños hoy ni esta semana.",
+      "turns": "cumple {{age}}",
+      "emptyPeriod": "No hay cumpleaños en este período."
+    },
+    "funnel": {
+      "title": "Resumen del embudo",
+      "open": "Abiertas",
+      "openValue": "En juego",
+      "wonMonth": "Ganadas este mes",
+      "stalled": "{{count}} trabadas",
+      "empty": "Todavía no hay oportunidades abiertas.",
+      "viewAll": "Ir al embudo"
+    }
+  },
   "notifications": {
     "title": "Notificaciones",
     "unread": "{{count}} sin leer",
@@ -3342,6 +4158,25 @@
     "emptyTitle": "Estás al día",
     "emptyDescription": "Te avisamos acá cuando entre un mensaje, te asignen algo o un canal necesite atención.",
     "unknownContact": "un contacto",
+    "viewAll": "Ver todas",
+    "page": {
+      "title": "Notificaciones",
+      "description": "Todos tus avisos, con filtro por tipo y período.",
+      "filterAll": "Todas",
+      "filterUnread": "Sin leer",
+      "typeLabel": "Tipo",
+      "allTypes": "Todos los tipos",
+      "markRead": "Marcar leída",
+      "empty": "No hay notificaciones con estos filtros.",
+      "loadError": "No pudimos cargar las notificaciones.",
+      "groups": {
+        "chats": "Chats y mensajes",
+        "tasks": "Tareas",
+        "birthdays": "Cumpleaños",
+        "pipeline": "Embudo e IA",
+        "system": "Canales, importaciones y cuenta"
+      }
+    },
     "types": {
       "message_received": {
         "label": "Mensajes entrantes",
@@ -3423,6 +4258,27 @@
       "zonaprop_failed": {
         "label": "ZonaProp: búsqueda sin resultado",
         "title": "No pudimos traer tus propiedades de ZonaProp"
+      },
+      "task_due_soon": {
+        "label": "Tareas por vencer",
+        "title": "Vence pronto: «{{task}}»",
+        "body": "Vence el {{when}}"
+      },
+      "task_overdue": {
+        "label": "Tareas vencidas",
+        "title": "Venció «{{task}}»",
+        "body": "Venció el {{when}}: reprogramala o marcala hecha"
+      },
+      "contact_birthday": {
+        "label": "Cumpleaños de contactos",
+        "title": "Hoy cumple años {{name}}",
+        "body": "Buen momento para saludarlo."
+      },
+      "scheduled_message_released": {
+        "label": "Salió tu mensaje en cola",
+        "title": "{{name}} respondió y salió tu mensaje en cola",
+        "titleMany": "{{name}} respondió y salieron tus {{count}} mensajes en cola",
+        "body": "Abrí el chat para seguir la charla."
       },
       "trial_expiring": {
         "label": "Fin del período de prueba",
@@ -3731,7 +4587,7 @@
     },
     "fieldCreate": {
       "title": "Nuevo campo del contacto",
-      "description": "Se agrega a la ficha de todos los contactos y la respuesta del formulario se guarda ahí. Podés editarlo después en Configuración → Campos personalizados.",
+      "description": "Se agrega a la ficha de todos los contactos y la respuesta del formulario se guarda ahí. Podés editarlo después en Ajustes → Campos personalizados.",
       "submit": "Crear campo",
       "created": "Campo «{{label}}» creado",
       "error": "No se pudo crear el campo",
@@ -4285,7 +5141,7 @@
     }
   },
   "instagramComments": {
-    "title": "Comentarios de Instagram",
+    "title": "Comentarios",
     "subtitle": "Gestioná comentarios públicos, respuestas privadas y moderación.",
     "loadError": "No se pudieron cargar los comentarios",
     "actionError": "No se pudo completar la acción",
@@ -4596,5 +5452,27 @@
       "suggestCriteriaHint": "La IA redacta el criterio mirando el resto del embudo y lo guarda. Reemplaza al que había.",
       "suggestError": "No se pudo sugerir el criterio"
     }
+  },
+  "shell": {
+    "refresh": "Actualizar",
+    "refreshTitle": "Actualizar (recarga forzada, limpia caché)",
+    "install": "Instalar app",
+    "installTitle": "Instalar BIMS como app en este equipo",
+    "installIosTitle": "Instalar en iPhone / iPad",
+    "installIosText": "En Safari tocá Compartir (el cuadrado con la flecha) y después \"Agregar a inicio\". Queda como una app más, con su ícono.",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "chatListResize": "Ancho de la lista de chats",
+    "chatListResizeHint": "Arrastrá para ajustar · {{width}} px · doble clic: ancho de fábrica",
+    "chatListWidthError": "No se pudo guardar el ancho de la lista de chats",
+    "sidebarResize": "Ancho del menú lateral",
+    "sidebarResizeHint": "Arrastrá para ajustar · {{width}} px · doble clic: ancho de fábrica",
+    "sidebarWidth": "Ancho del menú: {{width}} px",
+    "sidebarWidthHelp": "Arrastrá el borde derecho del menú para cambiar su ancho. Se guarda para tu usuario.",
+    "sidebarResetOwn": "Volver al predeterminado ({{width}} px)",
+    "sidebarUseAsTenant": "Usar como predeterminado de la empresa",
+    "sidebarTenantSaved": "Listo: {{width}} px es el ancho del menú para toda la empresa",
+    "sidebarWidthError": "No se pudo guardar el menú lateral",
+    "assistantFab": "Asistente IA"
   }
 }

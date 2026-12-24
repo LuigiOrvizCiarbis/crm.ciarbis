@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { getConversationUnreadCount } from "@/lib/api/conversations"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTaskStore } from "@/store/useTaskStore"
-import { Bell, Menu, LogOut, User, UserPlus } from "lucide-react"
+import { Bell, Menu, LogOut, Sun, User, UserPlus } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -226,9 +226,19 @@ export function MobileBottomNav({ className }: MobileBottomNavProps) {
               <SheetTitle>{t("nav.more")}</SheetTitle>
             </SheetHeader>
             <div className="grid grid-cols-2 gap-2">
+              {/* En el celular no hay header: los dos atajos del header (Mi día y la campana) van primeros acá. */}
+              <Link
+                href="/mi-dia"
+                aria-current={pathname === "/mi-dia" ? "page" : undefined}
+                onClick={() => setIsMenuOpen(false)}
+                className={cn(SHEET_ITEM_CLASS, pathname === "/mi-dia" ? SHEET_ITEM_ACTIVE_CLASS : SHEET_ITEM_IDLE_CLASS)}
+              >
+                <Sun className="size-5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t("nav.myDay")}</span>
+              </Link>
               <button
                 type="button"
-                className={cn(SHEET_ITEM_CLASS, SHEET_ITEM_IDLE_CLASS, "col-span-2")}
+                className={cn(SHEET_ITEM_CLASS, SHEET_ITEM_IDLE_CLASS)}
                 onClick={() => {
                   setIsMenuOpen(false)
                   setIsNotificationsOpen(true)

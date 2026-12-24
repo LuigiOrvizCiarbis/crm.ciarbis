@@ -12,6 +12,7 @@ type ExistingOpportunity = {
   id: number
   title: string
   value?: number | string | null
+  currency?: "ARS" | "USD" | null
   pipeline_id: number
   pipeline_stage_id: number | null
   pipeline?: { name: string }
@@ -79,28 +80,32 @@ export function ContactPipelineDialog({
     if (mode === "move" && !opportunityId) return setError("Elegí una oportunidad para mover.")
 
     const outcome = stages.find((stage) => stage.id === stageId)?.outcome
-    const currentValue = mode === "move" ? opportunities.find((item) => item.id === opportunityId)?.value : null
+    const current = mode === "move" ? opportunities.find((item) => item.id === opportunityId) : undefined
+    const currentValue = current?.value ?? null
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } = {}
     if (needsSaleValue(outcome, currentValue)) {
-      const decision = await confirmSaleValue(contact.name)
+      const decision = await confirmSaleValue(contact.name, { currency: current?.currency, title: current?.title })
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, ...(decision.title ? { title: decision.title } : {}) }
     }
 
     setSaving(true)
     setError("")
     try {
       if (mode === "move") {
-        await updateOpportunityStage(opportunityId, stageId, pipelineId, value)
+        await updateOpportunityStage(opportunityId, stageId, pipelineId, value, sale.currency, sale.title)
       } else {
         await createOpportunity({
           contact_id: contact.id,
           conversation_id: linkedConversationId,
           pipeline_id: pipelineId,
           pipeline_stage_id: stageId,
-          title: `Oportunidad - ${contact.name}`,
+          title: sale.title ?? `Oportunidad - ${contact.name}`,
           source_type: linkedConversationId ? "conversation" : "manual",
           ...(value !== undefined ? { value } : {}),
+          ...(sale.currency ? { currency: sale.currency } : {}),
         })
       }
       onSaved()

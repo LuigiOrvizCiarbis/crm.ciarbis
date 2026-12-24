@@ -1,4 +1,5 @@
 import { throwApiError } from "./api-error"
+import { appendListPeriod, type ListPeriod } from "@/lib/report-periods"
 
 export type BroadcastStatus = "scheduled" | "processing" | "completed" | "partial" | "failed" | "cancelled"
 
@@ -129,8 +130,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return payload as T
 }
 
-export async function getBroadcasts(): Promise<BroadcastCampaign[]> {
-  const payload = await request<{ data: BroadcastCampaign[] }>("/api/broadcasts?per_page=100")
+/** period: fecha de envío (o la programada si todavía no salió); Histórico = todas. */
+export async function getBroadcasts(period?: ListPeriod | null): Promise<BroadcastCampaign[]> {
+  const params = new URLSearchParams({ per_page: "100" })
+  appendListPeriod(params, period)
+  const payload = await request<{ data: BroadcastCampaign[] }>(`/api/broadcasts?${params.toString()}`)
   return payload.data
 }
 
