@@ -696,9 +696,11 @@ export default function ChatsPage() {
     [tagFilterSlugs, stageFilter, adFilter, listChannelIds, groupsOnly, settledSearch],
   )
   const listFiltersRef = useRef(listFilters)
+  const viewTypeRef = useRef(viewType)
   useEffect(() => {
     listFiltersRef.current = listFilters
-  }, [listFilters])
+    viewTypeRef.current = viewType
+  }, [listFilters, viewType])
 
   // Vista y filtros: qué chats muestra la lista y sobre cuáles se calcularon los números.
   const listScopeKey = useMemo(() => JSON.stringify([viewType, listFilters]), [viewType, listFilters])
@@ -764,7 +766,7 @@ export default function ChatsPage() {
   }, [refreshChatCounts])
 
   /**
-   * Las vistas filtran sobre las páginas cargadas, y una derivada puede haber quedado más abajo.
+   * Una derivación nueva puede caer en un chat que quedó más abajo de las páginas cargadas.
    * Se piden aparte las que esperan a una persona: se suman a la lista y corrigen el estado de
    * derivación de las que ya estaban (si la respuesta vino completa, las demás no esperan).
    */
@@ -772,8 +774,13 @@ export default function ChatsPage() {
   const syncAwaitingHuman = useCallback(async () => {
     const requestVersion = ++awaitingRequestVersion.current
     try {
-      // Con los filtros de la lista: sin ellos, una búsqueda mostraría además todas las derivadas.
-      const result = await getConversationsCursorPage({ awaitingHuman: true, perPage: 100, filters: listFiltersRef.current })
+      // Con la vista y los filtros de la lista: sin ellos, una búsqueda mostraría además todas las derivadas.
+      const result = await getConversationsCursorPage({
+        awaitingHuman: true,
+        perPage: 100,
+        view: viewTypeRef.current,
+        filters: listFiltersRef.current,
+      })
       if (requestVersion !== awaitingRequestVersion.current) return
       const waiting = new Map(result.data.map((conversation) => [conversation.id, conversation]))
       setConversations((current) => {
@@ -806,8 +813,10 @@ export default function ChatsPage() {
     }
 
     try {
+      // La vista la filtra el backend: un no leído viejo puede estar muchas páginas más abajo.
       const result = await getConversationsCursorPage({
         cursor: reset ? null : conversationCursorRef.current,
+        view: viewType,
         filters: listFilters,
       })
       if (requestVersion !== conversationRequestVersion.current) return
@@ -839,7 +848,7 @@ export default function ChatsPage() {
         isLoadingMoreConversationsRef.current = false
       }
     }
-  }, [addToast, listFilters, syncAwaitingHuman, t])
+  }, [addToast, listFilters, viewType, syncAwaitingHuman, t])
 
   const isTemplateFallbackContent = useCallback((content?: string) => {
     if (!content) return false;
@@ -1053,7 +1062,7 @@ export default function ChatsPage() {
     clearTimeout(mergeLatestTimer.current)
     mergeLatestTimer.current = setTimeout(() => {
       const requestVersion = conversationRequestVersion.current
-      getConversationsCursorPage({ filters: listFiltersRef.current })
+      getConversationsCursorPage({ view: viewTypeRef.current, filters: listFiltersRef.current })
         .then((page) => {
           if (requestVersion !== conversationRequestVersion.current) return
           const known = new Set(conversationsRef.current.map((conversation) => conversation.id))
@@ -1280,7 +1289,7 @@ export default function ChatsPage() {
     }
   }, [chatIdFromUrl])
 
-  // Primera página con cada cambio de filtros (incluida la selección de canales), cuando ya se sabe cuáles son.
+  // Primera página con cada cambio de vista o filtros (incluida la selección de canales), cuando ya se sabe cuáles son.
   useEffect(() => {
     if (listReady) void loadConversationPage(true)
   }, [loadConversationPage, listReady]);

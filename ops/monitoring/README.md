@@ -192,11 +192,11 @@ Cambios en `crm-si-back/docker-compose.prod.yml`:
 
 > Cuidado al editar el `command:` de ese servicio: con `command: >` (escalar plegado) los flags `-c` se colapsan y Postgres arranca con la config por defecto **sin avisar**. Va como lista YAML explícita.
 
-### El scheduler y su límite de 128 MB
+### El scheduler y su límite de 384 MB
 
-La primera medición mostró `crm-si-back-scheduler-1` al **95,64%** de sus 128 MB, lo que parecía un container al borde del OOM. Midiendo 20 minutos con Netdata dio **12,5–13 MiB estables (~10%)**: aquel 95% fue un pico puntual del deploy (el container tenía 54 minutos de vida), no su estado normal.
+Con 128 MB, `crm-si-back-scheduler-1` vivía al tope: el log del kernel del 2026-12-23 muestra **450 procesos `php` matados por OOM en 24 h**. Cada tarea programada es un proceso `php` aparte (~75 MB) y se solapan hasta 3 a la vez. La primera medición (95,64%) se había descartado como un pico del deploy; era real.
 
-Por eso los umbrales de RAM quedaron en 75/85 y no más arriba. **Si algún container empieza a vivir cerca de su límite, la respuesta correcta es subirle el límite en su compose, no subir el umbral de la alerta.**
+Los umbrales de RAM no se tocaron. **Si algún container empieza a vivir cerca de su límite, la respuesta correcta es subirle el límite en su compose, no subir el umbral de la alerta.**
 
 ### Métricas de red por container
 

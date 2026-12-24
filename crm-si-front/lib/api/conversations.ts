@@ -99,6 +99,8 @@ function setListFilters(params: URLSearchParams, filters: ConversationListFilter
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
   perPage?: number;
+  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. */
+  view?: ConversationView;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
   filters?: ConversationListFilters;
@@ -110,6 +112,7 @@ export async function getConversationsCursorPage(options: {
   // La primera página no debe enviar cursor vacío: Laravel intentaría
   // decodificarlo. cursor_mode selecciona CursorPaginator explícitamente.
   if (options.cursor) params.set("cursor", options.cursor);
+  if (options.view) params.set("view", options.view);
   if (options.awaitingHuman) params.set("awaiting_human", "1");
   setListFilters(params, options.filters);
 

@@ -319,7 +319,9 @@ services:
       resources:
         limits:
           cpus: "0.25"
-          memory: 128M
+          # Cada tarea programada es otro proceso php (~75 MB) y se solapan hasta
+          # 3 a la vez. Con 128M el kernel mataba ~450 por dia.
+          memory: 384M
     healthcheck:
       # Verifica que el proceso del scheduler siga vivo.
       test: ["CMD-SHELL", "pgrep -f 'schedule:work' || exit 1"]
