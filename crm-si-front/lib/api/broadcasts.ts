@@ -1,4 +1,5 @@
 import { throwApiError } from "./api-error"
+import type { ContactType } from "./contacts"
 
 export type BroadcastStatus = "scheduled" | "processing" | "completed" | "partial" | "failed" | "cancelled"
 
@@ -22,6 +23,8 @@ export interface BroadcastAudienceFilters {
   pipeline_stage_id?: number
   tag_ids?: number[]
   excluded_tag_ids?: number[]
+  /** Vacío/ausente = todos los tipos. */
+  contact_types?: ContactType[]
   custom_filters?: BroadcastFilter[]
 }
 

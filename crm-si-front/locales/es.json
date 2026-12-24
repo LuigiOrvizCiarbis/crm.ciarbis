@@ -533,7 +533,9 @@
       "billingPorVencer": "Por vencer",
       "billingVencido": "Vencidos",
       "loadError": "No se pudieron cargar las métricas.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "customers": "Clientes",
+      "newCustomersThisMonth": "Nuevos clientes del mes"
     },
     "table": {
       "contact": "Contacto",
@@ -547,6 +549,7 @@
       "editFields": "Editar campos",
       "editTags": "Editar etiquetas",
       "editStage": "Cambiar etapa",
+      "editType": "Cambiar tipo",
       "progress": "Aplicando {{done}} de {{total}}",
       "keepOpen": "No cierres esta página hasta que termine.",
       "dialog": {
@@ -597,6 +600,10 @@
       "stage": {
         "subtitle": "{{count}} contactos seleccionados",
         "hint": "Los contactos que ya tienen una oportunidad en el embudo la mueven a esta etapa; los demás se agregan con una oportunidad nueva."
+      },
+      "type": {
+        "title": "Cambiar tipo de contacto",
+        "error": "No se pudo cambiar el tipo de los contactos"
       },
       "delete": {
         "action": "Eliminar",
@@ -743,6 +750,10 @@
       "deletedTitle": "Etapa eliminada",
       "deleteTitle": "Eliminar etapa",
       "deleteConfirm": "¿Seguro que querés eliminar la etapa \"{{name}}\"? Las oportunidades en esta etapa quedarán sin asignar.",
+      "lastWonTitle": "El embudo se queda sin etapa Ganado",
+      "lastWonBody": "\"{{name}}\" es la única etapa con resultado Ganado de este embudo.",
+      "lastWonWarning": "Sin una etapa Ganado, ninguna oportunidad del embudo se cierra como ganada y nadie pasa a Cliente automáticamente.",
+      "lastWonConfirm": "Cambiar igual",
       "errorTitle": "Error",
       "errorCreate": "No se pudo crear la etapa.",
       "errorUpdate": "No se pudo actualizar la etapa.",
@@ -4190,6 +4201,31 @@
       "cancel": "Cancelar",
       "close": "Cerrar",
       "saved": "Cambios guardados. Se sincronizan con Mercado Libre en unos instantes."
+    }
+  },
+  "contactType": {
+    "label": "Tipo de contacto",
+    "values": {
+      "lead": "Lead",
+      "customer": "Cliente",
+      "other": "Otro"
+    },
+    "filterTitle": "Filtrar por tipo de contacto",
+    "clearFilter": "Limpiar filtro de tipo de contacto",
+    "saved": "Tipo de contacto actualizado",
+    "saveError": "No se pudo actualizar el tipo de contacto",
+    "refreshError": "El tipo de contacto puede estar desactualizado. Recargá la página.",
+    "setBySystem": "Lo marcó el sistema al ganar una oportunidad.",
+    "customerSince": "Cliente desde",
+    "customerSinceOptional": "Cliente desde (opcional)",
+    "customerSinceHint": "Sin fecha no cuenta como nuevo cliente del mes.",
+    "broadcastHint": "Sin selección se incluyen todos los tipos."
+  },
+  "pipelineSettings": {
+    "convertsToCustomer": {
+      "label": "Ganar en este embudo convierte en cliente",
+      "hint": "Cuando una oportunidad llega a una etapa con resultado Ganado en este embudo, el contacto pasa a Cliente. Cambiarlo no modifica los contactos que ya se ganaron.",
+      "noWonStage": "Este embudo no tiene ninguna etapa con resultado Ganado: ninguna oportunidad se cierra como ganada y nadie pasa a Cliente automáticamente. Marcá la etapa de cierre con resultado Ganado."
     }
   }
 }

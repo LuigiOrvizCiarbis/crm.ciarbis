@@ -1,5 +1,6 @@
 import { ChannelType } from "./enums"
 import type { FlowDefinition } from "@/lib/flow-builder/types"
+import type { ContactType } from "@/lib/api/contacts"
 
 export type TranslationLanguage = "es" | "en" | "pt" | "fr" | "it" | "de" | "zh"
 
@@ -118,7 +119,7 @@ export interface Conversation {
   contact_id?: number
   // null en conversaciones de grupo (kind === "group"): un grupo no tiene un
   // contacto único, ver whatsapp-group-panel / conversation-header.
-  contact: {id: string, name: string, phone?: string, email?: string | null, avatar_url?: string | null, blocked_at?: string | null} | null
+  contact: {id: string, name: string, phone?: string, email?: string | null, avatar_url?: string | null, blocked_at?: string | null, contact_type?: ContactType} | null
   kind?: "direct" | "group"
   group?: WhatsAppGroupSummary
   last_message: string

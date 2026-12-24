@@ -16,7 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Separator } from "@/components/ui/separator"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3 } from "lucide-react"
+import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3, UserCheck } from "lucide-react"
+import { ContactTypeBadge, ContactTypeEditor } from "./contacts/ContactType"
 import { contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, type ContactFilters } from "./contacts/contactFilters"
 import { ContactStagePicker } from "./contacts/ContactStagePicker"
 import { ContactOpportunitiesSection } from "./contacts/ContactOpportunitiesSection"
@@ -27,7 +28,7 @@ import { ActiveFiltersBar } from "./contacts/ActiveFiltersBar"
 import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
 import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
-import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { bulkUpdateContactStage, bulkUpdateContactTags, getContact, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactType, type ContactTypeSetBy, type ContactUpdate } from "@/lib/api/contacts"
 import { useBlockContact } from "./contacts/BlockContactDialog"
 import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
@@ -55,6 +56,10 @@ const BulkTagsDialog = dynamic(
   () => import("./contacts/bulk-tags-dialog").then((module) => module.BulkTagsDialog),
   { ssr: false },
 )
+const BulkTypeDialog = dynamic(
+  () => import("./contacts/bulk-type-dialog").then((module) => module.BulkTypeDialog),
+  { ssr: false },
+)
 const BulkStageDialog = dynamic(
   () => import("./opportunities/BulkStageDialog").then((module) => module.BulkStageDialog),
   { ssr: false },
@@ -78,6 +83,9 @@ interface Contact {
   email: string | null
   phone: string | null
   source: string
+  contact_type: ContactType
+  contact_type_set_by: ContactTypeSetBy | null
+  customer_since: string | null
   avatar_url?: string | null
   avatar_source?: ContactAvatarSource | null
   custom_data?: Record<string, unknown>
@@ -113,7 +121,7 @@ const sourceLabels: Record<string, string> = {
   manual: "Manual",
 }
 
-type ColumnId = "contact" | "phone" | "email" | "source" | "tags" | "stage" | "lastContact" | "actions" | `custom:${string}`
+type ColumnId = "contact" | "phone" | "email" | "source" | "contactType" | "tags" | "stage" | "lastContact" | "actions" | `custom:${string}`
 type SortField = "name" | "phone" | "email" | "source" | "updated_at" | `custom:${string}`
 type SortDirection = "asc" | "desc"
 
@@ -129,6 +137,7 @@ const DEFAULT_COLUMNS: Column[] = [
   { id: "phone", labelKey: "contactsPage.table.phone", width: "180px", minWidth: "160px" },
   { id: "email", labelKey: "contactsPage.table.email", width: "220px", minWidth: "180px" },
   { id: "source", labelKey: "contactsPage.table.source", width: "140px", minWidth: "120px" },
+  { id: "contactType", labelKey: "contactType.label", width: "150px", minWidth: "120px" },
   { id: "tags", labelKey: "Etiquetas", width: "210px", minWidth: "180px" },
   { id: "stage", labelKey: "contactsPage.stage.column", width: "200px", minWidth: "160px" },
   { id: "lastContact", labelKey: "contactsPage.table.lastContact", width: "150px", minWidth: "130px" },
@@ -163,6 +172,13 @@ function sortFieldForColumn(columnId: ColumnId): SortField | null {
   return COLUMN_SORT_FIELDS[columnId] ?? null
 }
 
+/** Las columnas que el orden guardado no conoce entran antes de "Acciones". */
+function insertBeforeActions(columns: Column[], additions: Column[]): Column[] {
+  const actionsIndex = columns.findIndex((c) => c.id === "actions")
+  if (actionsIndex === -1) return [...columns, ...additions]
+  return [...columns.slice(0, actionsIndex), ...additions, ...columns.slice(actionsIndex)]
+}
+
 function loadColumnOrder(workspaceId: number | null): Column[] {
   if (typeof window === "undefined") return DEFAULT_COLUMNS
   try {
@@ -181,7 +197,7 @@ function loadColumnOrder(workspaceId: number | null): Column[] {
       })
       .filter((c): c is Column => Boolean(c))
     const missing = DEFAULT_COLUMNS.filter((c) => !ordered.find((o) => o.id === c.id))
-    return [...ordered, ...missing]
+    return insertBeforeActions(ordered, missing)
   } catch {
     return DEFAULT_COLUMNS
   }
@@ -295,6 +311,8 @@ export function ContactsList({
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkFieldsOpen, setBulkFieldsOpen] = useState(false)
   const [bulkStageOpen, setBulkStageOpen] = useState(false)
+  const [bulkTypeOpen, setBulkTypeOpen] = useState(false)
+  const canUpdateContacts = usePermission("contacts.update")
   const canChangeStage = usePermission("opportunities.change_stage")
   const canCreateOpportunity = usePermission("opportunities.create")
   const canBulkStage = canChangeStage || canCreateOpportunity
@@ -303,6 +321,8 @@ export function ContactsList({
 
   const profileResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const requestControllerRef = useRef<AbortController | null>(null)
+  /** Último refresco de tipo pedido por contacto: sólo ese puede aplicarse. */
+  const typeRefreshRef = useRef(new Map<number, symbol>())
   const contactsRef = useRef(contacts)
 
   useEffect(() => {
@@ -352,9 +372,7 @@ export function ContactsList({
           return next ? { ...c, labelKey: next.labelKey } : c
         })
       }
-      const actionsIndex = sanitized.findIndex((c) => c.id === "actions")
-      if (actionsIndex === -1) return [...sanitized, ...additions]
-      return [...sanitized.slice(0, actionsIndex), ...additions, ...sanitized.slice(actionsIndex)]
+      return insertBeforeActions(sanitized, additions)
     })
   }, [contactFieldsLoaded, customFieldColumns])
 
@@ -694,6 +712,34 @@ export function ContactsList({
     setProfileContact((prev) => (prev?.id === contactId ? { ...prev, tags } : prev))
   }
 
+  const applyContactType = (contactId: number, { contact_type, contact_type_set_by, customer_since }: Pick<Contact, "contact_type" | "contact_type_set_by" | "customer_since">): void => {
+    const fields = { contact_type, contact_type_set_by, customer_since }
+    // Descarta los refrescos en vuelo: traen un tipo anterior a este.
+    typeRefreshRef.current.delete(contactId)
+    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, ...fields } : contact)))
+    setProfileContact((prev) => (prev?.id === contactId ? { ...prev, ...fields } : prev))
+  }
+
+  const updateContactType = (contactId: number, fields: Pick<Contact, "contact_type" | "contact_type_set_by" | "customer_since">): void => {
+    applyContactType(contactId, fields)
+    onContactsChanged?.()
+  }
+
+  // Ganar, reabrir o borrar una oportunidad puede cambiar el tipo en el backend.
+  const handleOpportunitySaved = async (contactId: number): Promise<void> => {
+    onContactsChanged?.()
+    const request = Symbol()
+    typeRefreshRef.current.set(contactId, request)
+    try {
+      const updated = await getContact(contactId)
+      if (typeRefreshRef.current.get(contactId) === request) applyContactType(contactId, updated)
+    } catch (error) {
+      if (typeRefreshRef.current.get(contactId) !== request) return
+      typeRefreshRef.current.delete(contactId)
+      addToast({ type: "error", title: t("contactType.refreshError"), description: error instanceof Error ? error.message : undefined })
+    }
+  }
+
   const updateContactOpportunities = (contactId: number, update: OpportunitiesUpdate): void => {
     const apply = <T extends Contact>(contact: T): T => ({ ...contact, opportunities: update(contact.opportunities ?? []) })
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? apply(contact) : contact)))
@@ -712,6 +758,11 @@ export function ContactsList({
       setProfileContact((prev) => (prev?.id === updated.id ? { ...prev, blocked_at: blockedAt } : prev))
     },
   })
+
+  // La fila que deja de coincidir con el filtro de etapa o de tipo queda atenuada hasta el próximo fetch.
+  const leftFilters = (contact: Contact): boolean =>
+    !matchesStageKeys(contact.opportunities, filters.stages)
+    || (filters.contactTypes.length > 0 && !filters.contactTypes.includes(contact.contact_type))
 
   const filteredContacts = contacts
   const isInitialLoading = loading && contacts.length === 0 && !error
@@ -833,6 +884,8 @@ export function ContactsList({
             )}
           />
         )
+      case "contactType":
+        return <ContactTypeBadge type={contact.contact_type} />
       case "tags":
         return (
           <div className="flex items-center gap-2">
@@ -853,7 +906,7 @@ export function ContactsList({
             contact={contact}
             opportunities={contact.opportunities ?? []}
             onChange={(update) => updateContactOpportunities(contact.id, update)}
-            onSaved={onContactsChanged}
+            onSaved={() => void handleOpportunitySaved(contact.id)}
           />
         )
       case "lastContact":
@@ -1192,6 +1245,12 @@ export function ContactsList({
             <Tags className="h-4 w-4" aria-hidden="true" />
             {t("contactsPage.bulk.editTags")}
           </Button>
+          {canUpdateContacts && (
+            <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setBulkTypeOpen(true)}>
+              <UserCheck className="h-4 w-4" aria-hidden="true" />
+              {t("contactsPage.bulk.editType")}
+            </Button>
+          )}
           {canBulkStage && (
             <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setBulkStageOpen(true)}>
               <Columns3 className="h-4 w-4" aria-hidden="true" />
@@ -1281,6 +1340,18 @@ export function ContactsList({
         }}
       />
 
+      {bulkTypeOpen ? (
+        <BulkTypeDialog
+          open
+          onOpenChange={setBulkTypeOpen}
+          selectedIds={Array.from(selectedIds)}
+          onSuccess={(failedIds) => {
+            setSelectedIds(new Set(failedIds))
+            refreshAfterChange()
+          }}
+        />
+      ) : null}
+
       {bulkStageOpen ? (
         <BulkStageDialog
           open
@@ -1319,7 +1390,7 @@ export function ContactsList({
                   key={contact.id}
                   className={cn(
                     "rounded-lg border bg-card p-4 shadow-sm transition-opacity duration-200 motion-reduce:transition-none",
-                    !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
+                    leftFilters(contact) && "opacity-50",
                   )}
                 >
                   <div className="flex items-start gap-3">
@@ -1348,7 +1419,7 @@ export function ContactsList({
                           contact={contact}
                           opportunities={contact.opportunities ?? []}
                           onChange={(update) => updateContactOpportunities(contact.id, update)}
-                          onSaved={onContactsChanged}
+                          onSaved={() => void handleOpportunitySaved(contact.id)}
                           variant="card"
                         />
                       </div>
@@ -1376,6 +1447,7 @@ export function ContactsList({
                       <Badge className={channelChipClass(contact.source)} variant="outline">
                         {sourceLabels[contact.source] || contact.source}
                       </Badge>
+                      <ContactTypeBadge type={contact.contact_type} />
                       <span className="truncate text-xs text-muted-foreground">{getLastContact(contact)}</span>
                     </div>
                     <Button
@@ -1422,10 +1494,9 @@ export function ContactsList({
             selectable
             selectedIds={selectedIds}
             onSelectedIdsChange={(ids) => setSelectedIds(new Set(Array.from(ids, Number)))}
-            // La fila que deja de coincidir con el filtro de etapa queda atenuada hasta el próximo fetch.
             rowClassName={(contact) => cn(
               "group/row transition-opacity duration-200 motion-reduce:transition-none",
-              !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
+              leftFilters(contact) && "opacity-50",
             )}
             reorderable
             onColumnOrderChange={(orderedIds) => setColumns((current) => orderedIds
@@ -1607,6 +1678,12 @@ export function ContactsList({
                     <p className="text-sm">{profileContact.id}</p>
                   </div>
                 </div>
+                <ContactTypeEditor
+                  key={`type-${profileContact.id}`}
+                  contactId={profileContact.id}
+                  value={profileContact}
+                  onSaved={(fields) => updateContactType(profileContact.id, fields)}
+                />
                 <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
                   <p className="text-xs text-muted-foreground">Etiquetas</p>
                   <TagPicker
@@ -1622,7 +1699,7 @@ export function ContactsList({
                   contact={profileContact}
                   opportunities={profileContact.opportunities ?? []}
                   onChange={(update) => updateContactOpportunities(profileContact.id, update)}
-                  onSaved={onContactsChanged}
+                  onSaved={() => void handleOpportunitySaved(profileContact.id)}
                 />
                 <div className="flex items-center gap-3">
                   <Calendar className="w-4 h-4 text-muted-foreground" />

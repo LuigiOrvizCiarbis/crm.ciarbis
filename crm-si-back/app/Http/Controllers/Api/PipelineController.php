@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
+use App\Models\PipelineStage;
 use App\Models\User;
 use App\Services\Ai\LeadQualification\LeadQualificationReview;
 use App\Services\Ai\LeadQualification\LeadQualifierEligibility;
@@ -21,7 +22,21 @@ class PipelineController extends Controller
     {
         $this->authorize('viewAny', Pipeline::class);
 
-        return response()->json(Pipeline::withCount('opportunities')->orderByDesc('is_default')->orderBy('id')->get());
+        return response()->json(Pipeline::withCount($this->counts())->orderByDesc('is_default')->orderBy('id')->get());
+    }
+
+    /**
+     * won_stages_count: sin etapa Ganado ninguna oportunidad del embudo se
+     * cierra como ganada (ni convierte en cliente); la configuración lo avisa.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function counts(): array
+    {
+        return [
+            'opportunities',
+            'stages as won_stages_count' => fn ($query) => $query->where('outcome', PipelineStage::OUTCOME_WON),
+        ];
     }
 
     public function store(Request $request): JsonResponse
@@ -30,10 +45,12 @@ class PipelineController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255', Rule::unique('pipelines')->where('tenant_id', $request->user()->tenant_id)],
             'is_default' => ['sometimes', 'boolean'],
+            'converts_to_customer' => ['sometimes', 'boolean'],
             // Etapas iniciales (copia de otro pipeline o plantilla), en orden.
             'stages' => ['sometimes', 'array', 'max:30'],
             'stages.*.name' => ['required', 'string', 'max:255', 'distinct'],
             'stages.*.color' => ['sometimes', 'string', 'regex:/^#([0-9A-Fa-f]{6})$/'],
+            'stages.*.outcome' => ['sometimes', 'nullable', Rule::in([PipelineStage::OUTCOME_WON, PipelineStage::OUTCOME_LOST])],
         ], [
             'name.unique' => 'Ya existe un pipeline con ese nombre.',
             'stages.*.name.distinct' => 'Hay etapas con el mismo nombre.',
@@ -53,25 +70,34 @@ class PipelineController extends Controller
                 Pipeline::query()->update(['is_default' => false]);
             }
 
+            // Sin indicación, solo el predeterminado convierte en cliente: un
+            // embudo nuevo suele ser de reclamos o postventa.
             $pipeline = Pipeline::create([
                 'name' => $validated['name'],
                 'is_default' => $isDefault,
+                'converts_to_customer' => $validated['converts_to_customer'] ?? $isDefault,
             ]);
 
+            // El resultado viaja con la copia: sin él, copiar un embudo dejaba
+            // al nuevo sin etapa Ganado. Una etapa ganada queda bloqueada para
+            // la IA, igual que al marcarla en PipelineStageController.
             foreach (array_values($validated['stages'] ?? []) as $index => $stage) {
+                $outcome = $stage['outcome'] ?? null;
                 $pipeline->stages()->create([
                     'tenant_id' => $pipeline->tenant_id,
                     'name' => $stage['name'],
                     'color' => $stage['color'] ?? '#3B82F6',
                     'sort_order' => $index + 1,
                     'is_default' => $index === 0,
+                    'outcome' => $outcome,
+                    'ai_locked' => $outcome === PipelineStage::OUTCOME_WON,
                 ]);
             }
 
             return $pipeline;
         });
 
-        return response()->json($pipeline->loadCount(['opportunities', 'stages']), 201);
+        return response()->json($pipeline->loadCount([...$this->counts(), 'stages']), 201);
     }
 
     public function update(Request $request, string $id): JsonResponse
@@ -81,6 +107,7 @@ class PipelineController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('pipelines')->where('tenant_id', $request->user()->tenant_id)->ignore($pipeline->id)],
             'is_default' => ['sometimes', 'boolean'],
+            'converts_to_customer' => ['sometimes', 'boolean'],
             'ai_qualifier_mode' => ['sometimes', 'nullable', Rule::in([Pipeline::QUALIFIER_SUGGEST, Pipeline::QUALIFIER_AUTO])],
             'ai_qualifier_context' => ['sometimes', 'nullable', 'string', 'max:4000'],
             'acknowledge_unvalidated' => ['sometimes', 'boolean'],
@@ -108,6 +135,12 @@ class PipelineController extends Controller
         }
         unset($validated['acknowledge_unvalidated']);
 
+        // Igual que al crearlo: sin indicación, el predeterminado convierte en
+        // cliente. El anterior conserva su opción: puede seguir siendo de ventas.
+        if ($promoting) {
+            $validated['converts_to_customer'] ??= true;
+        }
+
         DB::transaction(function () use ($pipeline, $validated, $qualifier): void {
             if (($validated['is_default'] ?? false) === true) {
                 Pipeline::query()->whereKeyNot($pipeline->id)->update(['is_default' => false]);
@@ -123,7 +156,7 @@ class PipelineController extends Controller
             }
         });
 
-        return response()->json($pipeline->fresh()->loadCount('opportunities'));
+        return response()->json($pipeline->fresh()->loadCount($this->counts()));
     }
 
     /**

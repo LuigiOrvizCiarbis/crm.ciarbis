@@ -108,6 +108,8 @@ function ContactosView() {
         onSourceFilter={(source) => patchFilters({ source })}
         tagFilterSlugs={filters.tags}
         onTagFilter={(tags) => patchFilters({ tags })}
+        contactTypeFilter={filters.contactTypes}
+        onContactTypeFilter={(contactTypes) => patchFilters({ contactTypes })}
         stageFilterKeys={filters.stages}
         onStageFilter={(stages) => patchFilters({ stages })}
         stageCounts={stageCounts.counts}
@@ -124,7 +126,7 @@ function ContactosView() {
       />
 
       <div className="flex-1 overflow-y-auto">
-        {/* El buscador del header se oculta bajo md: en teléfonos va arriba de todo, antes de las métricas, junto con "Campos". Bajo sm se suma el botón de filtros que el header esconde. */}
+        {/* El buscador del header se oculta bajo md: en teléfonos va arriba de todo, antes de las métricas, junto con los filtros que el header esconde. */}
         <div className="flex items-center gap-2 px-4 pt-4 md:hidden">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -156,6 +158,8 @@ function ContactosView() {
             audience={filters.audience}
             onAudienceChange={(audience) => patchFilters({ audience })}
             billingAvailable={billingAvailable}
+            contactTypes={filters.contactTypes}
+            onContactTypesChange={(contactTypes) => patchFilters({ contactTypes })}
           />
           {isMobile && (
             <>

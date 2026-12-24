@@ -14,6 +14,8 @@ import {
 import { TagFilterMenu } from "@/components/tags/TagFilterMenu"
 import { StageFilterMenu } from "@/components/chat/StageFilterMenu"
 import { CustomFieldFilterMenu } from "@/components/contacts/CustomFieldFilterMenu"
+import { ContactTypeFilterMenu } from "@/components/contacts/ContactType"
+import type { ContactType } from "@/lib/api/contacts"
 import type { ContactsAudience, CustomFieldFilters } from "@/components/contacts/contactFilters"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -35,6 +37,8 @@ interface ContactsCompactHeaderProps {
   onSourceFilter?: (source: string) => void
   tagFilterSlugs?: string[]
   onTagFilter?: (slugs: string[]) => void
+  contactTypeFilter?: ContactType[]
+  onContactTypeFilter?: (types: ContactType[]) => void
   stageFilterKeys?: string[]
   onStageFilter?: (keys: string[]) => void
   stageCounts?: Map<string, number>
@@ -58,6 +62,8 @@ export function ContactsCompactHeader({
   onSourceFilter,
   tagFilterSlugs = [],
   onTagFilter,
+  contactTypeFilter = [],
+  onContactTypeFilter,
   stageFilterKeys = [],
   onStageFilter,
   stageCounts,
@@ -91,16 +97,16 @@ export function ContactsCompactHeader({
 
   return (
     <div className="sticky top-0 z-40 border-b border-border bg-background">
-      {/* Tablet y laptop (md a xl): dos filas, título + acciones arriba y búsqueda + filtros abajo. Con el sidebar abierto,
-          en una sola fila el buscador quedaba de 50px. Teléfono y desktop ancho: una fila. */}
-      <div className="h-[75px] px-4 md:px-6 lg:px-8 flex items-center justify-between gap-4 md:max-xl:h-auto md:max-xl:flex-wrap md:max-xl:gap-y-3 md:max-xl:py-3">
+      {/* Desde md, dos filas: título, búsqueda y acciones arriba; filtros abajo, que pasan a otra línea si no entran.
+          En una sola fila los filtros empujaban "Nuevo contacto" fuera de la pantalla. Teléfono: una fila. */}
+      <div className="flex h-[75px] items-center justify-between gap-4 px-4 md:h-auto md:flex-wrap md:gap-y-3 md:px-6 md:py-3 lg:px-8">
         <div className="flex-shrink-0">
           <h1 className="text-xl md:text-2xl font-bold tracking-tight">
             {t("contactsPage.title")}
           </h1>
         </div>
 
-        <div className="flex-1 max-w-md hidden md:block md:max-xl:order-3 md:max-xl:max-w-none">
+        <div className="hidden max-w-md flex-1 md:block">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -113,12 +119,7 @@ export function ContactsCompactHeader({
           </div>
         </div>
 
-        {/* Corte de línea sólo bajo xl. */}
-        <div className="hidden basis-full md:max-xl:order-2 md:max-xl:block" aria-hidden="true" />
-
-        {/* Bajo xl los dos grupos se reordenan como hijos directos (contents); desde xl forman la fila original. */}
-        <div className="contents xl:flex xl:items-center xl:gap-2 xl:flex-shrink-0">
-        <div className="flex items-center gap-2 flex-shrink-0 max-md:ml-auto md:max-xl:order-4 xl:contents">
+        <div className="flex items-center gap-2 max-md:ml-auto max-md:shrink-0 md:order-last md:basis-full md:flex-wrap">
           {billingAvailable && (
             <ToggleGroup
               type="single"
@@ -128,7 +129,7 @@ export function ContactsCompactHeader({
               onValueChange={(value) => {
                 if (value) onAudienceChange?.(value as ContactsAudience)
               }}
-              className="hidden gap-1.5 sm:flex"
+              className="hidden gap-1.5 md:flex"
               aria-label={t("contactsPage.filters.audience.label")}
             >
               <ToggleGroupItem value="all" size="sm" className="px-3">
@@ -142,7 +143,7 @@ export function ContactsCompactHeader({
           )}
 
           <Select value={sourceFilter} onValueChange={(value) => onSourceFilter?.(value)}>
-            <SelectTrigger className="h-9 w-auto min-w-[140px] gap-2 hidden sm:flex md:max-xl:h-10" aria-label={t("contactsPage.filters.source")}>
+            <SelectTrigger className="h-9 w-auto min-w-[140px] gap-2 hidden md:flex md:max-xl:h-10" aria-label={t("contactsPage.filters.source")}>
               <SelectValue placeholder={t("contactsPage.filters.source")} />
             </SelectTrigger>
             <SelectContent>
@@ -157,6 +158,14 @@ export function ContactsCompactHeader({
             selectedSlugs={tagFilterSlugs}
             onChange={(slugs) => onTagFilter?.(slugs)}
           />
+
+          {/* En teléfono, fuente, audiencia y tipo van en la hoja de filtros de la fila del buscador (ContactsMobileFilters). */}
+          {!isMobile && (
+            <ContactTypeFilterMenu
+              selected={contactTypeFilter}
+              onChange={(types) => onContactTypeFilter?.(types)}
+            />
+          )}
 
           {/* En teléfono va en la fila del buscador (ver /contactos), como "Campos". */}
           {!isMobile && (
@@ -182,9 +191,9 @@ export function ContactsCompactHeader({
           )}
         </div>
 
-        {/* En una fila (xl+), los botones de CSV quedan en ícono hasta 1400px (2xl con el filtro de audiencia de cobranzas)
-            para que entren la búsqueda y "Nuevo contacto". CSV va en ghost: es de vez en cuando y no compite con "Nuevo contacto". */}
-        <div className="flex items-center gap-2 flex-shrink-0 max-md:-ml-2 md:max-xl:order-1 md:max-xl:ml-auto xl:contents">
+        {/* Bajo xl los botones de CSV quedan en ícono para que entre la búsqueda. Van en ghost: son de vez en cuando
+            y no compiten con "Nuevo contacto". */}
+        <div className="flex shrink-0 items-center gap-2 max-md:-ml-2 md:ml-auto">
           <Button
             variant="ghost"
             size="sm"
@@ -194,7 +203,7 @@ export function ContactsCompactHeader({
             title={t("contactsPage.actions.importCsv")}
           >
             <Upload className="w-4 h-4" />
-            <span className={billingAvailable ? "xl:max-2xl:hidden" : "xl:max-[1400px]:hidden"}>{t("contactsPage.actions.importCsv")}</span>
+            <span className="hidden xl:inline">{t("contactsPage.actions.importCsv")}</span>
           </Button>
 
           <Button
@@ -206,14 +215,13 @@ export function ContactsCompactHeader({
             title={t("contactsPage.actions.exportCsv")}
           >
             <Download className="w-4 h-4" />
-            <span className={billingAvailable ? "xl:max-2xl:hidden" : "xl:max-[1400px]:hidden"}>{t("contactsPage.actions.exportCsv")}</span>
+            <span className="hidden xl:inline">{t("contactsPage.actions.exportCsv")}</span>
           </Button>
 
           <Button size="sm" onClick={onNewContact} className="h-9 max-sm:size-10 md:max-xl:h-10" aria-label={t("contactsPage.actions.newContact")}>
             <Plus className="w-4 h-4 sm:mr-1" />
             <span className="hidden sm:inline">{t("contactsPage.actions.newContact")}</span>
           </Button>
-        </div>
         </div>
       </div>
     </div>

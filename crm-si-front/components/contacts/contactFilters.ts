@@ -1,4 +1,5 @@
 import type { ContactField, ContactFieldType } from "@/lib/api/contact-fields"
+import { isContactType, type ContactType } from "@/lib/api/contacts"
 
 export type ContactsAudience = "all" | "clients"
 
@@ -20,6 +21,8 @@ export interface ContactFilters {
   tags: string[]
   /** Ids de etapa como string, más "none" para los contactos sin oportunidades. */
   stages: string[]
+  /** Vacío = todos los tipos. */
+  contactTypes: ContactType[]
   audience: ContactsAudience
   custom: CustomFieldFilters
 }
@@ -29,6 +32,7 @@ export const EMPTY_CONTACT_FILTERS: ContactFilters = {
   source: "all",
   tags: [],
   stages: [],
+  contactTypes: [],
   audience: "all",
   custom: {},
 }
@@ -96,12 +100,13 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     filters.source !== "all" ||
     filters.tags.length > 0 ||
     filters.stages.length > 0 ||
+    filters.contactTypes.length > 0 ||
     filters.audience === "clients" ||
     Object.values(filters.custom).some(isCustomFilterActive)
   )
 }
 
-const FILTER_PARAM_NAMES: Record<string, true> = { search: true, source: true, tags: true, stages: true, billing: true }
+const FILTER_PARAM_NAMES: Record<string, true> = { search: true, source: true, tags: true, stages: true, contact_types: true, billing: true }
 const CUSTOM_PARAM = /^(custom|custom_any|custom_contains|custom_range)\[([^\]]+)\](?:\[(\w*)\])?$/
 
 /** True para los parámetros que maneja este módulo; el resto de la URL se respeta. */
@@ -119,6 +124,7 @@ export function contactFiltersToParams(filters: ContactFilters): URLSearchParams
   if (filters.source !== "all") params.set("source", filters.source)
   if (filters.tags.length > 0) params.set("tags", filters.tags.join(","))
   if (filters.stages.length > 0) params.set("stages", filters.stages.join(","))
+  if (filters.contactTypes.length > 0) params.set("contact_types", filters.contactTypes.join(","))
   if (filters.audience === "clients") params.set("billing", "clients")
 
   for (const [key, filter] of Object.entries(filters.custom)) {
@@ -168,6 +174,7 @@ export function contactFiltersFromParams(params: Pick<URLSearchParams, "get" | "
     source: params.get("source") || "all",
     tags: (params.get("tags") ?? "").split(",").map((slug) => slug.trim()).filter(Boolean),
     stages: (params.get("stages") ?? "").split(",").map((key) => key.trim()).filter(Boolean),
+    contactTypes: (params.get("contact_types") ?? "").split(",").map((type) => type.trim()).filter(isContactType),
     audience: params.get("billing") === "clients" ? "clients" : "all",
     custom,
   }

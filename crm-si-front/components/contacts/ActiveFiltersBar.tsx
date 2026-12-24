@@ -16,6 +16,7 @@ import {
   type CustomFieldFilter,
 } from "./contactFilters"
 import { CUSTOM_FILTER_TRIGGER_ID } from "./CustomFieldFilterMenu"
+import { useContactTypeLabel } from "./ContactType"
 import { CustomFieldFilterEditor, FilterSurface, summarizeCustomFilter } from "./CustomFieldFilterEditor"
 
 const CHIP_REMOVE_SELECTOR = "[data-chip-remove]"
@@ -154,6 +155,7 @@ export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: 
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const tagNames = useTagNames(filters.tags)
+  const contactTypeLabel = useContactTypeLabel()
   const stageNames = useStageNames(filters.stages, t("contactsPage.stage.filterNone"))
   const fieldsByKey = new Map(fields.map((field) => [field.key, field]))
 
@@ -207,6 +209,19 @@ export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: 
         summary={names.length <= 2 ? names.join(", ") : t("contactsPage.filters.custom.summary.more", { first: names[0], count: names.length - 1 })}
         removeLabel={t("contactsPage.filters.active.remove", { field: t("contactsPage.filters.active.tags") })}
         onRemove={() => removeAndRefocus(index, () => onChange({ ...filters, tags: [] }))}
+      />,
+    )
+  }
+
+  if (filters.contactTypes.length > 0) {
+    const index = chips.length
+    chips.push(
+      <StaticChip
+        key="contactTypes"
+        label={t("contactType.label")}
+        summary={filters.contactTypes.map(contactTypeLabel).join(", ")}
+        removeLabel={t("contactsPage.filters.active.remove", { field: t("contactType.label") })}
+        onRemove={() => removeAndRefocus(index, () => onChange({ ...filters, contactTypes: [] }))}
       />,
     )
   }

@@ -84,6 +84,8 @@ export function ContactsStats({ refreshKey = 0, onBillingAvailabilityChange }: C
           { label: t("contactsPage.stats.total"), value: data ? formatNumber(data.total_contacts) : fallback },
           { label: t("contactsPage.stats.activeLeads"), value: data ? formatNumber(data.active_leads) : fallback },
           { label: t("contactsPage.stats.qualified"), value: data ? formatNumber(data.qualified) : fallback },
+          { label: t("contactsPage.stats.customers"), value: data ? formatNumber(data.customers) : fallback },
+          { label: t("contactsPage.stats.newCustomersThisMonth"), value: data ? formatNumber(data.new_customers_this_month) : fallback },
           { label: t("contactsPage.stats.conversionRate"), value: data ? formatPercent(data.conversion_rate) : fallback },
         ]}
       />

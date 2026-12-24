@@ -48,7 +48,7 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,email,avatar_path,blocked_at',
+                'contact:id,name,phone,email,avatar_path,blocked_at,contact_type',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
                 'channel:id,name,type,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
@@ -199,7 +199,7 @@ class ConversationController extends Controller
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path,blocked_at',
+            'contact:id,name,phone,email,avatar_path,blocked_at,contact_type',
             'channel:id,name,type,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',

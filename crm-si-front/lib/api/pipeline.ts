@@ -16,7 +16,18 @@ export interface Pipeline {
   id: number
   name: string
   is_default: boolean
+  /** Ganar una oportunidad en este embudo pasa el contacto a Cliente. */
+  converts_to_customer: boolean
+  /** Etapas con resultado Ganado; 0 = ninguna oportunidad del embudo se cierra como ganada. */
+  won_stages_count: number
   opportunities_count?: number
+}
+
+/** Etapa inicial de un embudo nuevo (copia de otro o plantilla). */
+export interface PipelineStageSeed {
+  name: string
+  color: string
+  outcome: PipelineStage["outcome"]
 }
 
 /** Cambio de etapa en lote (contactos o chats): lo permitido se aplica aunque otros fallen. */
@@ -50,7 +61,7 @@ export async function getPipelines(): Promise<Pipeline[]> {
   return res.json()
 }
 
-export async function createPipeline(name: string, stages?: { name: string; color: string }[]): Promise<Pipeline> {
+export async function createPipeline(name: string, stages?: PipelineStageSeed[]): Promise<Pipeline> {
   const res = await fetch("/api/pipelines", {
     method: "POST",
     headers: authHeaders(),
@@ -61,7 +72,7 @@ export async function createPipeline(name: string, stages?: { name: string; colo
   return payload
 }
 
-export async function updatePipeline(id: number, data: { name?: string; is_default?: boolean }): Promise<Pipeline> {
+export async function updatePipeline(id: number, data: { name?: string; is_default?: boolean; converts_to_customer?: boolean }): Promise<Pipeline> {
   const res = await fetch(`/api/pipelines/${id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(data) })
   const payload = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(apiErrorMessage(payload, "No se pudo actualizar el embudo"))

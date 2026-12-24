@@ -28,6 +28,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatStrip } from "@/components/ui/stat-strip"
 import { Channel, WhatsAppTemplate } from "@/data/types"
 import { PipelineStage } from "@/lib/api/pipeline"
+import { CONTACT_TYPES, type ContactType } from "@/lib/api/contacts"
+import { useContactTypeLabel } from "@/components/contacts/ContactType"
+import { useTranslation } from "@/hooks/useTranslation"
 import { Tag } from "@/lib/api/tags"
 import { ContactField } from "@/lib/api/contact-fields"
 import { BroadcastConfirmationRequiredError, BroadcastEstimate, BroadcastFilter, BroadcastPayload, createBroadcast, estimateBroadcast } from "@/lib/api/broadcasts"
@@ -85,6 +88,9 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
   const [stageId, setStageId] = useState<string>("all")
   const [tagIds, setTagIds] = useState<number[]>([])
   const [excludedTagIds, setExcludedTagIds] = useState<number[]>([])
+  const [contactTypes, setContactTypes] = useState<ContactType[]>([])
+  const { t } = useTranslation()
+  const contactTypeLabel = useContactTypeLabel()
   const [customFilters, setCustomFilters] = useState<BroadcastFilter[]>([])
   /** Índice del botón de respuesta rápida → id de la etiqueta que asigna. */
   const [replyTags, setReplyTags] = useState<Record<number, number>>({})
@@ -121,6 +127,7 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     setStageId("all")
     setTagIds([])
     setExcludedTagIds([])
+    setContactTypes([])
     setCustomFilters([])
     setReplyTags({})
     setLaunch("now")
@@ -147,8 +154,9 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
     ...(stageId !== "all" ? { pipeline_stage_id: Number(stageId) } : {}),
     ...(tagIds.length ? { tag_ids: tagIds } : {}),
     ...(excludedTagIds.length ? { excluded_tag_ids: excludedTagIds } : {}),
+    ...(contactTypes.length ? { contact_types: contactTypes } : {}),
     ...(customFilters.length ? { custom_filters: customFilters } : {}),
-  }), [customFilters, excludedTagIds, stageId, tagIds])
+  }), [contactTypes, customFilters, excludedTagIds, stageId, tagIds])
 
   const basePayload = (): BroadcastPayload => ({
     name: name.trim() || "Nueva difusión",
@@ -390,6 +398,19 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
               <div className="grid gap-5 md:grid-cols-2">
                 <div className="space-y-2"><Label htmlFor="broadcast-name">Nombre interno de la difusión</Label><Input id="broadcast-name" value={name} onChange={(event) => { setName(event.target.value); setEstimate(null) }} placeholder="Descuento 10% · lunes 08:00" /><p className="text-xs text-muted-foreground">Solo lo verá tu equipo; no se envía a Meta.</p></div>
                 <div className="space-y-2"><Label>Etapa del embudo</Label><Select value={stageId} onValueChange={(value) => { setStageId(value); setEstimate(null) }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas las etapas</SelectItem>{stages.map((stage) => <SelectItem key={stage.id} value={String(stage.id)}>{stage.name}</SelectItem>)}</SelectContent></Select></div>
+              </div>
+
+              <div className="space-y-2">
+                <div>
+                  <Label>{t("contactType.label")}</Label>
+                  <p className="text-xs text-muted-foreground">{t("contactType.broadcastHint")}</p>
+                </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t("contactType.label")}>
+                  {CONTACT_TYPES.map((type) => {
+                    const selected = contactTypes.includes(type)
+                    return <button key={type} type="button" aria-pressed={selected} onClick={() => { setContactTypes((current) => selected ? current.filter((item) => item !== type) : CONTACT_TYPES.filter((item) => item === type || current.includes(item))); setEstimate(null) }} className={cn("rounded-full border px-3 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50", selected ? "border-success/30 bg-success/10 text-success" : "hover:bg-muted")}>{selected ? <Check className="mr-1 inline h-3 w-3" /> : null}{contactTypeLabel(type)}</button>
+                  })}
+                </div>
               </div>
 
               <div className="space-y-4">

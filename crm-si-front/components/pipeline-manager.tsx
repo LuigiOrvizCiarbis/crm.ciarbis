@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { useTranslation } from "@/hooks/useTranslation"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { useToast } from "@/components/Toast"
 import { usePermission } from "@/hooks/usePermission"
@@ -19,12 +22,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { GitBranch, Loader2, Star, Trash2 } from "lucide-react"
+import { GitBranch, Loader2, Star, Trash2, TriangleAlert } from "lucide-react"
 
 export function PipelineManager() {
   const canView = usePermission(["pipeline_stages.view", "pipeline_stages.manage"])
   const canManage = usePermission("pipeline_stages.manage")
   const { addToast } = useToast()
+  const { t } = useTranslation()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [selectedId, setSelectedId] = useState(0)
   const [newName, setNewName] = useState("")
@@ -102,7 +106,27 @@ export function PipelineManager() {
           {canManage && selected && <Button variant="outline" disabled={saving || selected.is_default} onClick={() => void mutate(() => updatePipeline(selected.id, { is_default: true }))}><Star className="mr-2 size-4" aria-hidden="true" />Predeterminar</Button>}
         </div>
         {canManage && selected && <div className="flex gap-2"><Input value={rename} onChange={(e) => setRename(e.target.value)} aria-label="Nombre del embudo" /><Button variant="outline" disabled={saving || !rename.trim() || rename.trim() === selected.name} onClick={() => void mutate(() => updatePipeline(selected.id, { name: rename.trim() }))}>Renombrar</Button><Button variant="outline" size="icon" className="text-muted-foreground hover:text-destructive" disabled={saving || selected.is_default || (selected.opportunities_count ?? 0) > 0} title={selected.is_default ? "Elegí otro predeterminado antes de eliminarlo" : (selected.opportunities_count ?? 0) > 0 ? "Mové las oportunidades primero" : "Eliminar embudo"} aria-label={`Eliminar embudo ${selected.name}`} onClick={() => { setPipelineToDelete(selected); setDeleteOpen(true) }}><Trash2 className="size-4" aria-hidden="true" /></Button></div>}
-        {selected && <PipelineStagesManager pipelineId={selected.id} onStagesChanged={() => void refresh()} />}
+        {selected && (
+          <div className="flex items-start justify-between gap-4 rounded-lg border bg-card p-3">
+            <div className="space-y-1">
+              <Label htmlFor={`converts-to-customer-${selected.id}`} className="font-medium">{t("pipelineSettings.convertsToCustomer.label")}</Label>
+              <p className="text-xs text-muted-foreground">{t("pipelineSettings.convertsToCustomer.hint")}</p>
+            </div>
+            <Switch
+              id={`converts-to-customer-${selected.id}`}
+              checked={selected.converts_to_customer}
+              disabled={!canManage || saving}
+              onCheckedChange={(checked) => void mutate(() => updatePipeline(selected.id, { converts_to_customer: checked }))}
+            />
+          </div>
+        )}
+        {selected?.converts_to_customer && selected.won_stages_count === 0 && (
+          <div role="status" className="flex gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+            <p className="text-pretty">{t("pipelineSettings.convertsToCustomer.noWonStage")}</p>
+          </div>
+        )}
+        {selected && <PipelineStagesManager pipelineId={selected.id} convertsToCustomer={selected.converts_to_customer} onStagesChanged={() => void refresh()} />}
       </div>
       )}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!saving) setDeleteOpen(open) }}>

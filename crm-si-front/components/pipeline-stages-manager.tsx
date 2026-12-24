@@ -47,6 +47,8 @@ import { GripVertical, Loader2, Plus, Trash2 } from "lucide-react"
 
 interface PipelineStagesManagerProps {
   pipelineId: number
+  /** El embudo convierte en cliente: quedarse sin etapa Ganado pide confirmación. */
+  convertsToCustomer: boolean
   onStagesChanged?: () => void
 }
 
@@ -183,7 +185,7 @@ function SortableStageRow({
   )
 }
 
-export function PipelineStagesManager({ pipelineId, onStagesChanged }: PipelineStagesManagerProps) {
+export function PipelineStagesManager({ pipelineId, convertsToCustomer, onStagesChanged }: PipelineStagesManagerProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
   const canManage = usePermission("pipeline_stages.manage")
@@ -195,6 +197,12 @@ export function PipelineStagesManager({ pipelineId, onStagesChanged }: PipelineS
   const [newName, setNewName] = useState("")
   const [newColor, setNewColor] = useState(DEFAULT_NEW_COLOR)
   const [stageToDelete, setStageToDelete] = useState<PipelineStage | null>(null)
+  // Cambio de resultado que dejaría al embudo sin etapa Ganado, a la espera de confirmación.
+  const [pendingOutcome, setPendingOutcome] = useState<{ stage: PipelineStage; outcome: PipelineStage["outcome"] } | null>(null)
+
+  /** Es la única etapa Ganado de un embudo que convierte en cliente. */
+  const isLastWonStage = (stage: PipelineStage) =>
+    convertsToCustomer && stage.outcome === "won" && stages.filter((s) => s.outcome === "won").length === 1
 
   // Snapshot del valor guardado en backend, para evitar persistir si no hubo cambios.
   const savedValues = useRef<Map<number, Pick<PipelineStage, "name" | "color" | "win_probability" | "outcome">>>(new Map())
@@ -297,6 +305,14 @@ export function PipelineStagesManager({ pipelineId, onStagesChanged }: PipelineS
 
   // Un select no tiene un blur útil: el cambio de resultado se guarda al instante.
   const handleOutcomeChange = (stage: PipelineStage, outcome: PipelineStage["outcome"]) => {
+    if (outcome !== "won" && isLastWonStage(stage)) {
+      setPendingOutcome({ stage, outcome })
+      return
+    }
+    applyOutcome(stage, outcome)
+  }
+
+  const applyOutcome = (stage: PipelineStage, outcome: PipelineStage["outcome"]) => {
     const next = { ...stage, outcome }
     setStages((prev) => prev.map((s) => (s.id === stage.id ? next : s)))
     void persistStage(next)
@@ -482,6 +498,7 @@ export function PipelineStagesManager({ pipelineId, onStagesChanged }: PipelineS
             <AlertDialogTitle>{t("pipeline.stages.deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("pipeline.stages.deleteConfirm", { name: stageToDelete?.name ?? "" })}
+              {stageToDelete && isLastWonStage(stageToDelete) && <> {t("pipeline.stages.lastWonWarning")}</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -497,6 +514,28 @@ export function PipelineStagesManager({ pipelineId, onStagesChanged }: PipelineS
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={pendingOutcome !== null} onOpenChange={(open) => !open && setPendingOutcome(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("pipeline.stages.lastWonTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("pipeline.stages.lastWonBody", { name: pendingOutcome?.stage.name ?? "" })} {t("pipeline.stages.lastWonWarning")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingOutcome) applyOutcome(pendingOutcome.stage, pendingOutcome.outcome)
+                setPendingOutcome(null)
+              }}
+            >
+              {t("pipeline.stages.lastWonConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

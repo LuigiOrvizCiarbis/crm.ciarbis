@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
 use App\Services\Ai\LeadQualification\LeadQualificationReview;
+use App\Services\ContactTypeService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -103,6 +104,25 @@ class Opportunity extends Model
         static::creating($defaultPipeline);
         static::updating($defaultPipeline);
 
+        // Si la venta convierte en cliente se decide al ganarla (o al moverla
+        // de embudo ya ganada), con la opción del embudo en ese momento.
+        // Después de $defaultPipeline: necesita el pipeline_id ya resuelto.
+        $snapshotConversion = function (Opportunity $opportunity): void {
+            if ($opportunity->status !== 'won') {
+                $opportunity->converts_customer = false;
+
+                return;
+            }
+            if ($opportunity->exists && ! $opportunity->isDirty(['status', 'pipeline_id'])) {
+                return;
+            }
+            $opportunity->converts_customer = (bool) Pipeline::withoutGlobalScopes()
+                ->whereKey($opportunity->pipeline_id)
+                ->value('converts_to_customer');
+        };
+        static::creating($snapshotConversion);
+        static::updating($snapshotConversion);
+
         // Sella el cierre al pasar a ganada/perdida; reabrir lo limpia y
         // archivar conserva el cierre previo (si lo hubo).
         static::saving(function (Opportunity $opportunity): void {
@@ -142,9 +162,39 @@ class Opportunity extends Model
             }
         });
 
+        // Ganar (o dejar de tener ganada) una oportunidad recalcula el tipo del
+        // contacto. Corre en saved: getOriginal todavía tiene los valores previos
+        // (vacíos en un alta; wasRecentlyCreated no sirve, queda true en la instancia).
+        static::saved(function (Opportunity $opportunity): void {
+            $created = $opportunity->getOriginal($opportunity->getKeyName()) === null;
+            $wonNow = $opportunity->status === 'won';
+            $wonBefore = $opportunity->getOriginal('status') === 'won';
+            if (! $wonNow && ! $wonBefore) {
+                return;
+            }
+            if (! $created && ! $opportunity->wasChanged(['status', 'contact_id', 'pipeline_id'])) {
+                return;
+            }
+
+            $service = app(ContactTypeService::class);
+            $previousContactId = $opportunity->getOriginal('contact_id');
+            if ($previousContactId && (int) $previousContactId !== (int) $opportunity->contact_id) {
+                $service->syncFromOpportunities((int) $previousContactId);
+            }
+            if ($opportunity->contact_id) {
+                $service->syncFromOpportunities((int) $opportunity->contact_id);
+            }
+        });
+
         // Las etiquetas son polimórficas: la base no las borra en cascada.
         static::deleting(function (Opportunity $opportunity): void {
             $opportunity->tags()->detach();
+        });
+
+        static::deleted(function (Opportunity $opportunity): void {
+            if ($opportunity->status === 'won' && $opportunity->contact_id) {
+                app(ContactTypeService::class)->syncFromOpportunities((int) $opportunity->contact_id);
+            }
         });
 
         // Si la etapa del chat venía de esta oportunidad, pasa a la de otra del
@@ -188,6 +238,7 @@ class Opportunity extends Model
             'last_activity_at' => 'datetime',
             'closed_at' => 'datetime',
             'stage_set_at' => 'datetime',
+            'converts_customer' => 'boolean',
         ];
     }
 

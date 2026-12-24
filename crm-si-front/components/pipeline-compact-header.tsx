@@ -315,7 +315,11 @@ export function PipelineCompactHeader({
                 <DialogTitle>{t("pipeline.stages.manage")}</DialogTitle>
                 <DialogDescription>{t("pipeline.stages.manageDesc")}</DialogDescription>
               </DialogHeader>
-              <PipelineStagesManager pipelineId={selectedPipelineId} onStagesChanged={onStagesChanged} />
+              <PipelineStagesManager
+                pipelineId={selectedPipelineId}
+                convertsToCustomer={pipelines.find((pipeline) => pipeline.id === selectedPipelineId)?.converts_to_customer ?? false}
+                onStagesChanged={onStagesChanged}
+              />
             </DialogContent>
           </Dialog>
         )}
