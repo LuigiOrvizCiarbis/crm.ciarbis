@@ -68,6 +68,10 @@ jobs:
             }
             artisan_task migrate --force
             artisan_task db:seed --class=ProductionSeeder --force
+            # La caché de permisos vive en Redis: si quedó la lista de antes del seeder,
+            # roles:resync-system no encuentra los permisos nuevos y corta el deploy
+            # (pasó el 24/12/26 con contacts.customize_columns).
+            artisan_task permission:cache-reset
             # provisiona permisos nuevos del PermissionCatalog en tenants existentes
             artisan_task roles:resync-system --apply
             # Las cachés (optimize:clear, view/config:cache) siguen con exec: se
