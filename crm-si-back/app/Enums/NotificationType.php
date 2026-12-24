@@ -22,6 +22,12 @@ enum NotificationType: string
     case LEAD_STAGE_CHANGED = 'lead.stage_changed';
     case ZONAPROP_FOUND = 'zonaprop.found';
     case ZONAPROP_FAILED = 'zonaprop.failed';
+    /** Recordatorios de "Mi día" (notifications:my-day-reminders). */
+    case TASK_DUE_SOON = 'task.due_soon';
+    case TASK_OVERDUE = 'task.overdue';
+    case CONTACT_BIRTHDAY = 'contact.birthday';
+    /** El cliente respondió y salieron los mensajes que esperaban fuera de las 24 h. */
+    case SCHEDULED_MESSAGE_RELEASED = 'scheduled_message.released';
 
     /**
      * Obtener todos los valores posibles

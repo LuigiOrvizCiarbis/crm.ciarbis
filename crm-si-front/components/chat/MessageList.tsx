@@ -3,6 +3,9 @@ import { MessageBubble } from "./MessageBubble"
 import { WhatsAppFormattingContext } from "./MessageText"
 import { getDayLabel, isSameDay, parseTemplateContent } from "./messageThreadUtils"
 import { ThreadBackdrop } from "./ThreadBackdrop"
+import { ChatBackgroundLayers } from "./ChatPanelBackground"
+import { hasCustomBackground } from "@/lib/chat-appearance"
+import { useChatAppearanceStore } from "@/store/useChatAppearanceStore"
 import { ChannelType } from "@/data/enums"
 import { Fragment, memo, useEffect, useRef, useLayoutEffect, useState, useMemo, useCallback } from "react"
 import { Loader2, Search, X, ChevronUp, ChevronDown, RefreshCw } from "lucide-react"
@@ -22,6 +25,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { MailMessageBlock } from "./MailMessageBlock"
+import type { Note } from "@/lib/api/notes"
+import { ThreadNote } from "./ThreadNote"
+
+const NO_NOTES: Note[] = []
 
 /** Ventana para agrupar mensajes consecutivos del mismo emisor. */
 const GROUPING_WINDOW_MS = 5 * 60 * 1000
@@ -43,6 +50,9 @@ const nextFrame = () =>
 const getMessageGroupKey = (message: Message, currentUserId?: number) =>
   `${message.direction}:${message.sender_type}:${message.sender_id ?? (message.sender_type === "user" ? currentUserId : undefined) ?? "none"}:${message.sent_from_native_app ? "app" : "crm"}`
 
+/** Tipos que el back sabe reenviar (MessageForwarder::FORWARDABLE_TYPES). */
+const FORWARDABLE_TYPES = new Set(["text", "image", "video", "document", "audio", "contacts"])
+
 interface MessageListProps {
   messages: Message[]
   onLoadMore: () => Promise<void>
@@ -60,6 +70,8 @@ interface MessageListProps {
   /** Mensajes con una calificación en vuelo: sus botones quedan deshabilitados. */
   pendingAiRatingIds?: ReadonlySet<number>
   onReplyMessage?: (message: Message) => void
+  /** Chats › Reenviar: abre el selector de chats para este mensaje. */
+  onForwardMessage?: (message: Message) => void
   /** Nombre del contacto, para el autor de las citas entrantes. */
   contactName?: string | null
   onSaveContact?: (message: Message, index: number) => void
@@ -74,6 +86,8 @@ interface MessageListProps {
   onTranslateMessage: (message: Message, targetLanguage: TranslationLanguage) => Promise<MessageTranslationResponse>
   channelType?: ChannelType
   isGroupConversation?: boolean
+  /** V5.23: notas internas del chat, intercaladas por hora (el cliente no las ve). */
+  notes?: Note[]
   /** El buscador se abre desde el header: una lupa flotando sobre el hilo tapaba burbujas. */
   searchOpen: boolean
   onSearchOpenChange: (open: boolean) => void
@@ -195,6 +209,7 @@ export const MessageList = memo(function MessageList({
   onExplainAiRating,
   pendingAiRatingIds,
   onReplyMessage,
+  onForwardMessage,
   contactName,
   onSaveContact,
   onRetrySend,
@@ -206,10 +221,28 @@ export const MessageList = memo(function MessageList({
   onTranslateMessage,
   channelType,
   isGroupConversation = false,
+  notes = NO_NOTES,
   searchOpen,
   onSearchOpenChange,
 }: MessageListProps) {
   const { t, language } = useTranslation()
+  // Notas internas por hora: cada una va antes del primer mensaje posterior; las más nuevas, al final.
+  // Las anteriores al primer mensaje cargado sólo se muestran cuando ya no queda historial por traer.
+  const notePlacement = useMemo(() => {
+    const before = new Map<number, Note[]>()
+    const trailing: Note[] = []
+    if (notes.length === 0 || channelType === ChannelType.MAIL) return { before, trailing }
+    const times = messages.map((msg) => new Date(msg.delivered_at || msg.created_at || 0).getTime())
+    const sorted = [...notes].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    for (const note of sorted) {
+      const at = new Date(note.createdAt).getTime()
+      const index = times.findIndex((time) => time > at)
+      if (index === -1) trailing.push(note)
+      else if (index === 0 && hasMore) continue
+      else before.set(index, [...(before.get(index) ?? []), note])
+    }
+    return { before, trailing }
+  }, [notes, messages, hasMore, channelType])
   const { addToast } = useToast()
   const scrollRef = useRef<HTMLDivElement>(null)
   // Posición previa a cargar mensajes viejos, para mantener el ancla visual al anteponerlos.
@@ -498,8 +531,17 @@ export const MessageList = memo(function MessageList({
     !!msg.external_id &&
     !!canSendMessage
 
+  /** Reenviar: mensajes ya guardados (no optimistas ni fallidos) de un tipo que se puede copiar. */
+  const canForward = (msg: Message) =>
+    typeof msg.id === "number" &&
+    !msg.deleted_at &&
+    !msg.failed_at &&
+    !msg.mail_parent_message_id &&
+    FORWARDABLE_TYPES.has(msg.message_type ?? "text") &&
+    !!canSendMessage
+
   const hasActions = (msg: Message) =>
-    canEdit(msg) || canDelete(msg) || canTranslate(msg) || canReact(msg) || canReply(msg)
+    canEdit(msg) || canDelete(msg) || canTranslate(msg) || canReact(msg) || canReply(msg) || (canForward(msg) && !!onForwardMessage)
 
   const handleTranslate = useCallback(async (msg: Message) => {
     const key = String(msg.id)
@@ -551,12 +593,14 @@ export const MessageList = memo(function MessageList({
   }, [onTranslateMessage, t, translationLanguage])
 
   const translateMessage = useCallback((msg: Message) => void handleTranslate(msg), [handleTranslate])
+  const appearance = useChatAppearanceStore((state) => state.chat)
 
   return (
     <>
       {/* Contenedor relativo para superponer el buscador sobre los mensajes */}
       <div className="thread-scroll-root relative flex flex-1 min-h-0 flex-col">
-        <ThreadBackdrop />
+        {/* Fondo elegido en "Apariencia" (chat, canal, vista o general); sin uno, la textura de siempre. */}
+        {hasCustomBackground(appearance) ? <ChatBackgroundLayers appearance={appearance} /> : <ThreadBackdrop />}
 
         {/* Barra de búsqueda flotante */}
         {searchOpen && (
@@ -717,6 +761,7 @@ export const MessageList = memo(function MessageList({
                     </span>
                   </div>
                 )}
+                {notePlacement.before.get(index)?.map((note) => <ThreadNote key={`note-${note.id}`} note={note} />)}
                 <MessageBubble
                   message={msg}
                   isFirstOfGroup={isFirstOfGroup}
@@ -742,6 +787,8 @@ export const MessageList = memo(function MessageList({
                   canReact={canReact(msg) && !!onReactMessage}
                   canReply={canReply(msg) && !!onReplyMessage}
                   onReply={onReplyMessage}
+                  canForward={canForward(msg) && !!onForwardMessage}
+                  onForward={onForwardMessage}
                   onJumpToMessage={handleJumpToMessage}
                   isHighlighted={highlightedMessageId === msg.id}
                   contactName={contactName}
@@ -752,6 +799,7 @@ export const MessageList = memo(function MessageList({
               </Fragment>
             )
           })}
+          {notePlacement.trailing.map((note) => <ThreadNote key={`note-${note.id}`} note={note} />)}
           </div>
         </WhatsAppFormattingContext.Provider>
         </div>

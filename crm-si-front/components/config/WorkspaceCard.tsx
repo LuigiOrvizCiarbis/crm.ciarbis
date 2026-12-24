@@ -1,6 +1,6 @@
 "use client"
 
-import { type FormEvent, useState } from "react"
+import { type FormEvent, useMemo, useState } from "react"
 import { Building2, Loader2, TriangleAlert } from "lucide-react"
 
 import { SettingsBlock } from "@/components/config/SettingsBlock"
@@ -31,12 +31,24 @@ import {
   leaveWorkspace,
   renameWorkspace,
   restoreWorkspace,
+  updateWorkspaceTimezone,
 } from "@/lib/api/workspaces"
+import { DEFAULT_TIMEZONE } from "@/lib/report-periods"
 import { useAuthStore } from "@/store/useAuthStore"
 import { useTranslation } from "@/hooks/useTranslation"
 
 const MIN_NAME_LENGTH = 2
 const MAX_NAME_LENGTH = 100
+
+// El backend valida contra DateTimeZone::ALL, que rechaza los alias legacy de
+// la IANA que algunos navegadores todavía reportan.
+const TIMEZONE_ALIASES: Record<string, string> = {
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+}
+
+function normalizeTimezone(timezone: string): string {
+  return TIMEZONE_ALIASES[timezone] ?? timezone
+}
 
 /** El backend sólo deja renombrar, desactivar y auditar a un Owner. */
 function isOwnerRole(role?: string | null): boolean {
@@ -78,9 +90,61 @@ export function WorkspaceCard() {
   const [leaving, setLeaving] = useState(false)
   const [restoring, setRestoring] = useState(false)
 
+  // La zona sólo se conoce del tenant cargado en /api/user (el workspace activo).
+  const currentTimezone =
+    user?.tenant && user.tenant.id === activeId ? user.tenant.timezone || DEFAULT_TIMEZONE : DEFAULT_TIMEZONE
+  const [timezone, setTimezone] = useState(currentTimezone)
+  const [syncedTimezone, setSyncedTimezone] = useState(currentTimezone)
+  const [savingTimezone, setSavingTimezone] = useState(false)
+  const [timezoneError, setTimezoneError] = useState<string | null>(null)
+  const timezones = useMemo(() => {
+    try {
+      return [...new Set(Intl.supportedValuesOf("timeZone").map(normalizeTimezone))].sort()
+    } catch {
+      return []
+    }
+  }, [])
+
   if (currentName !== syncedName) {
     setSyncedName(currentName)
     setName(currentName)
+  }
+
+  if (currentTimezone !== syncedTimezone) {
+    setSyncedTimezone(currentTimezone)
+    setTimezone(currentTimezone)
+  }
+
+  const normalizedTimezone = normalizeTimezone(timezone.trim())
+  const timezoneKnown = timezones.length === 0 || timezones.includes(normalizedTimezone)
+  const canSaveTimezone =
+    normalizedTimezone !== currentTimezone && normalizedTimezone !== "" && timezoneKnown && !savingTimezone
+
+  async function saveTimezone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!timezoneKnown) {
+      setTimezoneError(t("settings.workspace.timezoneInvalid"))
+      return
+    }
+    if (!canSaveTimezone) return
+
+    setTimezoneError(null)
+    setSavingTimezone(true)
+    const result = await updateWorkspaceTimezone(activeId as number, normalizedTimezone)
+    setSavingTimezone(false)
+
+    if (result.error || !result.data) {
+      setTimezoneError(result.error ?? t("common.error"))
+      return
+    }
+
+    const saved = result.data.timezone
+    setSyncedTimezone(saved)
+    setTimezone(saved)
+    if (user?.tenant && user.tenant.id === result.data.id) {
+      updateUser({ tenant: { ...user.tenant, timezone: saved } })
+    }
+    addToast({ type: "success", title: t("settings.workspace.timezoneSaved") })
   }
 
   const trimmed = name.trim()
@@ -224,6 +288,48 @@ export function WorkspaceCard() {
         ) : (
           <p id="workspace-name-hint" className="text-xs text-muted-foreground">
             {isOwner ? t("settings.workspace.nameHint") : t("settings.workspace.ownerOnly")}
+          </p>
+        )}
+      </form>
+
+      <form className="mt-6 space-y-1.5" onSubmit={saveTimezone}>
+        <Label htmlFor="workspace-timezone">{t("settings.workspace.timezoneLabel")}</Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="workspace-timezone"
+            list={isOwner ? "workspace-timezones" : undefined}
+            value={timezone}
+            disabled={!isOwner || savingTimezone}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setTimezone(event.target.value)
+              if (timezoneError) setTimezoneError(null)
+            }}
+            aria-describedby={timezoneError ? "workspace-timezone-error" : "workspace-timezone-hint"}
+            aria-invalid={Boolean(timezoneError)}
+          />
+          {isOwner ? (
+            <Button type="submit" disabled={!canSaveTimezone && timezoneKnown} className="shrink-0">
+              {savingTimezone ? <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" /> : null}
+              {savingTimezone ? t("common.saving") : t("common.save")}
+            </Button>
+          ) : null}
+        </div>
+        {isOwner ? (
+          <datalist id="workspace-timezones">
+            {timezones.map((zone) => (
+              <option key={zone} value={zone} />
+            ))}
+          </datalist>
+        ) : null}
+        {timezoneError ? (
+          <p id="workspace-timezone-error" role="alert" className="text-sm text-destructive">
+            {timezoneError}
+          </p>
+        ) : (
+          <p id="workspace-timezone-hint" className="text-xs text-muted-foreground">
+            {isOwner ? t("settings.workspace.timezoneHint") : t("settings.workspace.timezoneOwnerOnly")}
           </p>
         )}
       </form>

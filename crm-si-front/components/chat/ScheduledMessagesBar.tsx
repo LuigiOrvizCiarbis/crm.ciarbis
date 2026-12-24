@@ -59,7 +59,7 @@ export function ScheduledMessagesBar({ items, windowExpiresAt, currentUserId, on
       const updated = await updateScheduledMessage(item.id, { scheduledFor, content })
       onChanged(updated)
       setEditingId(null)
-      addToast({ type: "success", title: t("chats.scheduledUpdatedToast", { when: formatWhen(updated.scheduled_for) }) })
+      addToast({ type: "success", title: t("chats.scheduledUpdatedToast", { when: formatWhen(updated.scheduled_for ?? updated.created_at) }) })
     } catch (error) {
       addToast({ type: "error", title: error instanceof Error ? error.message : String(error) })
     }
@@ -90,7 +90,7 @@ export function ScheduledMessagesBar({ items, windowExpiresAt, currentUserId, on
               <CalendarClock className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">
                 {items.length === 1 ? t("chats.scheduledCountOne") : t("chats.scheduledCountOther", { count: items.length })}
-                {nextPending ? ` · ${formatWhen(nextPending.scheduled_for)}` : ""}
+                {nextPending ? ` · ${formatWhen(nextPending.scheduled_for ?? nextPending.created_at)}` : ""}
                 {failedCount > 0 ? ` · ${t("chats.scheduledFailedCount", { count: failedCount })}` : ""}
               </span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0" />
@@ -103,7 +103,7 @@ export function ScheduledMessagesBar({ items, windowExpiresAt, currentUserId, on
                 <ScheduledMessageItem
                   key={item.id}
                   item={item}
-                  when={formatWhen(item.scheduled_for)}
+                  when={formatWhen(item.scheduled_for ?? item.created_at)}
                   manageable={canManage(item)}
                   editing={editingId === item.id}
                   windowExpiresAt={windowExpiresAt}
@@ -213,7 +213,7 @@ function ScheduledMessageItem({ item, when, manageable, editing, windowExpiresAt
                   size="sm"
                   variant="secondary"
                   disabled={item.message_type === "text" && !draft.trim()}
-                  onClick={() => onReschedule(new Date(item.scheduled_for), draft)}
+                  onClick={() => onReschedule(new Date(item.scheduled_for ?? item.created_at), draft)}
                 >
                   {t("chats.scheduledSaveText")}
                 </Button>
@@ -222,7 +222,7 @@ function ScheduledMessageItem({ item, when, manageable, editing, windowExpiresAt
           ) : null}
           <ScheduleMessagePicker
             mode="save"
-            initialDate={isFailed ? undefined : new Date(item.scheduled_for)}
+            initialDate={isFailed ? undefined : new Date(item.scheduled_for ?? item.created_at)}
             windowExpiresAt={windowExpiresAt}
             onConfirm={(date) => onReschedule(date, contentChanged ? draft : undefined)}
           />

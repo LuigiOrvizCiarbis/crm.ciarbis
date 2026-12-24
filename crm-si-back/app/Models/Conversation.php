@@ -6,6 +6,7 @@ use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
+use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -30,6 +32,9 @@ use Illuminate\Support\Carbon;
  * @property bool $ai_autoreply_enabled
  * @property string|null $contact_language
  * @property Carbon|null $archived_at
+ * @property Carbon|null $awaiting_reply_since
+ * @property Carbon|null $last_replied_at
+ * @property Carbon|null $last_reply_wait_started_at
  */
 class Conversation extends Model
 {
@@ -61,6 +66,9 @@ class Conversation extends Model
         'ai_autoreply_enabled' => 'boolean',
         'last_message_at' => 'datetime',
         'archived_at' => 'datetime',
+        'awaiting_reply_since' => 'datetime',
+        'last_replied_at' => 'datetime',
+        'last_reply_wait_started_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -77,6 +85,20 @@ class Conversation extends Model
             $conversation->assigned_to = Channel::withoutGlobalScopes()
                 ->whereKey($conversation->channel_id)
                 ->value('responsible_user_id');
+        });
+
+        // El origen del contacto es el canal por el que entró su primer chat.
+        static::created(function (Conversation $conversation) {
+            if ($conversation->contact_id === null || $conversation->channel_id === null) {
+                return;
+            }
+
+            // DB::table y no Eloquent: no debe mover updated_at ("Últ. contacto").
+            DB::table('contacts')
+                ->where('id', $conversation->contact_id)
+                ->whereNull('origin_channel_id')
+                ->whereNull('contact_origin_id')
+                ->update(['origin_channel_id' => $conversation->channel_id]);
         });
     }
 
@@ -274,6 +296,9 @@ class Conversation extends Model
             'last_message_at' => $lastMessage?->created_at,
             'last_message_content' => $lastMessage?->conversationPreviewContent(),
         ]);
+
+        // Mismo punto de paso para cada alta/cambio/borrado de mensaje: estado de Prioritarios/Demorados.
+        app(ConversationReplyState::class)->recompute($this);
     }
 
     /**

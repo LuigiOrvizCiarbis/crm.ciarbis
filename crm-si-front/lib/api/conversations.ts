@@ -1,5 +1,6 @@
 import type { Conversation, ConversationAd, ConversationView, TranslationLanguage } from "@/data/types";
 import { throwApiError } from "./api-error";
+import { appendListPeriod, type ListPeriod } from "@/lib/report-periods";
 
 function mapConversation(c: any): Conversation {
   return {
@@ -13,7 +14,6 @@ function mapConversation(c: any): Conversation {
     leadScore: c.lead_score ?? undefined,
     pipeline_stage_id: c.pipeline_stage_id,
     opportunity_stage_ids: c.opportunity_stage_ids ?? [],
-    priority: c.priority,
     assigneeId: c.assigned_to,
     archived: c.archived,
     aiAutoreplyEnabled: Boolean(c.ai_autoreply_enabled),
@@ -28,6 +28,8 @@ function mapConversation(c: any): Conversation {
     humanHandoff: c.human_handoff ?? null,
     adReferral: c.ad_referral ?? null,
     adIds: c.ad_ids ?? [],
+    awaitingReplySince: c.awaiting_reply_since ?? null,
+    lastRepliedAt: c.last_replied_at ?? null,
   };
 }
 
@@ -79,27 +81,33 @@ export type ConversationListFilters = {
   stages?: string[];
   /** Ids de anuncio o "any". */
   ads?: string[];
+  /** Ids de prioridad del cliente; elegir Baja incluye a los clientes sin prioridad. */
+  priorities?: string[];
   /** Canales de la bandeja; sin valor, todos los que el usuario puede ver. */
   channelIds?: number[];
   groupsOnly?: boolean;
   /** Nombre o teléfono del contacto, grupo, canal o último mensaje. */
   term?: string;
+  /** Selector de Períodos sobre el último mensaje (V5.28); Histórico = sin filtro. */
+  period?: ListPeriod;
 };
 
 function setListFilters(params: URLSearchParams, filters: ConversationListFilters = {}) {
   if (filters.tags?.length) params.set("tags", filters.tags.join(","));
   if (filters.stages?.length) params.set("stages", filters.stages.join(","));
   if (filters.ads?.length) params.set("ads", filters.ads.join(","));
+  if (filters.priorities?.length) params.set("priorities", filters.priorities.join(","));
   if (filters.channelIds?.length) params.set("channel_ids", filters.channelIds.join(","));
   if (filters.groupsOnly) params.set("groups_only", "1");
   if (filters.term) params.set("term", filters.term);
+  appendListPeriod(params, filters.period);
 }
 
 /** Una página para la bandeja; no descarga todas las conversaciones del tenant. */
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
   perPage?: number;
-  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. */
+  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. Prioritarios y Demorados dependen de la hora: sólo el backend las resuelve. */
   view?: ConversationView;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
@@ -135,7 +143,14 @@ export async function getConversationsCursorPage(options: {
   };
 }
 
-export type ConversationViewCounts = { inbox: number; unread: number; waiting: number; archived: number };
+export type ConversationViewCounts = {
+  inbox: number;
+  unread: number;
+  waiting: number;
+  priority: number;
+  delayed: number;
+  archived: number;
+};
 
 /** Los números de la bandeja; cada grupo ignora su propio filtro (lo que mostraría elegir esa opción). */
 export type ConversationCounts = {
@@ -168,7 +183,7 @@ export async function getConversationCounts(options: {
   return {
     stages: new Map(Object.entries((data.stages ?? {}) as Record<string, number>)),
     ads: new Map(Object.entries((data.ads ?? {}) as Record<string, number>)),
-    views: { inbox: 0, unread: 0, waiting: 0, archived: 0, ...data.views },
+    views: { inbox: 0, unread: 0, waiting: 0, priority: 0, delayed: 0, archived: 0, ...data.views },
     channels: new Map(Object.entries((data.channels ?? {}) as Record<string, number>).map(([id, count]) => [Number(id), count])),
   };
 }
@@ -318,10 +333,17 @@ export async function getConversationMessages(conversationId: number, page: numb
 }
 
 /** `value` es el monto de la oportunidad que se crea al mover el chat (p. ej. a Ganado). */
-export async function updateConversationStage(conversationId: number, stage: number | string, value?: number) {
+export async function updateConversationStage(
+  conversationId: number,
+  stage: number | string,
+  value?: number,
+  sale?: { currency?: "ARS" | "USD"; title?: string },
+) {
   const body = {
     pipeline_stage_id: Number(stage),
     ...(value !== undefined ? { value } : {}),
+    ...(sale?.currency ? { currency: sale.currency } : {}),
+    ...(sale?.title ? { title: sale.title } : {}),
   };
 
   const res = await fetch(`/api/conversations/${conversationId}/stage`, {

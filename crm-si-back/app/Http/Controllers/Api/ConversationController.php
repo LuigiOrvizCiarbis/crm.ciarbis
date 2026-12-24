@@ -21,6 +21,7 @@ use App\Services\HumanHandoffService;
 use App\Services\Notifications\DomainNotifier;
 use App\Services\Observability\Langfuse\AiQualitySignals;
 use App\Services\WhatsAppMessageService;
+use App\Support\ChatListExtraField;
 use App\Support\MessageSenderNames;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -48,9 +49,10 @@ class ConversationController extends Controller
 
         $q = $this->filteredConversations($request)
             ->with([
-                'contact:id,name,phone,email,avatar_path,blocked_at',
+                $this->contactColumns($request),
+                'contact.priority',
                 // Página de Meta del canal: el chat enlaza a su bandeja en Business Suite.
-                'channel:id,name,type,instagram_config_id,messenger_config_id',
+                'channel:id,name,type,status,instagram_config_id,messenger_config_id',
                 'channel.instagramConfig:id,page_id,username',
                 'channel.facebookConfig:id,page_id',
                 'tags',
@@ -167,6 +169,8 @@ class ConversationController extends Controller
                 'ad_referral' => $this->adReferralPayload($conversation),
                 'ad_ids' => $conversation->adReferrals->pluck('ad_id')->filter()->unique()->values(),
                 'contact_language' => $conversation->contact_language,
+                'awaiting_reply_since' => $conversation->awaiting_reply_since,
+                'last_replied_at' => $conversation->last_replied_at,
                 'created_at' => $conversation->created_at,
                 'updated_at' => $conversation->updated_at,
                 // El detalle carga sus mensajes desde show(); traerlos para
@@ -195,12 +199,23 @@ class ConversationController extends Controller
         ]);
     }
 
+    /**
+     * Columnas del contacto para la bandeja. Suma la columna del campo fijo o custom_data
+     * sólo si hay un dato elegido para ver junto al nombre (el del usuario o, si no eligió,
+     * el predeterminado de la empresa; Ajustes › Lista de chats).
+     */
+    private function contactColumns(Request $request): string
+    {
+        return ChatListExtraField::contactRelation(ChatListExtraField::effective($request->user()));
+    }
+
     public function show(Request $request, $id): JsonResponse
     {
 
         $conversation = Conversation::with([
-            'contact:id,name,phone,email,avatar_path,blocked_at',
-            'channel:id,name,type,instagram_config_id,messenger_config_id',
+            $this->contactColumns($request),
+            'contact.priority',
+            'channel:id,name,type,status,instagram_config_id,messenger_config_id',
             'channel.instagramConfig:id,page_id,username',
             'channel.facebookConfig:id,page_id',
             'tags',
@@ -299,7 +314,7 @@ class ConversationController extends Controller
         return response()->json(['data' => [
             'stages' => $this->stageCounts($this->filteredConversations($request, except: 'stages'), $request->user()),
             'ads' => $this->adCounts($this->filteredConversations($request, except: 'ads')),
-            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view')),
+            'views' => $this->viewCounts($this->filteredConversations($request, except: 'view'), $request),
             'channels' => $this->channelCounts($request),
         ]]);
     }
@@ -369,12 +384,12 @@ class ConversationController extends Controller
     }
 
     /** @return array<string, int> Chats de cada vista de la bandeja. */
-    private function viewCounts(Builder $conversations): array
+    private function viewCounts(Builder $conversations, Request $request): array
     {
-        return collect(['inbox', 'unread', 'waiting', 'archived'])
-            ->mapWithKeys(function (string $view) use ($conversations) {
+        return collect(['inbox', 'unread', 'waiting', 'priority', 'delayed', 'archived'])
+            ->mapWithKeys(function (string $view) use ($conversations, $request) {
                 $query = clone $conversations;
-                $this->listQuery->applyViewFilter($query, $view);
+                $this->listQuery->applyViewFilter($query, $view, $request->user());
 
                 return [$view => $query->count()];
             })
@@ -394,9 +409,13 @@ class ConversationController extends Controller
             'pipeline_stage_id' => 'required|exists:pipeline_stages,id',
             // Monto de la oportunidad que se crea (p. ej. al ganar desde el chat).
             'value' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'currency' => ['sometimes', \Illuminate\Validation\Rule::in(Opportunity::CURRENCIES)],
+            // Qué compra; sin él, la oportunidad se llama "Oportunidad - contacto".
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        if (array_key_exists('value', $validated) && ! $request->user()->can('opportunities.update')) {
+        if ((array_key_exists('value', $validated) || array_key_exists('currency', $validated) || array_key_exists('title', $validated))
+            && ! $request->user()->can('opportunities.update')) {
             abort(403, 'No tenés permiso para cargar el valor de la oportunidad.');
         }
 
@@ -413,7 +432,13 @@ class ConversationController extends Controller
             return response()->json(['message' => 'La etapa de este chat sigue a su oportunidad. Mové la oportunidad.'], 422);
         }
 
-        $stages->assign($conversation, $stage, isset($validated['value']) ? (float) $validated['value'] : null);
+        $stages->assign(
+            $conversation,
+            $stage,
+            isset($validated['value']) ? (float) $validated['value'] : null,
+            $validated['currency'] ?? null,
+            isset($validated['title']) ? trim((string) $validated['title']) : null,
+        );
 
         return response()->json($conversation->refresh());
     }

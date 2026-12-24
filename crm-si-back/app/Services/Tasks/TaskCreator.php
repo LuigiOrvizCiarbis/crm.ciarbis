@@ -36,7 +36,7 @@ class TaskCreator
      */
     public function create(array $attributes, User $actor): Task
     {
-        $task = Task::create([...self::DEFAULTS, ...$attributes]);
+        $task = Task::create([...self::DEFAULTS, ...$attributes, 'created_by' => $actor->id]);
         $this->notifier->taskAssigned($task, $actor);
 
         // Una tarea nueva sin responsable u horario no tiene evento que crear

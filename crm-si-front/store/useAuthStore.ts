@@ -7,6 +7,7 @@ import type { NavigationLabels } from "@/data/navigation"
 import type { WorkspaceSummary } from "@/lib/api/workspaces"
 import type { NotificationPreferences } from "@/lib/api/notifications"
 import type { ChatsChannelsSelection } from "@/lib/api/profile"
+import type { StoredTaskView } from "@/lib/types/task-filters"
 
 /**
  * Identifica al usuario en Sentry para que cada error reportado indique
@@ -35,6 +36,12 @@ export interface UserTenant {
   plan?: UserPlan | null
   trial_ends_at?: string | null
   navigation_labels?: NavigationLabels | null
+  /** Ancho del menú lateral que fijó el Owner/Admin para toda la empresa (px); null = el de fábrica. */
+  sidebar_width?: number | null
+  /** Zona horaria en la que se calculan los Períodos (la de la app si el tenant no tiene una). */
+  timezone?: string | null
+  /** Dato junto al nombre en la lista de chats que fijó el Owner para toda la empresa; null = ninguno. */
+  chat_list_extra_field?: string | null
 }
 
 export interface UserRole {
@@ -53,6 +60,19 @@ export interface UserPreferences {
   dashboard_order?: string[]
   /** Canales elegidos en Chats; sin clave, todos. */
   chats_channels?: ChatsChannelsSelection
+  /** Ancho propio del menú lateral (px); sin clave, el de la empresa. */
+  sidebar_width?: number
+  /** Menú lateral contraído en desktop. */
+  sidebar_collapsed?: boolean
+  /** Ancho propio de la columna de la lista de chats (px); sin clave, el de fábrica. */
+  chat_list_width?: number
+  /** Vista y filtros de Tareas del workspace activo; sin clave, lista sin filtros. */
+  tasks_view?: StoredTaskView
+  /**
+   * Dato del contacto junto al nombre en la lista de chats: email, phone, clave de campo fijo o
+   * personalizado, o "_none" (ninguno aunque la empresa tenga uno). Sin clave, el de la empresa.
+   */
+  chat_list_extra_field?: string
 }
 
 export interface User {

@@ -1,9 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { differenceInCalendarDays, parseISO } from "date-fns"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useIsOwner, usePermission } from "@/hooks/usePermission"
 import { useTranslation } from "@/hooks/useTranslation"
@@ -15,6 +13,9 @@ import { getTags, type Tag } from "@/lib/api/tags"
 import { fetchUsers, type SystemUser } from "@/lib/api/users"
 import type { Channel } from "@/data/types"
 import { useBranchesStore } from "@/store/useBranchesStore"
+import { PageHeader } from "@/components/shell/PageHeader"
+import { PeriodPicker } from "@/components/reports/PeriodPicker"
+import { normalizePeriod } from "@/lib/report-periods"
 
 /** Valor de los selects que significa "sin filtro"; el backend lo ignora igual que un vacío. */
 export const ALL = "todos"
@@ -27,10 +28,6 @@ export interface DashboardRange {
   hasta: string
 }
 
-/** El backend rechaza rangos invertidos o de más de 366 días; acá se evita pedirlos. */
-function isValidRange({ desde, hasta }: DashboardRange): boolean {
-  return desde !== "" && hasta !== "" && desde <= hasta && differenceInCalendarDays(parseISO(hasta), parseISO(desde)) <= 365
-}
 
 interface DashboardCompactHeaderProps {
   periodo: DashboardPeriodo
@@ -69,19 +66,6 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [tags, setTags] = useState<Tag[]>([])
   const [broadcasts, setBroadcasts] = useState<DashboardBroadcastOption[]>([])
-  // Borrador de las fechas: un rango inválido se muestra pero no se aplica al Panel.
-  const [draft, setDraft] = useState<DashboardRange>(range)
-  const [syncedRange, setSyncedRange] = useState<DashboardRange>(range)
-  if (syncedRange !== range) {
-    setSyncedRange(range)
-    setDraft(range)
-  }
-  const draftValid = isValidRange(draft)
-  const changeDraft = (next: DashboardRange) => {
-    setDraft(next)
-    if (isValidRange(next)) onRangeChange(next)
-  }
-
   // Los filtros son opcionales: si la lista no carga, el control no aparece y el Panel sigue con
   // "todos". El backend sólo acepta IDs numéricos, así que no hay opciones fijas posibles.
   useEffect(() => {
@@ -129,38 +113,23 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
   const showOwner = canViewTeam && team.length > 1
   const showTag = tags.length > 0
   const showBroadcast = broadcasts.length > 0
-  const showDates = periodo === "personalizado"
   // En el teléfono van de a dos por fila; en un grupo impar, el primero ocupa la fila entera.
-  // La fila de fechas ocupa siempre la fila entera: parte los filtros en dos grupos.
+  // Las fechas de Personalizado van dentro del selector de Períodos: no suman fila.
   const visible = { branch: showBranch, pipeline: showPipeline, periodo: true, channel: showChannel, owner: showOwner, tag: showTag, broadcast: showBroadcast }
   type FilterKey = keyof typeof visible
-  const before = (["branch", "pipeline", "periodo"] as const).filter((key) => visible[key])
-  const after = (["channel", "owner", "tag", "broadcast"] as const).filter((key) => visible[key])
-  const groups: FilterKey[][] = showDates ? [before, after] : [[...before, ...after]]
+  const ordered = (["branch", "pipeline", "periodo", "channel", "owner", "tag", "broadcast"] as const).filter((key) => visible[key])
   // Solo, sin nada más en la grilla, el período queda a media fila (como siempre).
-  const gridItems = before.length + after.length + Number(showDates)
-  const fullRow = new Set(gridItems > 1 ? groups.filter((group) => group.length % 2 === 1).map((group) => group[0]) : [])
+  const fullRow = new Set<FilterKey>(ordered.length > 1 && ordered.length % 2 === 1 ? [ordered[0]] : [])
   const spanIfFirst = (key: FilterKey) => fullRow.has(key) && "col-span-2"
   // "default" no es una opción del menú: se muestra como el embudo principal.
   const pipelineValue = pipeline === DEFAULT_PIPELINE ? String(pipelines.find((item) => item.is_default)?.id ?? "") : pipeline
 
-  return (
-    <header className="border-b border-border bg-background">
-      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
-          {customized && (
-            <Button variant="ghost" size="sm" onClick={onResetOrder}>
-              {t("dashboard.layout.reset")}
-            </Button>
-          )}
-        </div>
-
-        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor, etiqueta, difusión. */}
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+  // Los mismos filtros en la barra del teléfono y en el header (sólo se monta una de las dos).
+  const renderSelects = (cls: string, grid: boolean) => (
+    <>
           {showBranch && (
             <Select value={sucursal} onValueChange={onSucursalChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("branch"))} aria-label={t("dashboard.filters.branch")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("branch"))} aria-label={t("dashboard.filters.branch")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -174,7 +143,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showPipeline && (
             <Select value={pipelineValue} onValueChange={onPipelineChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("pipeline"))} aria-label={t("dashboard.filters.pipeline")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("pipeline"))} aria-label={t("dashboard.filters.pipeline")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -186,53 +155,20 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
             </Select>
           )}
 
-          <Select value={periodo} onValueChange={(value) => onPeriodoChange(value as DashboardPeriodo)}>
-            <SelectTrigger
-              className={cn(triggerClass, spanIfFirst("periodo"))}
-              aria-label={t("dashboard.filters.period")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="hoy">{t("dashboard.filters.today")}</SelectItem>
-              <SelectItem value="esta-semana">{t("dashboard.filters.thisWeek")}</SelectItem>
-              <SelectItem value="esta-quincena">{t("dashboard.filters.thisFortnight")}</SelectItem>
-              <SelectItem value="este-mes">{t("dashboard.filters.thisMonth")}</SelectItem>
-              <SelectItem value="este-trimestre">{t("dashboard.filters.thisQuarter")}</SelectItem>
-              <SelectItem value="este-ano">{t("dashboard.filters.thisYear")}</SelectItem>
-              <SelectItem value="personalizado">{t("dashboard.filters.custom")}</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {showDates && (
-            <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
-              <div className="flex items-center gap-2">
-                <Input
-                  type="date"
-                  className="h-9 w-full sm:w-auto"
-                  aria-label={t("dashboard.filters.from")}
-                  aria-invalid={!draftValid || undefined}
-                  value={draft.desde}
-                  max={draft.hasta || undefined}
-                  onChange={(event) => changeDraft({ ...draft, desde: event.target.value })}
-                />
-                <Input
-                  type="date"
-                  className="h-9 w-full sm:w-auto"
-                  aria-label={t("dashboard.filters.to")}
-                  aria-invalid={!draftValid || undefined}
-                  value={draft.hasta}
-                  min={draft.desde || undefined}
-                  onChange={(event) => changeDraft({ ...draft, hasta: event.target.value })}
-                />
-              </div>
-              {!draftValid && <p role="alert" className="text-xs text-destructive">{t("dashboard.filters.invalidRange")}</p>}
-            </div>
-          )}
+          {/* Selector estándar de Períodos (V5.27): Personalizado pide el rango adentro (hasta 366 días). */}
+          <PeriodPicker
+            value={{ periodo: normalizePeriod(periodo) ?? "este-mes", desde: range.desde, hasta: range.hasta }}
+            onChange={(next) => {
+              if (next.periodo === "personalizado") onRangeChange({ desde: next.desde, hasta: next.hasta })
+              onPeriodoChange(next.periodo as DashboardPeriodo)
+            }}
+            maxDays={366}
+            className={cn(cls, "justify-start", grid && spanIfFirst("periodo"))}
+          />
 
           {showChannel && (
             <Select value={canal} onValueChange={onCanalChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("channel"))} aria-label={t("dashboard.filters.channel")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("channel"))} aria-label={t("dashboard.filters.channel")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -246,7 +182,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showOwner && (
             <Select value={owner} onValueChange={onOwnerChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("owner"))} aria-label={t("dashboard.filters.salesperson")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("owner"))} aria-label={t("dashboard.filters.salesperson")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -260,7 +196,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showTag && (
             <Select value={etiqueta} onValueChange={onEtiquetaChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("tag"))} aria-label={t("dashboard.filters.tag")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("tag"))} aria-label={t("dashboard.filters.tag")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -274,7 +210,7 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
 
           {showBroadcast && (
             <Select value={difusion} onValueChange={onDifusionChange}>
-              <SelectTrigger className={cn(triggerClass, spanIfFirst("broadcast"))} aria-label={t("dashboard.filters.broadcast")}>
+              <SelectTrigger className={cn(cls, grid && spanIfFirst("broadcast"))} aria-label={t("dashboard.filters.broadcast")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -285,8 +221,42 @@ export function DashboardCompactHeader({ periodo, onPeriodoChange, canal, onCana
               </SelectContent>
             </Select>
           )}
+    </>
+  )
+
+  // Teléfono: la barra de siempre (no hay header global).
+  const mobileBar = (
+    <header className="border-b border-border bg-background">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
+          {customized && (
+            <Button variant="ghost" size="sm" onClick={onResetOrder}>
+              {t("dashboard.layout.reset")}
+            </Button>
+          )}
+        </div>
+
+        {/* De lo más amplio a lo más fino: sucursal, embudo, período, canal, vendedor, etiqueta, difusión. */}
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          {renderSelects(triggerClass, true)}
         </div>
       </div>
     </header>
+  )
+
+  // Tablet y desktop: título, filtros (compactos, se achican con "…") y "Restablecer orden" dentro del
+  // header global.
+  return (
+    <PageHeader
+      title={t("dashboard.title")}
+      controls={renderSelects("h-8 w-auto min-w-0 max-w-[11rem] shrink text-sm [&>span]:truncate", false)}
+      actions={customized ? (
+        <Button variant="ghost" size="sm" className="h-8" onClick={onResetOrder}>
+          {t("dashboard.layout.reset")}
+        </Button>
+      ) : undefined}
+      mobile={mobileBar}
+    />
   )
 }

@@ -48,6 +48,80 @@ class ProfileTest extends TestCase
         $this->putJson('/api/profile', ['name' => ''])->assertStatus(422);
     }
 
+    // -- Vista de Tareas ----------------------------------------------------
+
+    public function test_task_view_preferences_persist_per_workspace_without_touching_other_keys(): void
+    {
+        [$tenant] = $this->makeOwnerTenant();
+        $member = $this->makeMember($tenant);
+        $member->forceFill(['preferences' => ['locale' => 'en']])->save();
+        Sanctum::actingAs($member);
+
+        $this->putJson('/api/profile/task-view-preferences', [
+            'view' => 'kanban',
+            'filters' => [
+                'status' => ['nuevo', 'en-curso'],
+                'types' => [],
+                'assignee_ids' => [$member->id],
+                'deadline' => 'this-week',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.preferences.tasks_view.view', 'kanban')
+            ->assertJsonPath('data.preferences.tasks_view.filters.status', ['nuevo', 'en-curso'])
+            ->assertJsonPath('data.preferences.locale', 'en');
+
+        $stored = $member->fresh()->preferences;
+        $this->assertSame([$member->id], $stored[User::TASKS_VIEW_BY_WORKSPACE][$tenant->id]['filters']['assignee_ids']);
+        $this->assertSame('this-week', $stored[User::TASKS_VIEW_BY_WORKSPACE][$tenant->id]['filters']['deadline']);
+
+        // Al recargar, el front la lee de /api/user (UserResource): tiene que llegar como objeto.
+        $this->getJson('/api/user')->assertOk()
+            ->assertJsonPath('user.preferences.tasks_view.view', 'kanban')
+            ->assertJsonPath('user.preferences.tasks_view.filters.deadline', 'this-week');
+    }
+
+    public function test_task_view_preferences_accept_standard_periods_with_custom_range(): void
+    {
+        [$tenant] = $this->makeOwnerTenant();
+        $member = $this->makeMember($tenant);
+        Sanctum::actingAs($member);
+
+        $payload = fn (string $deadline) => [
+            'view' => 'lista',
+            'filters' => [
+                'status' => [],
+                'types' => [],
+                'assignee_ids' => [],
+                'deadline' => $deadline,
+                'deadline_from' => '2026-12-01',
+                'deadline_to' => '2026-12-31',
+            ],
+        ];
+
+        $this->putJson('/api/profile/task-view-preferences', $payload('personalizado'))->assertOk()
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline', 'personalizado')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_from', '2026-12-01')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_to', '2026-12-31');
+
+        // Fuera de Personalizado no se guardan las fechas.
+        $this->putJson('/api/profile/task-view-preferences', $payload('proxima-semana'))->assertOk()
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline', 'proxima-semana')
+            ->assertJsonPath('data.preferences.tasks_view.filters.deadline_from', null);
+
+        $this->putJson('/api/profile/task-view-preferences', $payload('cualquiera'))->assertStatus(422);
+    }
+
+    public function test_task_view_preferences_reject_unknown_status(): void
+    {
+        [$tenant, $owner] = $this->makeOwnerTenant();
+        Sanctum::actingAs($owner);
+
+        $this->putJson('/api/profile/task-view-preferences', [
+            'view' => 'lista',
+            'filters' => ['status' => ['inventado'], 'types' => [], 'assignee_ids' => [], 'deadline' => null],
+        ])->assertStatus(422);
+    }
+
     // -- Contraseña -------------------------------------------------------
 
     public function test_wrong_current_password_is_rejected_and_nothing_changes(): void

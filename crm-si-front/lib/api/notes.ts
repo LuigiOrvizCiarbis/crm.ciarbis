@@ -5,14 +5,18 @@ export interface Note {
   body: string
   contactId: number | null
   conversationId: number | null
+  opportunityId: number | null
   author: string | null
   createdAt: string
 }
 
+/** Texto libre. Llamadas, reuniones y videollamadas van por `createActivity`. */
 export interface CreateNotePayload {
   body: string
   contact_id?: number | null
   conversation_id?: number | null
+  /** Desde el panel del Embudo. Sin ella, el back la ata a la única oportunidad abierta del contacto. */
+  opportunity_id?: number | null
 }
 
 function normalizeNote(apiNote: any): Note {
@@ -21,6 +25,7 @@ function normalizeNote(apiNote: any): Note {
     body: apiNote.body,
     contactId: apiNote.contact_id ?? null,
     conversationId: apiNote.conversation_id ?? null,
+    opportunityId: apiNote.opportunity_id ?? null,
     author: apiNote.author?.name ?? null,
     createdAt: apiNote.created_at,
   }

@@ -162,4 +162,31 @@ class DashboardMetricsTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('periodo');
     }
+
+    public function test_standard_periods_and_legacy_values_are_accepted(): void
+    {
+        $tenant = $this->createTenantWithRoles();
+
+        $user = User::factory()->create([
+            'tenant_id' => $tenant->id,
+            'role' => UserRole::ADMIN,
+        ]);
+        $user->assignRole('Owner');
+
+        Sanctum::actingAs($user);
+
+        // Selector estándar de Períodos (V5.27).
+        foreach (['ultimos-7-dias', 'quincena-anterior', 'mes-pasado', 'ano-pasado', 'historico'] as $periodo) {
+            $this->getJson("/api/dashboard/metrics?periodo={$periodo}")
+                ->assertOk()
+                ->assertJsonPath('range.periodo', $periodo);
+        }
+
+        // Valores viejos: "quincena" pasa a "esta-quincena"; "este-trimestre" sigue andando.
+        $this->getJson('/api/dashboard/metrics?periodo=quincena')->assertOk()->assertJsonPath('range.periodo', 'esta-quincena');
+        $this->getJson('/api/dashboard/metrics?periodo=este-trimestre')->assertOk()->assertJsonPath('range.periodo', 'este-trimestre');
+
+        // Las opciones de fechas futuras no tienen sentido en el Panel.
+        $this->getJson('/api/dashboard/metrics?periodo=proxima-semana')->assertStatus(422);
+    }
 }

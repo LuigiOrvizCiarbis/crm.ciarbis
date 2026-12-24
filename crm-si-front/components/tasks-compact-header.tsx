@@ -7,6 +7,7 @@ import { Search, Filter, List, LayoutGrid, GanttChart, CalendarIcon, Check, Plus
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
+import { HeaderSearch, PageHeader } from "@/components/shell/PageHeader"
 
 interface TasksCompactHeaderProps {
   activeView: string
@@ -37,7 +38,8 @@ export function TasksCompactHeader({
   const currentView = VIEWS.find((view) => view.value === activeView) ?? VIEWS[0]
   const CurrentViewIcon = currentView.icon
 
-  return (
+  // Teléfono: la barra de siempre, con la hoja para elegir la vista (no hay header global).
+  const mobileBar = (
     <div className="sticky top-0 z-40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
       <div className="h-[80px] px-4 md:px-6 flex items-center gap-3">
         {/* Left: Title only (no subtitle) */}
@@ -161,5 +163,46 @@ export function TasksCompactHeader({
         </SheetContent>
       </Sheet>
     </div>
+  )
+
+  // Tablet y desktop: todo dentro del header global. Las vistas van en íconos hasta xl.
+  return (
+    <PageHeader
+      title="Gestión de tareas"
+      search={<HeaderSearch value={searchValue ?? ""} onChange={(value) => onSearch?.(value)} placeholder="Buscar tareas..." ariaLabel="Buscar tareas" />}
+      controlsFrom="md"
+      controls={
+        <ToggleGroup
+          type="single"
+          value={activeView}
+          onValueChange={(value) => value && onViewChange(value)}
+          className="gap-1"
+          aria-label="Vista de tareas"
+        >
+          {VIEWS.map(({ value, label, icon: Icon }) => (
+            <ToggleGroupItem key={value} value={value} size="sm" className="h-8 gap-1.5 max-xl:w-8 max-xl:px-0" aria-label={label} title={label}>
+              <Icon className="size-4" aria-hidden="true" />
+              <span className="max-xl:hidden">{label}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      }
+      actions={
+        <>
+          <Button variant="outline" size="sm" onClick={onFilterClick} className="h-8 gap-2 bg-transparent" type="button" aria-label="Filtros" title="Filtros">
+            <Filter className="w-4 h-4" aria-hidden="true" />
+            <span className="max-xl:hidden">Filtros</span>
+          </Button>
+          <Button size="sm" onClick={onNewTask} className="h-8 shrink-0 gap-2" aria-label="Nueva tarea">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span className="max-lg:hidden">Nueva tarea</span>
+            <kbd className="hidden lg:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
+              N
+            </kbd>
+          </Button>
+        </>
+      }
+      mobile={mobileBar}
+    />
   )
 }

@@ -289,6 +289,12 @@ return [
         'auth_url' => env('MERCADOLIBRE_AUTH_URL', 'https://auth.mercadolibre.com.ar'),
     ],
 
+    // GIFs del composer de Chats (V5.23). Sin key, el botón GIF no aparece.
+    'giphy' => [
+        'key' => env('GIPHY_API_KEY'),
+        'rating' => env('GIPHY_RATING', 'pg'),
+    ],
+
     // Apify (cuenta de la plataforma, no del tenant): corre el actor que lee los
     // avisos de ZonaProp. ZonaProp está detrás de Cloudflare, por eso no se
     // scrapea directo. El mapeo de campos (ZonaPropCatalogWriter) sigue la

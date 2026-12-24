@@ -8,6 +8,7 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatStrip } from "@/components/ui/stat-strip"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useTranslation } from "@/hooks/useTranslation"
 import {
   getDashboardSellers,
@@ -26,13 +27,21 @@ const GRANULARITIES: { value: SellerGranularity; labelKey: string }[] = [
   { value: "mes", labelKey: "dashboard.sellers.month" },
 ]
 
+type ContactKind = "replied" | "initiated"
+
+/** Switch de la tabla por período: quién inició el contacto (SellerReport::kindOf). */
+const CONTACT_KINDS: { value: ContactKind; labelKey: string; hintKey: string }[] = [
+  { value: "replied", labelKey: "dashboard.sellers.kindReplied", hintKey: "dashboard.sellers.repliedHint" },
+  { value: "initiated", labelKey: "dashboard.sellers.kindInitiated", hintKey: "dashboard.sellers.initiatedHint" },
+]
+
 /** Igual que SellerReport::MAX_DAY_BUCKETS: con más días el backend agrupa por semana. */
 const MAX_DAY_BUCKETS = 62
 
 /** Agrupación que mejor se lee para cada período: pocas columnas sin perder detalle. */
 function defaultGranularity(periodo: DashboardPeriodo | undefined): SellerGranularity {
-  if (periodo === "este-trimestre") return "semana"
-  if (periodo === "este-ano") return "mes"
+  if (periodo === "este-trimestre" || periodo === "ultimos-3-meses" || periodo === "ultimos-6-meses") return "semana"
+  if (periodo === "este-ano" || periodo === "ano-pasado" || periodo === "historico") return "mes"
   return "dia"
 }
 
@@ -67,6 +76,7 @@ export function SellerPerformance({ filters }: { filters: DashboardFilters }) {
   const [failed, setFailed] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [contactKind, setContactKind] = useState<ContactKind>("replied")
 
   useEffect(() => {
     let cancelled = false
@@ -120,6 +130,8 @@ export function SellerPerformance({ filters }: { filters: DashboardFilters }) {
       { id: "effectiveness", header: t("dashboard.sellers.effectiveness"), align: "right", className: numeric, cell: (row) => percent(row.effectiveness) },
     ]
 
+    const series = (row: DashboardSellerRow) => (contactKind === "initiated" ? row.initiated : row.replied) ?? []
+    const seriesTotal = (row: DashboardSellerRow) => (contactKind === "initiated" ? row.initiated_total : row.replied_total) ?? 0
     const respondedColumns: DataTableColumn<DashboardSellerRow>[] = [
       { id: "seller", header: t("dashboard.sellers.seller"), rowHeader: true, cell: sellerName },
       ...buckets.map((bucket, index): DataTableColumn<DashboardSellerRow> => ({
@@ -127,11 +139,12 @@ export function SellerPerformance({ filters }: { filters: DashboardFilters }) {
         header: formatBucket(bucket, data.granularity),
         align: "right",
         className: numeric,
-        cell: (row) => count(row.responded[index] ?? 0),
+        cell: (row) => count(series(row)[index] ?? 0),
       })),
-      { id: "total", header: t("dashboard.sellers.total"), align: "right", className: numeric, cell: (row) => count(row.attended) },
+      { id: "total", header: t("dashboard.sellers.total"), align: "right", className: numeric, cell: (row) => count(seriesTotal(row)) },
     ]
-    const byAttended = [...sellers].sort((a, b) => b.attended - a.attended)
+    // Sólo quien tiene algo de lo elegido; el más activo primero.
+    const byKind = sellers.filter((row) => seriesTotal(row) > 0).sort((a, b) => seriesTotal(b) - seriesTotal(a))
     // Días calendario del rango según el backend (claves yyyy-MM-dd, sin zona horaria).
     const rangeDays = differenceInCalendarDays(parseISO(buckets[buckets.length - 1].end), parseISO(buckets[0].start)) + 1
     const dayUnavailable = rangeDays > MAX_DAY_BUCKETS
@@ -235,7 +248,28 @@ export function SellerPerformance({ filters }: { filters: DashboardFilters }) {
 
         <div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-medium">{t("dashboard.sellers.responded")}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-medium">{t(contactKind === "initiated" ? "dashboard.sellers.initiated" : "dashboard.sellers.responded")}</h3>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={contactKind}
+                onValueChange={(value) => value && setContactKind(value as ContactKind)}
+                aria-label={t("dashboard.sellers.kindLabel")}
+              >
+                {CONTACT_KINDS.map(({ value, labelKey, hintKey }) => (
+                  <Tooltip key={value}>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem value={value} className="px-3">
+                        {t(labelKey)}
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-xs text-pretty">{t(hintKey)}</TooltipContent>
+                  </Tooltip>
+                ))}
+              </ToggleGroup>
+            </div>
             <ToggleGroup
               type="single"
               variant="outline"
@@ -263,11 +297,15 @@ export function SellerPerformance({ filters }: { filters: DashboardFilters }) {
             density="compact"
             minTableWidth={`${14 + buckets.length * 5}rem`}
             columns={respondedColumns}
-            data={byAttended}
+            data={byKind}
             getRowId={(row) => String(row.user_id)}
             getRowLabel={sellerName}
+            emptyLabel={t(contactKind === "initiated" ? "dashboard.sellers.initiatedEmpty" : "dashboard.sellers.repliedEmpty")}
           />
-          <p className="mt-2 text-xs text-muted-foreground">{t("dashboard.sellers.respondedHint")}</p>
+          <p className="mt-2 max-w-[80ch] text-xs text-muted-foreground">
+            {t(contactKind === "initiated" ? "dashboard.sellers.initiatedHint" : "dashboard.sellers.repliedHint")}{" "}
+            {t("dashboard.sellers.respondedHint")}
+          </p>
         </div>
       </div>
     )

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ContactFieldType;
 use App\Models\Contact;
 use App\Models\ContactField;
+use App\Models\ContactOrigin;
 use App\Models\ProductImport;
 use App\Support\ContactCustomDataNormalizer;
 use Illuminate\Http\UploadedFile;
@@ -151,6 +152,7 @@ class ContactImportService
         $taken = $this->takenNativeValues($tenantId);
         $takenUnique = $this->takenUniqueValues($tenantId, $fields);
         $seen = [];
+        $importedOriginId = ContactOrigin::importedIdFor($tenantId);
         $created = 0;
         $updated = 0;
         $duplicates = 0;
@@ -231,6 +233,7 @@ class ContactImportService
                 'phone' => $values['phone'] ?: null,
                 'email' => $values['email'] ?: null,
                 'source' => 'manual',
+                'contact_origin_id' => $importedOriginId,
                 'custom_data' => array_filter($values['custom'], fn ($value): bool => $value !== null),
             ]);
             $existing[$identity] = $contact;
@@ -646,6 +649,8 @@ class ContactImportService
             return ['imported' => 0, 'duplicates' => 0, 'errors' => 0, 'error_rows' => [], 'total' => 0];
         }
 
+        $importedOriginId = ContactOrigin::importedIdFor($tenantId);
+
         $delimiter = $this->detectDelimiter($handle);
 
         if (($mapping['has_headers'] ?? true) !== false) {
@@ -790,6 +795,7 @@ class ContactImportService
                 'phone' => $phone ?: null,
                 'email' => $email ?: null,
                 'source' => 'manual',
+                'contact_origin_id' => $importedOriginId,
                 'custom_data' => json_encode($customResult['data'], JSON_UNESCAPED_UNICODE),
                 'created_at' => $now,
                 'updated_at' => $now,

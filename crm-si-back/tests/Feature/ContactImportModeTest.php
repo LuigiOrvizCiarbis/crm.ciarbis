@@ -436,7 +436,7 @@ class ContactImportModeTest extends TestCase
 
         $restored = ContactField::where('tenant_id', $tenant->id)->where('key', 'total_consumido_ars')->sole();
         $this->assertNull($restored->deleted_at);
-        $this->assertSame(1, ContactField::withTrashed()->where('tenant_id', $tenant->id)->count());
+        $this->assertSame(1, ContactField::withTrashed()->where('tenant_id', $tenant->id)->where('key', 'total_consumido_ars')->count());
         $this->assertSame(1500.0, (float) Contact::where('tenant_id', $tenant->id)->sole()->custom_data['total_consumido_ars']);
     }
 
@@ -461,7 +461,7 @@ class ContactImportModeTest extends TestCase
         );
 
         $this->assertSame(1, $result['created']);
-        $restored = ContactField::where('tenant_id', $tenant->id)->sole();
+        $restored = ContactField::where('tenant_id', $tenant->id)->where('key', 'total_consumido_ars')->sole();
         $this->assertSame(ContactFieldType::Number, $restored->type);
         $this->assertNull($restored->deleted_at);
     }

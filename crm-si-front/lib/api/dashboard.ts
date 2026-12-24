@@ -1,11 +1,7 @@
-export type DashboardPeriodo =
-  | "hoy"
-  | "esta-semana"
-  | "esta-quincena"
-  | "este-mes"
-  | "este-trimestre"
-  | "este-ano"
-  | "personalizado";
+import type { PastPeriod } from "@/lib/report-periods";
+
+/** Selector estándar de Períodos; "este-trimestre" queda por compatibilidad (el back lo sigue aceptando). */
+export type DashboardPeriodo = PastPeriod | "este-trimestre";
 
 export interface DashboardStage {
   id: number;
@@ -137,11 +133,67 @@ export interface DashboardAiImpact {
   };
 }
 
+/** Cantidad y su porcentaje (1 decimal) sobre el total de su gráfico. */
+export interface DashboardShare {
+  count: number;
+  percent: number;
+}
+
+/** Embudo del período: oportunidades con actividad en el rango + chats con etapa sin oportunidad. */
+export interface DashboardFunnelGroup {
+  /** null: oportunidades sin embudo (sólo con "Todos los embudos"). */
+  pipeline_id: number | null;
+  pipeline_name: string | null;
+  total: number;
+  stages: Array<DashboardShare & { id: number; name: string; outcome: string | null }>;
+  without_stage: DashboardShare;
+}
+
+export interface DashboardTagRow extends DashboardShare {
+  tag_id: number;
+  name: string;
+  color: string | null;
+}
+
+/** Un registro con varias etiquetas suma en cada una: el % es sobre `total`, no sobre la suma. */
+export interface DashboardTags {
+  conversations: { total: number; rows: DashboardTagRow[] };
+  opportunities: { total: number; rows: DashboardTagRow[] };
+}
+
+export interface DashboardAdRow extends DashboardShare {
+  ad_id: string | null;
+  headline: string | null;
+  platform: string | null;
+  source_type: string | null;
+}
+
+export interface DashboardAds {
+  /** Chats distintos que entraron por un anuncio en el período. */
+  total: number;
+  rows: DashboardAdRow[];
+}
+
+/** Campo personalizado de opción: contactos del período por valor. */
+export interface DashboardCustomField {
+  id: number;
+  key: string;
+  label: string;
+  type: "select" | "multi_select";
+  total: number;
+  rows: Array<DashboardShare & { value: string }>;
+  empty: DashboardShare;
+}
+
 export interface DashboardMetrics {
   /** Embudo filtrado; null cuando se pidieron todos. */
   pipeline: { id: number; name: string; is_default: boolean } | null;
   stages: DashboardStage[];
   stale_after_days: number;
+  funnel: DashboardFunnelGroup[];
+  tags: DashboardTags;
+  ads: DashboardAds;
+  custom_fields: DashboardCustomField[];
   kpis: DashboardKpis;
   previous: DashboardKpis;
   trends: Record<keyof DashboardKpis, number>;
@@ -293,6 +345,12 @@ export interface DashboardSellerRow {
   effectiveness: number;
   /** Alineado con `buckets`. */
   responded: number[];
+  /** Respondidas: el cliente escribió y alguien del equipo le contestó. Alineado con `buckets`. */
+  replied: number[];
+  replied_total: number;
+  /** Emitidas: el agente escribió primero (seguimiento dentro de las 24 h o plantilla). Alineado con `buckets`. */
+  initiated: number[];
+  initiated_total: number;
   /** Alineado con `stages`. */
   funnel: { stage_id: number; count: number; percent: number }[];
 }

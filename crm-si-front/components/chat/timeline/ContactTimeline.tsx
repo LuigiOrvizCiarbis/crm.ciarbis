@@ -126,6 +126,7 @@ export function ContactTimeline({
                 <SelectContent>
                   <SelectItem value="all">{t("timeline.allEvents")}</SelectItem>
                   <SelectItem value="note">{t("timeline.note")}</SelectItem>
+                  <SelectItem value="activity">{t("timeline.activity")}</SelectItem>
                   <SelectItem value="task">{t("timeline.task")}</SelectItem>
                   <SelectItem value="message">{t("timeline.message")}</SelectItem>
                   <SelectItem value="stage">{t("timeline.stageChange")}</SelectItem>

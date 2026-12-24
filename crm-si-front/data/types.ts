@@ -119,7 +119,19 @@ export interface Conversation {
   contact_id?: number
   // null en conversaciones de grupo (kind === "group"): un grupo no tiene un
   // contacto único, ver whatsapp-group-panel / conversation-header.
-  contact: {id: string, name: string, phone?: string, email?: string | null, avatar_url?: string | null, blocked_at?: string | null} | null
+  contact: {
+    id: string
+    name: string
+    phone?: string
+    email?: string | null
+    avatar_url?: string | null
+    blocked_at?: string | null
+    /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
+    priority_id?: number | null
+    priority?: ContactPriority | null
+    /** Campos personalizados: sólo vienen si el usuario eligió uno para ver junto al nombre. */
+    custom_data?: Record<string, unknown> | null
+  } | null
   kind?: "direct" | "group"
   group?: WhatsAppGroupSummary
   last_message: string
@@ -131,7 +143,6 @@ export interface Conversation {
   pipeline_stage_id?: number // Nuevo campo para etapas dinámicas
   /** Etapas de las oportunidades vinculadas al chat, de cualquier pipeline. */
   opportunity_stage_ids?: number[]
-  priority?: "baja" | "media" | "alta" | "hot"
   assigneeId?: number | string
   archived?: boolean,
   aiAutoreplyEnabled?: boolean,
@@ -155,6 +166,24 @@ export interface Conversation {
   adReferral?: AdReferral | null
   /** Ids de todos los anuncios por los que entró, no sólo el último: los usa el filtro por anuncio. */
   adIds?: string[]
+  /** Primer mensaje del cliente sin responder; null si está todo respondido. */
+  awaitingReplySince?: string | null
+  /** Última respuesta enviada al cliente. */
+  lastRepliedAt?: string | null
+}
+
+/**
+ * Prioridad del cliente, por tenant. Las de sistema (baja/media/alta/urgente)
+ * no se renombran ni se borran y su "va a Prioritarios" es fijo.
+ */
+export interface ContactPriority {
+  id: number
+  system_key: "baja" | "media" | "alta" | "urgente" | null
+  name: string
+  color: string
+  sort_order: number
+  goes_to_priority: boolean
+  is_system: boolean
 }
 
 export interface Tag {
@@ -168,7 +197,7 @@ export interface Tag {
 }
 
 /** Vistas de la bandeja de Chats. "review" es la bandeja de mails por revisar. */
-export type ConversationView = "inbox" | "unread" | "waiting" | "archived" | "review"
+export type ConversationView = "inbox" | "unread" | "waiting" | "priority" | "delayed" | "archived" | "review"
 
 export type FilterType = 
   | "todos" 
@@ -542,6 +571,8 @@ export interface Message {
   reaction_summary?: MessageReaction[] | null
   reply_to_message_id?: number | null
   reply_to?: MessageReplyPreview | null
+  /** Copia reenviada desde otro chat (Chats › Reenviar). */
+  forwarded_from_message_id?: number | null
 }
 
 export interface MessageReplyPreview {
@@ -592,20 +623,21 @@ export interface MailMessageDetails {
   has_remote_images?: boolean
 }
 
-export type ScheduledMessageStatus = "scheduled" | "queued" | "sending" | "sent" | "failed" | "cancelled"
+export type ScheduledMessageStatus = "scheduled" | "queued" | "sending" | "sent" | "failed" | "cancelled" | "awaiting_reply"
 
 export interface ScheduledMessage {
   id: number
   conversation_id: number
   user_id: number
   user?: { id: number; name: string }
-  message_type: "text" | "image" | "audio" | "document"
+  message_type: "text" | "image" | "audio" | "document" | "video"
   content: string | null
   media_url: string | null
   media_mime: string | null
   voice: boolean
   status: ScheduledMessageStatus
-  scheduled_for: string
+  /** null en los que esperan respuesta del cliente (awaiting_reply). */
+  scheduled_for: string | null
   sent_at: string | null
   message_id: number | null
   error_reason: string | null

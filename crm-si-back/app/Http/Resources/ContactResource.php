@@ -32,6 +32,10 @@ class ContactResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
             'tags' => $this->whenLoaded('tags'),
+            'priority_id' => $this->priority_id,
+            'priority' => $this->whenLoaded('priority'),
+            // Puntaje del lead del chat más reciente (0-100); null sin chat o sin puntaje.
+            'lead_score' => $latestConversation?->lead_score,
             'pipeline_stage' => $this->when(
                 $latestConversation && $latestConversation->relationLoaded('pipelineStage') && $latestConversation->pipelineStage,
                 fn () => [
@@ -51,7 +55,19 @@ class ContactResource extends JsonResource
                 'id' => $conversation->id,
                 'last_message_at' => $conversation->last_message_at?->toIso8601String(),
                 'last_message_content' => $conversation->last_message_content,
+                // Agente: responsable del chat más reciente (columna "Agente" de Contactos).
+                'channel_id' => $conversation->channel_id,
+                'assigned_to' => $conversation->assigned_to,
+                'assigned_user_name' => $conversation->relationLoaded('assignedUser') ? $conversation->assignedUser?->name : null,
             ])),
+            'origin_channel_id' => $this->origin_channel_id,
+            'contact_origin_id' => $this->contact_origin_id,
+            // Origen legible: el canal real (nombre y tipo) o el origen manual del tenant.
+            'origin' => $this->originPayload(),
+            // Otros canales en los que tiene chat además del de origen ("también en").
+            'other_channels' => $this->whenLoaded('chatChannels', fn () => $this->chatChannels
+                ->reject(fn (array $channel) => $channel['id'] === (int) $this->origin_channel_id)
+                ->values()),
             'opportunities' => $this->whenLoaded('opportunities', fn () => $this->opportunities->map(fn ($opportunity) => [
                 'id' => $opportunity->id,
                 'title' => $opportunity->title,
@@ -60,6 +76,9 @@ class ContactResource extends JsonResource
                 'conversation_id' => $opportunity->conversation_id,
                 'status' => $opportunity->status,
                 'value' => $opportunity->value !== null ? (float) $opportunity->value : null,
+                'product_id' => $opportunity->product_id,
+                'product_name' => $opportunity->product_name,
+                'stage_set_at' => $opportunity->stage_set_at?->toIso8601String(),
                 'created_at' => $opportunity->created_at?->toIso8601String(),
                 'updated_at' => $opportunity->updated_at?->toIso8601String(),
                 'pipeline_stage' => $opportunity->pipelineStage ? [
@@ -71,5 +90,31 @@ class ContactResource extends JsonResource
             ])->values()),
             'ad_referrals' => AdReferralResource::collection($this->whenLoaded('adReferrals')),
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function originPayload(): ?array
+    {
+        if ($this->origin_channel_id !== null && $this->relationLoaded('originChannel') && $this->originChannel) {
+            $type = $this->originChannel->type;
+
+            return [
+                'kind' => 'channel',
+                'id' => $this->originChannel->id,
+                'name' => $this->originChannel->name,
+                'channel_type' => $type instanceof \BackedEnum ? $type->value : $type,
+            ];
+        }
+
+        if ($this->contact_origin_id !== null && $this->relationLoaded('contactOrigin') && $this->contactOrigin) {
+            return [
+                'kind' => $this->contactOrigin->kind,
+                'id' => $this->contactOrigin->id,
+                'name' => $this->contactOrigin->name,
+                'channel_type' => null,
+            ];
+        }
+
+        return null;
     }
 }

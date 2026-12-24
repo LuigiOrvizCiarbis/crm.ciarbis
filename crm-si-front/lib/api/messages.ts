@@ -54,7 +54,13 @@ export async function sendMessage(
       throwApiError(
         res.status,
         data,
-        type === "audio" ? "No se pudo enviar el audio" : type === "document" ? "No se pudo enviar el documento" : "No se pudo enviar la imagen"
+        type === "audio"
+          ? "No se pudo enviar el audio"
+          : type === "document"
+            ? "No se pudo enviar el documento"
+            : type === "video"
+              ? "No se pudo enviar el video"
+              : "No se pudo enviar la imagen"
       );
     }
     return data.data;

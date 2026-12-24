@@ -69,6 +69,8 @@ function buildScheduleBody(input: ScheduleMessageInput): { body: BodyInit; json:
   }
 
   const type = attachmentKind(input.media);
+  // Los programados no mandan video (el back no lo admite): se avisa antes de subirlo.
+  if (type === "video") throw new Error("Los videos no se pueden programar. Mandalo ahora.");
   const formData = new FormData();
   formData.append("type", type);
   formData.append(type, type === "audio" ? withAudioFilename(input.media) : input.media);

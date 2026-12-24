@@ -8,18 +8,30 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { ContactAvatar } from "@/components/contact-avatar"
 import { Checkbox } from "@/components/ui/checkbox"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, Calendar, Hash, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3 } from "lucide-react"
-import { contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, type ContactFilters } from "./contacts/contactFilters"
+import { MoreVertical, Phone, Mail, MessageSquare, Users, Loader2, X, Tags, FileText, Paperclip, RotateCcw, Trash2, Pencil, Columns3, StickyNote, UserRound, CalendarDays, KanbanSquare, SlidersHorizontal } from "lucide-react"
+import { contactFiltersFromParams, contactFiltersToParams, EMPTY_CONTACT_FILTERS, hasActiveContactFilters, isContactFilterParam, type ContactFilters } from "./contacts/contactFilters"
+import { ContactAgentCell } from "./contacts/ContactAgentCell"
+import { ContactsJumpTo, type JumpMode } from "./contacts/ContactsJumpTo"
+import { AlsoInChannels, ContactOriginCell, OriginBadge, originLabel, type OriginChoice } from "./contacts/ContactOriginCell"
+import { DEFAULT_COLUMN_ORDER, normalizeWidths, resolveColumnOrder, type BuiltinColumnId, type ColumnId } from "./contacts/contactsTableLayout"
+import {
+  getContactsTableSettings,
+  resetMyContactsTableLayout,
+  saveContactsListState,
+  saveMyContactsTableLayout,
+  saveWorkspaceContactsTableLayout,
+  type ContactOriginChannel,
+  type ContactOriginValue,
+  type ContactsTableSettings,
+} from "@/lib/api/contact-origins"
+import { useContactOrigins } from "@/hooks/useContactOrigins"
 import { ContactStagePicker } from "./contacts/ContactStagePicker"
-import { ContactOpportunitiesSection } from "./contacts/ContactOpportunitiesSection"
 import { matchesStageKeys, type OpportunitiesUpdate } from "./contacts/useContactOpportunityActions"
 import { useStageNames } from "@/hooks/usePipelineCatalog"
 import { cn } from "@/lib/utils"
@@ -27,9 +39,12 @@ import { ActiveFiltersBar } from "./contacts/ActiveFiltersBar"
 import { BulkFieldsDialog } from "./contacts/bulk-fields-dialog"
 import { usePermission } from "@/hooks/usePermission"
 import { getWorkspaceId, workspaceHeaders } from "@/lib/api/auth-token"
-import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatar as ContactAvatarPayload, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
-import { useBlockContact } from "./contacts/BlockContactDialog"
-import { ContactAvatarActions } from "@/components/contact-avatar-actions"
+import { bulkUpdateContactStage, bulkUpdateContactTags, updateContact, type ContactAvatarSource, type ContactOpportunity, type ContactUpdate } from "@/lib/api/contacts"
+import { ContactProfileDrawer } from "./contacts/profile/ContactProfileDrawer"
+import { AgendaMenu } from "./chat/AgendaMenu"
+import { AddNoteForm } from "./chat/timeline/AddNoteForm"
+import { ContactPipelineDialog } from "./contact-pipeline-dialog"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CustomChoiceBadge, CustomFieldInput, formatCustomChoice } from "@/components/CustomFieldInput"
 import { useContactFieldsStore } from "@/store/useContactFieldsStore"
 import type { Tag } from "@/lib/api/tags"
@@ -45,7 +60,6 @@ import { useRouter } from "next/navigation"
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
 import { formatCustomFieldValue } from "@/lib/custom-field-value"
-import { channelChipClass } from "@/lib/utils/channelHelpers"
 
 const UniversalImportDialog = dynamic(
   () => import("./import/universal-import-dialog").then((module) => module.UniversalImportDialog),
@@ -67,10 +81,6 @@ const DocumentViewerSheet = dynamic(
   () => import("./contacts/DocumentViewerSheet").then((module) => module.DocumentViewerSheet),
   { ssr: false },
 )
-const NewTaskModal = dynamic(
-  () => import("./tasks/NewTaskModal").then((module) => module.NewTaskModal),
-  { ssr: false },
-)
 
 interface Contact {
   id: number
@@ -87,18 +97,42 @@ interface Contact {
     id: number
     last_message_at: string
     last_message_content: string
+    channel_id?: number | null
+    /** Agente: responsable del chat más reciente. */
+    assigned_to?: number | null
+    assigned_user_name?: string | null
   }>
+  origin?: ContactOriginValue | null
+  /** Otros canales en los que tiene chat además del de origen. */
+  other_channels?: ContactOriginChannel[]
+  origin_channel_id?: number | null
+  contact_origin_id?: number | null
   tags?: Tag[]
   opportunities?: ContactOpportunity[]
   blocked_at?: string | null
 }
 
-const DEFAULT_FORM: { name: string; phone: string; email: string; source: string; custom_data: Record<string, unknown> } = {
+/** Origen en el formulario: "c:<id>" (canal), "o:<id>" (origen manual) o "" (sin cambios / Manual al crear). */
+type ContactForm = { name: string; phone: string; email: string; origin: string; custom_data: Record<string, unknown> }
+
+const DEFAULT_FORM: ContactForm = {
   name: "",
   phone: "",
   email: "",
-  source: "manual",
+  origin: "",
   custom_data: {},
+}
+
+function originFormValue(contact: { origin?: ContactOriginValue | null }): string {
+  if (!contact.origin) return ""
+  return contact.origin.kind === "channel" ? `c:${contact.origin.id}` : `o:${contact.origin.id}`
+}
+
+function originPayload(value: string): { origin_channel_id?: number | null; contact_origin_id?: number | null } {
+  const [kind, raw] = value.split(":")
+  const id = Number(raw)
+  if (!Number.isInteger(id) || id <= 0) return {}
+  return kind === "c" ? { origin_channel_id: id, contact_origin_id: null } : { origin_channel_id: null, contact_origin_id: id }
 }
 
 function capitalize(value: string): string {
@@ -106,14 +140,6 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
-const sourceLabels: Record<string, string> = {
-  whatsapp: "WhatsApp",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  manual: "Manual",
-}
-
-type ColumnId = "contact" | "phone" | "email" | "source" | "tags" | "stage" | "lastContact" | "actions" | `custom:${string}`
 type SortField = "name" | "phone" | "email" | "source" | "updated_at" | `custom:${string}`
 type SortDirection = "asc" | "desc"
 
@@ -124,16 +150,36 @@ interface Column {
   minWidth: string
 }
 
-const DEFAULT_COLUMNS: Column[] = [
-  { id: "contact", labelKey: "contactsPage.table.contact", width: "260px", minWidth: "220px" },
-  { id: "phone", labelKey: "contactsPage.table.phone", width: "180px", minWidth: "160px" },
-  { id: "email", labelKey: "contactsPage.table.email", width: "220px", minWidth: "180px" },
-  { id: "source", labelKey: "contactsPage.table.source", width: "140px", minWidth: "120px" },
-  { id: "tags", labelKey: "Etiquetas", width: "210px", minWidth: "180px" },
-  { id: "stage", labelKey: "contactsPage.stage.column", width: "200px", minWidth: "160px" },
-  { id: "lastContact", labelKey: "contactsPage.table.lastContact", width: "150px", minWidth: "130px" },
-  { id: "actions", labelKey: "contactsPage.table.actions", width: "150px", minWidth: "130px" },
-]
+const BUILTIN_COLUMNS: Record<BuiltinColumnId, Omit<Column, "id">> = {
+  // Fija a la izquierda (sticky) y siempre primera: no se arrastra.
+  name: { labelKey: "contactsPage.table.name", width: "240px", minWidth: "200px" },
+  phone: { labelKey: "contactsPage.table.phone", width: "170px", minWidth: "150px" },
+  email: { labelKey: "contactsPage.table.email", width: "220px", minWidth: "160px" },
+  origin: { labelKey: "contactsPage.table.origin", width: "170px", minWidth: "130px" },
+  tags: { labelKey: "Etiquetas", width: "210px", minWidth: "160px" },
+  stage: { labelKey: "contactsPage.stage.column", width: "200px", minWidth: "160px" },
+  agent: { labelKey: "contactsPage.table.agent", width: "170px", minWidth: "140px" },
+  lastContact: { labelKey: "contactsPage.table.lastContact", width: "140px", minWidth: "120px" },
+  // Fija a la derecha (sticky) y siempre última: no se arrastra ni se redimensiona.
+  actions: { labelKey: "contactsPage.table.actions", width: "300px", minWidth: "300px" },
+}
+
+const CUSTOM_COLUMN_WIDTH = "170px"
+
+function defaultWidth(id: ColumnId): string {
+  return id.startsWith("custom:") ? CUSTOM_COLUMN_WIDTH : BUILTIN_COLUMNS[id as BuiltinColumnId].width
+}
+
+function buildColumns(order: readonly ColumnId[], widths: Record<string, string>): Column[] {
+  return order.map((id) => {
+    const builtin = id.startsWith("custom:") ? null : BUILTIN_COLUMNS[id as BuiltinColumnId]
+    return builtin
+      ? { id, ...builtin, width: widths[id] ?? builtin.width }
+      : { id, labelKey: id.slice("custom:".length), width: widths[id] ?? CUSTOM_COLUMN_WIDTH, minWidth: "130px" }
+  })
+}
+
+const DEFAULT_COLUMNS: Column[] = buildColumns(DEFAULT_COLUMN_ORDER, {})
 
 const COLUMN_MAX_WIDTH = "560px"
 
@@ -146,10 +192,10 @@ function workspaceStorageKey(base: string, workspaceId: number | null): string {
   return workspaceId ? `${base}:${workspaceId}` : base
 }
 const COLUMN_SORT_FIELDS: Partial<Record<ColumnId, SortField>> = {
-  contact: "name",
+  name: "name",
   phone: "phone",
   email: "email",
-  source: "source",
+  origin: "source",
   lastContact: "updated_at",
 }
 
@@ -163,37 +209,30 @@ function sortFieldForColumn(columnId: ColumnId): SortField | null {
   return COLUMN_SORT_FIELDS[columnId] ?? null
 }
 
-function loadColumnOrder(workspaceId: number | null): Column[] {
-  if (typeof window === "undefined") return DEFAULT_COLUMNS
+/**
+ * Vista que este navegador guardaba antes de V5.15 (localStorage). Sólo se lee
+ * una vez para migrarla al servidor con la regla de columnas nuevas.
+ */
+function readLegacyLayout(workspaceId: number | null): { order: string[] | null; widths: Record<string, string> } {
+  if (typeof window === "undefined") return { order: null, widths: {} }
   try {
-    const saved = window.localStorage.getItem(workspaceStorageKey(COLUMN_ORDER_KEY, workspaceId))
-    if (!saved) return DEFAULT_COLUMNS
-    const ids = JSON.parse(saved) as string[]
-    // Los órdenes guardados antes de que la selección la dibujara DataTable traen "select": se descarta.
-    const ordered: Column[] = ids
-      .map((id): Column | undefined => {
-        const known = DEFAULT_COLUMNS.find((c) => c.id === id)
-        if (known) return known
-        if (typeof id === "string" && id.startsWith("custom:")) {
-          return { id: id as ColumnId, labelKey: id.slice("custom:".length), width: "180px", minWidth: "140px" }
-        }
-        return undefined
-      })
-      .filter((c): c is Column => Boolean(c))
-    const missing = DEFAULT_COLUMNS.filter((c) => !ordered.find((o) => o.id === c.id))
-    return [...ordered, ...missing]
+    const order = window.localStorage.getItem(workspaceStorageKey(COLUMN_ORDER_KEY, workspaceId))
+    const widths = window.localStorage.getItem(workspaceStorageKey(COLUMN_WIDTHS_KEY, workspaceId))
+    return {
+      order: order ? (JSON.parse(order) as string[]) : null,
+      widths: widths ? (JSON.parse(widths) as Record<string, string>) : {},
+    }
   } catch {
-    return DEFAULT_COLUMNS
+    return { order: null, widths: {} }
   }
 }
 
-function loadColumnWidths(workspaceId: number | null): Record<string, string> {
-  if (typeof window === "undefined") return {}
+function clearLegacyLayout(workspaceId: number | null): void {
   try {
-    const saved = window.localStorage.getItem(workspaceStorageKey(COLUMN_WIDTHS_KEY, workspaceId))
-    return saved ? (JSON.parse(saved) as Record<string, string>) : {}
+    window.localStorage.removeItem(workspaceStorageKey(COLUMN_ORDER_KEY, workspaceId))
+    window.localStorage.removeItem(workspaceStorageKey(COLUMN_WIDTHS_KEY, workspaceId))
   } catch {
-    return {}
+    // Sin localStorage no hay nada que limpiar.
   }
 }
 
@@ -205,12 +244,13 @@ function getLastContact(contact: Contact): string {
 }
 
 function exportContactsCsv(contacts: Contact[]): void {
-  const headers = ["Nombre", "Teléfono", "Email", "Fuente", "Último contacto"]
+  const headers = ["Nombre", "Teléfono", "Email", "Origen", "Agente", "Último contacto"]
   const rows = contacts.map((contact) => [
     contact.name,
     contact.phone || "",
     contact.email || "",
-    sourceLabels[contact.source] || contact.source,
+    originLabel(contact.origin, contact.source),
+    contact.conversations?.[0]?.assigned_user_name ?? "",
     getLastContact(contact),
   ])
   const csvContent = [headers, ...rows]
@@ -267,7 +307,10 @@ export function ContactsList({
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [formData, setFormData] = useState<{ name: string; phone: string; email: string; source: string; custom_data: Record<string, unknown> }>({ ...DEFAULT_FORM })
+  const [formData, setFormData] = useState<ContactForm>({ ...DEFAULT_FORM })
+  const { origins: originOptions, channels: originChannels } = useContactOrigins()
+  const canUpdateContacts = usePermission("contacts.update")
+  const canAssignAgent = usePermission("conversations.assign")
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
   const [editingContact, setEditingContact] = useState<Contact | null>(null)
 
@@ -282,15 +325,15 @@ export function ContactsList({
   const [viewerOpen, setViewerOpen] = useState(false)
 
   const [profileOpen, setProfileOpen] = useState(false)
-  const [profileContact, setProfileContact] = useState<Contact | null>(null)
+  const [profileContactId, setProfileContactId] = useState<number | null>(null)
+  // Acciones de la fila: nota rápida (popover) y agregar al embudo (diálogo).
+  const [noteContactId, setNoteContactId] = useState<number | null>(null)
+  const [pipelineContact, setPipelineContact] = useState<Contact | null>(null)
 
   // Extracción de datos desde un PDF. Vive acá y no en el panel de perfil
   // porque ese es de sólo lectura y no recarga el contacto al confirmar.
   const [extractionContact, setExtractionContact] = useState<Contact | null>(null)
 
-  const [deleteContact, setDeleteContact] = useState<Contact | null>(null)
-  const [deleting, setDeleting] = useState(false)
-  const [taskContact, setTaskContact] = useState<Contact | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false)
   const [bulkFieldsOpen, setBulkFieldsOpen] = useState(false)
@@ -301,7 +344,6 @@ export function ContactsList({
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
-  const profileResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const requestControllerRef = useRef<AbortController | null>(null)
   const contactsRef = useRef(contacts)
 
@@ -309,7 +351,7 @@ export function ContactsList({
     contactsRef.current = contacts
   }, [contacts])
 
-  type EditableField = "name" | "phone" | "email" | "source"
+  type EditableField = "name" | "phone" | "email"
   type EditableCellField = EditableField | `custom:${string}`
   const [editingCell, setEditingCell] = useState<{ contactId: number; field: EditableCellField } | null>(null)
 
@@ -318,23 +360,82 @@ export function ContactsList({
       contactFields.map((f) => ({
         id: `custom:${f.key}` as ColumnId,
         labelKey: f.label,
-        width: loadColumnWidths(workspaceId)[`custom:${f.key}`] ?? "180px",
-        minWidth: "140px",
+        width: CUSTOM_COLUMN_WIDTH,
+        minWidth: "130px",
       })),
-    [contactFields, workspaceId],
+    [contactFields],
   )
 
   const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS)
-  const [columnsHydrated, setColumnsHydrated] = useState(false)
+  // Vista y estado del listado guardados en el servidor (por usuario y del workspace).
+  const [tableSettings, setTableSettings] = useState<ContactsTableSettings | null>(null)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const canCustomizeColumns = tableSettings?.can_customize ?? false
+  // Sólo los cambios hechos a mano se guardan (no la carga inicial ni los campos nuevos).
+  const layoutDirtyRef = useRef(false)
+  // La página restaurada sobrevive al "volver a la página 1" que dispara cambiar los criterios.
+  const restoringRef = useRef(false)
+
+  const applyLayout = useCallback((settings: ContactsTableSettings | null, legacy: { order: string[] | null; widths: Record<string, string> }) => {
+    const { order, source } = resolveColumnOrder({
+      user: settings?.user?.order,
+      workspace: settings?.tenant_default?.order,
+      legacy: legacy.order,
+    })
+    const widths = normalizeWidths(
+      source === "user" ? settings?.user?.widths
+        : source === "workspace" ? settings?.tenant_default?.widths
+        : source === "legacy" ? legacy.widths
+        : {},
+    )
+    setColumns(buildColumns(order, widths))
+    return { order, widths, source }
+  }, [])
 
   useEffect(() => {
-    const savedWidths = loadColumnWidths(workspaceId)
-    setColumns(loadColumnOrder(workspaceId).map((column) => ({
-      ...column,
-      width: savedWidths[column.id] ?? column.width,
-    })))
-    setColumnsHydrated(true)
-  }, [workspaceId])
+    let cancelled = false
+    const legacy = readLegacyLayout(workspaceId)
+    getContactsTableSettings()
+      .then((settings) => {
+        if (cancelled) return
+        setTableSettings(settings)
+        const { order, widths, source } = applyLayout(settings, legacy)
+        // La vista vieja de este navegador pasa a ser la del usuario (una sola vez).
+        if (source === "legacy" && settings.can_customize) {
+          void saveMyContactsTableLayout({ order, widths })
+            .then(() => {
+              clearLegacyLayout(workspaceId)
+              setTableSettings((current) => (current ? { ...current, user: { order, widths } } : current))
+            })
+            .catch(() => undefined)
+        }
+
+        const state = settings.list_state
+        if (state) {
+          const urlHasFilters = typeof window !== "undefined"
+            && Array.from(new URLSearchParams(window.location.search).keys()).some(isContactFilterParam)
+          restoringRef.current = true
+          setPerPage(state.per_page)
+          setSortField(state.sort_by as SortField)
+          setSortDirection(state.sort_dir)
+          if (!urlHasFilters) {
+            setPage(state.page)
+            if (state.filters) onFiltersChange(contactFiltersFromParams(new URLSearchParams(state.filters)))
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) applyLayout(null, legacy)
+      })
+      .finally(() => {
+        if (!cancelled) setSettingsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+    // Se lee una vez por workspace; los filtros restaurados no deben re-disparar la carga.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceId, applyLayout])
 
   useEffect(() => {
     if (!contactFieldsLoaded) return
@@ -345,18 +446,66 @@ export function ContactsList({
       )
       const knownIds = new Set(sanitized.map((c) => c.id))
       const additions = customFieldColumns.filter((c) => !knownIds.has(c.id))
-      if (additions.length === 0) {
-        // Keep labels in sync (custom field renames).
-        return sanitized.map((c) => {
-          const next = customFieldColumns.find((cf) => cf.id === c.id)
-          return next ? { ...c, labelKey: next.labelKey } : c
-        })
-      }
-      const actionsIndex = sanitized.findIndex((c) => c.id === "actions")
-      if (actionsIndex === -1) return [...sanitized, ...additions]
-      return [...sanitized.slice(0, actionsIndex), ...additions, ...sanitized.slice(actionsIndex)]
+      const withLabels = sanitized.map((c) => {
+        const next = customFieldColumns.find((cf) => cf.id === c.id)
+        return next ? { ...c, labelKey: next.labelKey } : c
+      })
+      if (additions.length === 0) return withLabels
+      const actionsIndex = withLabels.findIndex((c) => c.id === "actions")
+      if (actionsIndex === -1) return [...withLabels, ...additions]
+      return [...withLabels.slice(0, actionsIndex), ...additions, ...withLabels.slice(actionsIndex)]
     })
   }, [contactFieldsLoaded, customFieldColumns])
+
+  // Guarda la vista propia (orden y anchos) un rato después del último cambio.
+  useEffect(() => {
+    if (!layoutDirtyRef.current || !canCustomizeColumns) return
+    const layout = {
+      order: columns.map((column) => column.id),
+      widths: Object.fromEntries(columns.map((column) => [column.id, column.width])),
+    }
+    const timeout = setTimeout(() => {
+      layoutDirtyRef.current = false
+      saveMyContactsTableLayout(layout)
+        .then(() => setTableSettings((current) => (current ? { ...current, user: layout } : current)))
+        .catch(() => addToast({ type: "error", title: t("contactsPage.columns.saveError") }))
+    }, 700)
+    return () => clearTimeout(timeout)
+  }, [columns, canCustomizeColumns, addToast, t])
+
+  const changeColumns = (update: (current: Column[]) => Column[]): void => {
+    if (!canCustomizeColumns) return
+    layoutDirtyRef.current = true
+    setColumns(update)
+  }
+
+  const currentLayout = () => ({
+    order: columns.map((column) => column.id),
+    widths: Object.fromEntries(columns.map((column) => [column.id, column.width])),
+  })
+
+  const saveAsWorkspaceDefault = async (): Promise<void> => {
+    const layout = currentLayout()
+    try {
+      await saveWorkspaceContactsTableLayout(layout)
+      setTableSettings((current) => (current ? { ...current, tenant_default: layout } : current))
+      addToast({ type: "success", title: t("contactsPage.columns.workspaceSaved") })
+    } catch {
+      addToast({ type: "error", title: t("contactsPage.columns.saveError") })
+    }
+  }
+
+  const backToWorkspaceDefault = async (): Promise<void> => {
+    try {
+      await resetMyContactsTableLayout()
+      const next = tableSettings ? { ...tableSettings, user: null } : null
+      setTableSettings(next)
+      layoutDirtyRef.current = false
+      applyLayout(next, { order: null, widths: {} })
+    } catch {
+      addToast({ type: "error", title: t("contactsPage.columns.saveError") })
+    }
+  }
 
   // Si el campo por el que se estaba ordenando se eliminó, el backend cae a su
   // orden por defecto pero el front seguiría marcando una columna que ya no
@@ -368,30 +517,16 @@ export function ContactsList({
     setSortDirection("desc")
   }, [contactFieldsLoaded, customFieldColumns, sortField])
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !columnsHydrated) return
-    window.localStorage.setItem(
-      workspaceStorageKey(COLUMN_ORDER_KEY, workspaceId),
-      JSON.stringify(columns.map((c) => c.id)),
-    )
-    window.localStorage.setItem(
-      workspaceStorageKey(COLUMN_WIDTHS_KEY, workspaceId),
-      JSON.stringify(Object.fromEntries(columns.map((column) => [column.id, column.width]))),
-    )
-  }, [columns, columnsHydrated, workspaceId])
-
   const columnLabel = (column: Column) =>
     column.id === "tags"
       ? "Etiquetas"
       : column.id.startsWith("custom:")
-        ? capitalize(column.labelKey)
+        // El nombre vivo del campo (los fijos pueden estar renombrados); la clave sólo mientras cargan.
+        ? capitalize(contactFields.find((field) => `custom:${field.key}` === column.id)?.label ?? column.labelKey)
         : t(column.labelKey)
 
   const resetColumnWidths = (): void => {
-    setColumns((current) => current.map((column) => {
-      const defaultColumn = DEFAULT_COLUMNS.find((item) => item.id === column.id)
-      return defaultColumn ? { ...column, width: defaultColumn.width } : { ...column, width: "180px" }
-    }))
+    changeColumns((current) => current.map((column) => ({ ...column, width: defaultWidth(column.id) })))
   }
 
   const sortedColumn = columns.find((column) => sortFieldForColumn(column.id) === sortField)
@@ -404,10 +539,30 @@ export function ContactsList({
     setSortDirection(direction)
   }
 
+  const handleOriginChange = (contact: Contact, choice: OriginChoice): void => {
+    const previous = { origin: contact.origin, origin_channel_id: contact.origin_channel_id, contact_origin_id: contact.contact_origin_id, source: contact.source }
+    const channel = choice.origin_channel_id ? originChannels.find((item) => item.id === choice.origin_channel_id) : null
+    const manual = choice.contact_origin_id ? originOptions.find((item) => item.id === choice.contact_origin_id) : null
+    const origin: ContactOriginValue | null = channel
+      ? { kind: "channel", id: channel.id, name: channel.name, channel_type: channel.channel_type }
+      : manual ? { kind: manual.kind, id: manual.id, name: manual.name, channel_type: null } : null
+    setContacts((prev) => prev.map((c) => (c.id === contact.id ? { ...c, ...choice, origin } : c)))
+    saveAutosave({ id: contact.id, updates: choice, rollback: previous })
+  }
+
+  const handleAgentAssigned = (contactId: number, user: { id: number; name: string }): void => {
+    setContacts((prev) => prev.map((contact) => {
+      if (contact.id !== contactId || !contact.conversations?.[0]) return contact
+      const [latest, ...rest] = contact.conversations
+      return { ...contact, conversations: [{ ...latest, assigned_to: user.id, assigned_user_name: user.name }, ...rest] }
+    }))
+  }
+
   const { save: saveAutosave } = useAutosave<{ id: number; updates: ContactUpdate; rollback: Partial<Contact> }>({
     onSave: async ({ id, updates }) => {
       const updated = await updateContact(id, updates)
-      setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)))
+      // La edición no cambia las conversaciones: se conservan las que ya muestra la fila.
+      setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated, conversations: c.conversations } : c)))
     },
     onError: ({ id, rollback }) => {
       setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...rollback } : c)))
@@ -511,23 +666,59 @@ export function ContactsList({
     onContactsChanged?.()
   }
 
+  const listCriteriaRef = useRef(listCriteria)
   useEffect(() => {
+    if (listCriteriaRef.current === listCriteria) return
+    listCriteriaRef.current = listCriteria
+    // Al restaurar lo guardado, los criterios cambian junto con la página: no se vuelve a la 1.
+    if (restoringRef.current) {
+      restoringRef.current = false
+      return
+    }
     setPage(1)
   }, [listCriteria])
 
   useEffect(() => {
+    if (!settingsLoaded) return
     const timeout = setTimeout(() => void fetchContacts(), 300)
     return () => {
       clearTimeout(timeout)
       requestControllerRef.current?.abort()
     }
-  }, [fetchContacts])
+  }, [fetchContacts, settingsLoaded])
 
-  useEffect(() => {
-    return () => {
-      if (profileResetRef.current) clearTimeout(profileResetRef.current)
-    }
+  // Página, tamaño, orden y filtros se recuerdan por usuario (al volver o actualizar, queda ahí).
+  // Se compara el texto de los filtros, no el objeto: si no, cada render reinicia la espera.
+  const filtersKey = contactFiltersToParams(filters).toString()
+  const pendingListStateRef = useRef<Parameters<typeof saveContactsListState>[0] | null>(null)
+  const flushListState = useCallback(() => {
+    const pending = pendingListStateRef.current
+    if (!pending) return
+    pendingListStateRef.current = null
+    void saveContactsListState(pending).catch(() => undefined)
   }, [])
+  useEffect(() => {
+    if (!settingsLoaded) return
+    pendingListStateRef.current = {
+      per_page: perPage,
+      page,
+      sort_by: sortField,
+      sort_dir: sortDirection,
+      filters: filtersKey || null,
+    }
+    const timeout = setTimeout(() => {
+      restoringRef.current = false
+      flushListState()
+    }, 800)
+    return () => clearTimeout(timeout)
+  }, [settingsLoaded, perPage, page, sortField, sortDirection, filtersKey, flushListState])
+  // Si se sale de Contactos antes de que venza la espera, se guarda igual.
+  useEffect(() => flushListState, [flushListState])
+
+  // Si la página guardada ya no existe (se borraron contactos o cambió el filtro), se va a la última.
+  useEffect(() => {
+    if (!loading && paginationMeta.last_page > 0 && page > paginationMeta.last_page) setPage(paginationMeta.last_page)
+  }, [loading, page, paginationMeta.last_page])
 
   // Listen to compact header events
   useEffect(() => {
@@ -573,7 +764,7 @@ export function ContactsList({
           name: formData.name.trim(),
           phone: formData.phone.trim() || null,
           email: formData.email.trim() || null,
-          source: formData.source,
+          ...originPayload(formData.origin),
           custom_data: formData.custom_data ?? {},
         }),
       })
@@ -609,48 +800,22 @@ export function ContactsList({
       name: contact.name,
       phone: contact.phone || "",
       email: contact.email || "",
-      source: contact.source || "manual",
+      origin: originFormValue(contact),
       custom_data: (contact.custom_data as Record<string, unknown>) ?? {},
     })
     setFormErrors({})
     setDialogOpen(true)
   }
 
+  /** "Ver perfil": el mismo panel ancho que desde el chat. */
   const openProfileSheet = (contact: Contact) => {
-    if (profileResetRef.current) clearTimeout(profileResetRef.current)
-    setProfileContact(contact)
-    requestAnimationFrame(() => setProfileOpen(true))
-  }
-
-  const handleProfileOpenChange = (open: boolean) => {
-    setProfileOpen(open)
-    if (!open) {
-      if (profileResetRef.current) clearTimeout(profileResetRef.current)
-      profileResetRef.current = setTimeout(() => setProfileContact(null), 300)
-    }
+    setProfileContactId(contact.id)
+    setProfileOpen(true)
   }
 
   const openContactConversation = (contact: Contact) => {
     const conversationId = contact.conversations?.[0]?.id
     if (conversationId) router.push(`/chats?chat=${conversationId}`)
-  }
-
-  const handleDeleteContact = async () => {
-    if (!deleteContact) return
-    setDeleting(true)
-    try {
-      const response = await fetch(`/api/contacts/${deleteContact.id}`, {
-        method: "DELETE",
-        headers: workspaceHeaders(),
-      })
-      if (!response.ok) throw new Error(String(response.status))
-      setDeleteContact(null)
-      refreshAfterChange()
-    } catch {
-      addToast({ type: "error", title: "No se pudo eliminar el contacto", description: "Intentá de nuevo en unos segundos." })
-    } finally {
-      setDeleting(false)
-    }
   }
 
   const handleBulkDelete = async () => {
@@ -691,27 +856,17 @@ export function ContactsList({
 
   const updateContactTags = (contactId: number, tags: Tag[]): void => {
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, tags } : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? { ...prev, tags } : prev))
   }
 
   const updateContactOpportunities = (contactId: number, update: OpportunitiesUpdate): void => {
     const apply = <T extends Contact>(contact: T): T => ({ ...contact, opportunities: update(contact.opportunities ?? []) })
     setContacts((prev) => prev.map((contact) => (contact.id === contactId ? apply(contact) : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? apply(prev) : prev))
   }
 
-  const updateContactAvatar = (contactId: number, avatar: ContactAvatarPayload): void => {
-    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, ...avatar } : contact)))
-    setProfileContact((prev) => (prev?.id === contactId ? { ...prev, ...avatar } : prev))
+  /** Bloqueo hecho desde el perfil: la fila muestra el badge sin recargar. */
+  const updateContactBlocked = (contactId: number, blockedAt: string | null): void => {
+    setContacts((prev) => prev.map((contact) => (contact.id === contactId ? { ...contact, blocked_at: blockedAt } : contact)))
   }
-
-  const { toggleBlock, canBlock, pending: blockPending, dialog: blockDialog } = useBlockContact({
-    onChanged: (updated) => {
-      const blockedAt = updated.blocked_at ?? null
-      setContacts((prev) => prev.map((contact) => (contact.id === updated.id ? { ...contact, blocked_at: blockedAt } : contact)))
-      setProfileContact((prev) => (prev?.id === updated.id ? { ...prev, blocked_at: blockedAt } : prev))
-    },
-  })
 
   const filteredContacts = contacts
   const isInitialLoading = loading && contacts.length === 0 && !error
@@ -722,7 +877,7 @@ export function ContactsList({
 
   const renderCell = (contact: Contact, columnId: ColumnId): React.ReactNode => {
     switch (columnId) {
-      case "contact":
+      case "name":
         return (
           <div className="flex items-center gap-3">
             <button
@@ -808,31 +963,30 @@ export function ContactsList({
             }
           />
         )
-      case "source":
+      case "origin":
         return (
-          <EditableCell
-            type="select"
-            value={contact.source}
-            options={[
-              { value: "manual", label: "Manual" },
-              { value: "whatsapp", label: "WhatsApp" },
-              { value: "instagram", label: "Instagram" },
-              { value: "facebook", label: "Facebook" },
-            ]}
-            isEditing={editingCell?.contactId === contact.id && editingCell?.field === "source"}
-            onEditStart={() => setEditingCell({ contactId: contact.id, field: "source" })}
-            onCancel={() => setEditingCell(null)}
-            onSave={(val) => handleCellSave(contact, "source", val)}
-            renderDisplay={(val) => (
-              <Badge
-                className={channelChipClass(val)}
-                variant="outline"
-              >
-                {sourceLabels[val] || val}
-              </Badge>
-            )}
+          <ContactOriginCell
+            origin={contact.origin}
+            otherChannels={contact.other_channels}
+            source={contact.source}
+            canEdit={canUpdateContacts}
+            onChange={(choice) => handleOriginChange(contact, choice)}
           />
         )
+      case "agent": {
+        const latest = contact.conversations?.[0]
+        return (
+          <ContactAgentCell
+            contactName={contact.name}
+            conversationId={latest?.id ?? null}
+            channelId={latest?.channel_id ?? null}
+            agentId={latest?.assigned_to ?? null}
+            agentName={latest?.assigned_user_name ?? null}
+            canAssign={canAssignAgent}
+            onAssigned={(user) => handleAgentAssigned(contact.id, user)}
+          />
+        )
+      }
       case "tags":
         return (
           <div className="flex items-center gap-2">
@@ -862,68 +1016,87 @@ export function ContactsList({
         const telHref = contact.phone ? `tel:${contact.phone.replace(/[^\d+]/g, "")}` : undefined
         const mailHref = contact.email ? `mailto:${contact.email}` : undefined
         const conversationId = contact.conversations?.[0]?.id
+        // Íconos con tooltip, siempre en el mismo orden: nota | chat | mail | llamar | perfil | agenda | embudo.
+        const iconButton = "h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+        const withTip = (label: string, node: React.ReactNode) => (
+          <Tooltip>
+            <TooltipTrigger asChild>{node}</TooltipTrigger>
+            <TooltipContent side="top">{label}</TooltipContent>
+          </Tooltip>
+        )
         return (
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              asChild={!!telHref}
-              variant="ghost"
-              size="sm"
-              disabled={!telHref}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={contact.phone || "Sin teléfono"}
-              aria-label={telHref ? `Llamar a ${contact.name}` : "Sin teléfono"}
-            >
-              {telHref ? <a href={telHref}><Phone className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Phone className="w-3.5 h-3.5" aria-hidden="true" />}
-            </Button>
-            <Button
-              asChild={!!mailHref}
-              variant="ghost"
-              size="sm"
-              disabled={!mailHref}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={contact.email || "Sin email"}
-              aria-label={mailHref ? `Escribir a ${contact.name}` : "Sin email"}
-            >
-              {mailHref ? <a href={mailHref} aria-label={`Escribir a ${contact.name}`}><Mail className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!conversationId}
-              onClick={() => conversationId && router.push(`/chats?chat=${conversationId}`)}
-              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-              title={conversationId ? "Abrir conversación" : "Sin conversación"}
-              aria-label={conversationId ? `Abrir conversación con ${contact.name}` : "Sin conversación"}
-            >
-              <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            </Button>
+          <div className="flex items-center justify-end gap-0.5" role="group" aria-label={`Acciones para ${contact.name}`}>
+            <Popover open={noteContactId === contact.id} onOpenChange={(open) => setNoteContactId(open ? contact.id : null)}>
+              {withTip("Agregar nota", (
+                <PopoverTrigger asChild>
+                  <Button variant="ghost" size="sm" className={iconButton} aria-label={`Agregar nota a ${contact.name}`}>
+                    <StickyNote className="w-3.5 h-3.5" aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+              ))}
+              <PopoverContent align="end" className="w-80">
+                <p className="mb-2 text-sm font-medium">Nota para {contact.name}</p>
+                <AddNoteForm
+                  contactId={contact.id}
+                  autoFocus
+                  onCreated={() => {
+                    setNoteContactId(null)
+                    addToast({ type: "success", title: "Nota agregada", description: contact.name })
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+            {withTip(conversationId ? "Ir al chat" : "Sin conversación", (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!conversationId}
+                onClick={() => conversationId && router.push(`/chats?chat=${conversationId}`)}
+                className={iconButton}
+                aria-label={conversationId ? `Ir al chat con ${contact.name}` : "Sin conversación"}
+              >
+                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            {withTip(contact.email ? `Enviar mail a ${contact.email}` : "Sin email", (
+              <Button asChild={!!mailHref} variant="ghost" size="sm" disabled={!mailHref} className={iconButton} aria-label={mailHref ? `Enviar mail a ${contact.name}` : "Sin email"}>
+                {mailHref ? <a href={mailHref}><Mail className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
+              </Button>
+            ))}
+            {withTip(contact.phone ? `Llamar al ${contact.phone}` : "Sin teléfono", (
+              <Button asChild={!!telHref} variant="ghost" size="sm" disabled={!telHref} className={iconButton} aria-label={telHref ? `Llamar a ${contact.name}` : "Sin teléfono"}>
+                {telHref ? <a href={telHref}><Phone className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Phone className="w-3.5 h-3.5" aria-hidden="true" />}
+              </Button>
+            ))}
+            {withTip("Ver perfil", (
+              <Button variant="ghost" size="sm" className={iconButton} onClick={() => openProfileSheet(contact)} aria-label={`Ver perfil de ${contact.name}`}>
+                <UserRound className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            <AgendaMenu
+              relation={{ type: "contact", id: contact.id, label: contact.name }}
+              trigger={
+                <Button variant="ghost" size="sm" className={iconButton} title="Agenda: tarea, reunión o turno" aria-label={`Agenda para ${contact.name}`}>
+                  <CalendarDays className="w-3.5 h-3.5" aria-hidden="true" />
+                </Button>
+              }
+            />
+            {canBulkStage && withTip("Agregar a pipeline", (
+              <Button variant="ghost" size="sm" className={iconButton} onClick={() => setPipelineContact(contact)} aria-label={`Agregar a ${contact.name} a un pipeline`}>
+                <KanbanSquare className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+            ))}
+            {/* Editar y extraer datos quedan en "⋯". Bloquear y eliminar viven sólo en el perfil. */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground" aria-label={`Acciones para ${contact.name}`}>
+                <Button variant="ghost" size="sm" className={iconButton} aria-label={`Más acciones para ${contact.name}`}>
                   <MoreVertical className="w-3.5 h-3.5" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => openProfileSheet(contact)}>Ver perfil</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => openEditDialog(contact)}>Editar</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setExtractionContact(contact)}>
                   Extraer datos de un PDF
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setTaskContact(contact)}>Crear tarea</DropdownMenuItem>
-                {canBlock && (
-                  <DropdownMenuItem
-                    className={contact.blocked_at ? undefined : "text-destructive focus:text-destructive"}
-                    disabled={blockPending}
-                    onSelect={() => toggleBlock(contact)}
-                  >
-                    {contact.blocked_at ? "Desbloquear" : "Bloquear"}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => setDeleteContact(contact)}
-                >
-                  Eliminar
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -979,7 +1152,7 @@ export function ContactsList({
 
             // Tipos que despliegan portales (Select/Radix) o múltiples controles no
             // deben cerrarse en blur, porque interactuar con el portal dispara blur.
-            const usesPortal = field.type === "select" || field.type === "multi_select"
+            const usesPortal = field.type === "select" || field.type === "multi_select" || field.options?.picker === "zone" || field.options?.picker === "city"
             return (
               <div
                 onBlur={(e) => {
@@ -1076,11 +1249,25 @@ export function ContactsList({
       sortable: columnSortField !== null,
       // "Último contacto" ordena por updated_at: lo útil primero es lo más reciente.
       defaultSortDirection: columnSortField === "updated_at" ? "desc" : "asc",
-      draggable: true,
+      // Nombre fijo a la izquierda y Acciones a la derecha; el resto se mueve si el rol lo permite.
+      draggable: canCustomizeColumns && column.id !== "actions" && column.id !== "name",
+      resizable: canCustomizeColumns && column.id !== "actions",
       width: column.width,
       minWidth: column.minWidth,
       maxWidth: COLUMN_MAX_WIDTH,
       align: column.id === "actions" ? "right" : undefined,
+      // Acciones pegadas a la derecha al desplazar la tabla en horizontal (con el fondo de la fila).
+      ...(column.id === "actions"
+        ? {
+            className: "sticky right-0 z-[1] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)] group-hover/row:bg-muted group-data-[state=selected]/row:bg-muted",
+            headerClassName: "sticky right-0 z-[2] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)]",
+          }
+        : column.id === "name"
+          ? {
+              className: "sticky left-0 z-[1] bg-background shadow-[6px_0_6px_-6px_rgba(0,0,0,0.18)] group-hover/row:bg-muted group-data-[state=selected]/row:bg-muted",
+              headerClassName: "sticky left-0 z-[2] bg-background shadow-[6px_0_6px_-6px_rgba(0,0,0,0.18)]",
+            }
+          : {}),
     }
   })
 
@@ -1092,9 +1279,18 @@ export function ContactsList({
   }
 
   // "Restablecer anchos" sólo tiene sentido si alguien cambió alguno.
-  const widthsCustomized = columns.some((column) => (
-    column.width !== (DEFAULT_COLUMNS.find((item) => item.id === column.id)?.width ?? "180px")
-  ))
+  const widthsCustomized = columns.some((column) => column.width !== defaultWidth(column.id))
+  const hasOwnLayout = Boolean(tableSettings?.user)
+  // "Saltar a" se adapta al orden: letras para textos, fecha para fechas, si no sólo página.
+  const jumpMode: JumpMode = (() => {
+    if (sortField === "updated_at") return "date"
+    if (sortField === "name" || sortField === "phone" || sortField === "email" || sortField === "source") return "letter"
+    const field = contactFields.find((item) => `custom:${item.key}` === sortField)
+    if (field?.type === "date") return "date"
+    if (field && ["text", "email", "phone", "select", "url"].includes(field.type)) return "letter"
+    return "page"
+  })()
+  const canSetWorkspaceDefault = tableSettings?.can_set_default ?? false
 
   const emptyState = (
     <>
@@ -1151,19 +1347,54 @@ export function ContactsList({
         onPageSizeChange={setPerPage}
         disabled={loading}
         actions={
-          // Los anchos de columna sólo existen en la tabla de md en adelante.
-          widthsCustomized ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="hidden gap-2 text-muted-foreground md:inline-flex"
-              onClick={resetColumnWidths}
-              title={t("dataTable.resetWidthsHint")}
-            >
-              <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              {t("dataTable.resetWidths")}
-            </Button>
-          ) : null
+          <>
+          <ContactsJumpTo
+            mode={jumpMode}
+            sortLabel={sortedColumn ? columnLabel(sortedColumn) : null}
+            criteria={listCriteria}
+            page={paginationMeta.current_page}
+            pageCount={paginationMeta.last_page}
+            onPageChange={setPage}
+            disabled={loading}
+          />
+          {/* Las columnas sólo existen en la tabla de md en adelante. */}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="hidden gap-2 text-muted-foreground md:inline-flex">
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                {t("contactsPage.columns.menu")}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                {!canCustomizeColumns
+                  ? t("contactsPage.columns.noPermission")
+                  : hasOwnLayout
+                    ? t("contactsPage.columns.usingOwn")
+                    : t("contactsPage.columns.usingWorkspace")}
+              </DropdownMenuLabel>
+              {canSetWorkspaceDefault && (
+                <DropdownMenuItem onSelect={() => void saveAsWorkspaceDefault()}>
+                  {t("contactsPage.columns.saveWorkspace")}
+                </DropdownMenuItem>
+              )}
+              {hasOwnLayout && (
+                <DropdownMenuItem onSelect={() => void backToWorkspaceDefault()}>
+                  {t("contactsPage.columns.backToWorkspace")}
+                </DropdownMenuItem>
+              )}
+              {canCustomizeColumns && widthsCustomized && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={resetColumnWidths} className="gap-2">
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    {t("dataTable.resetWidths")}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          </>
         }
       />
 
@@ -1373,9 +1604,8 @@ export function ContactsList({
 
                   <div className="mt-4 flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
-                      <Badge className={channelChipClass(contact.source)} variant="outline">
-                        {sourceLabels[contact.source] || contact.source}
-                      </Badge>
+                      <OriginBadge origin={contact.origin} source={contact.source} />
+                      <AlsoInChannels channels={contact.other_channels} className="max-w-[40%]" />
                       <span className="truncate text-xs text-muted-foreground">{getLastContact(contact)}</span>
                     </div>
                     <Button
@@ -1427,11 +1657,16 @@ export function ContactsList({
               "group/row transition-opacity duration-200 motion-reduce:transition-none",
               !matchesStageKeys(contact.opportunities, filters.stages) && "opacity-50",
             )}
-            reorderable
-            onColumnOrderChange={(orderedIds) => setColumns((current) => orderedIds
-              .map((id) => current.find((column) => column.id === id))
-              .filter((column): column is Column => Boolean(column)))}
-            onColumnResize={(columnId, width) => setColumns((current) => current.map((column) => (
+            reorderable={canCustomizeColumns}
+            onColumnOrderChange={(orderedIds) => changeColumns((current) => {
+              const ordered = orderedIds
+                .map((id) => current.find((column) => column.id === id))
+                .filter((column): column is Column => Boolean(column))
+              // "Nombre" queda primera (fija a la izquierda) y "Acciones" última (fija a la derecha).
+              const middle = ordered.filter((column) => column.id !== "actions" && column.id !== "name")
+              return [...ordered.filter((column) => column.id === "name"), ...middle, ...ordered.filter((column) => column.id === "actions")]
+            })}
+            onColumnResize={(columnId, width) => changeColumns((current) => current.map((column) => (
               column.id === columnId ? { ...column, width: `${width}px` } : column
             )))}
           />
@@ -1508,16 +1743,19 @@ export function ContactsList({
               {formErrors.email && <p className="text-xs text-destructive">{formErrors.email}</p>}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="source">Fuente</Label>
-              <Select value={formData.source} onValueChange={(value) => setFormData({ ...formData, source: value })}>
-                <SelectTrigger>
+              <Label htmlFor="origin">Origen</Label>
+              <Select value={formData.origin || "__default__"} onValueChange={(value) => setFormData({ ...formData, origin: value === "__default__" ? "" : value })}>
+                <SelectTrigger id="origin">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="manual">Manual</SelectItem>
-                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                  <SelectItem value="instagram">Instagram</SelectItem>
-                  <SelectItem value="facebook">Facebook</SelectItem>
+                  <SelectItem value="__default__">{editingContact ? originLabel(editingContact.origin, editingContact.source) : "Manual"}</SelectItem>
+                  {originChannels.map((channel) => (
+                    <SelectItem key={`c${channel.id}`} value={`c:${channel.id}`}>{channel.name}</SelectItem>
+                  ))}
+                  {originOptions.map((origin) => (
+                    <SelectItem key={`o${origin.id}`} value={`o:${origin.id}`}>{origin.name}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -1552,153 +1790,30 @@ export function ContactsList({
         </DialogContent>
       </Dialog>
 
-      {/* Sheet Ver Perfil */}
-      <Sheet open={profileOpen} onOpenChange={handleProfileOpenChange}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>Perfil del contacto</SheetTitle>
-          </SheetHeader>
-          {profileContact && (
-            <div className="mt-6 space-y-6">
-              <div className="flex items-center gap-4">
-                <ContactAvatar
-                  contactId={profileContact.id}
-                  name={profileContact.name}
-                  imageUrl={profileContact.avatar_url}
-                  className="w-16 h-16"
-                  fallbackClassName="text-xl font-bold"
-                />
-                <div>
-                  <h3 className="text-lg font-semibold">{profileContact.name}</h3>
-                  {profileContact.blocked_at && (
-                    <Badge variant="destructive" className="mr-1.5">Bloqueado</Badge>
-                  )}
-                  <Badge className={channelChipClass(profileContact.source)} variant="outline">
-                    {sourceLabels[profileContact.source] || profileContact.source}
-                  </Badge>
-                </div>
-              </div>
-              <ContactAvatarActions
-                contactId={profileContact.id}
-                avatarUrl={profileContact.avatar_url}
-                avatarSource={profileContact.avatar_source}
-                onChange={(avatar) => updateContactAvatar(profileContact.id, avatar)}
-              />
-              <Separator />
-              <div className="space-y-4">
-                <div className="flex items-center gap-3">
-                  <Phone className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Teléfono</p>
-                    <p className="text-sm">{profileContact.phone || "No registrado"}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Mail className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Email</p>
-                    <p className="text-sm">{profileContact.email || "No registrado"}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Hash className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">ID</p>
-                    <p className="text-sm">{profileContact.id}</p>
-                  </div>
-                </div>
-                <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-                  <p className="text-xs text-muted-foreground">Etiquetas</p>
-                  <TagPicker
-                    target="contact"
-                    targetId={profileContact.id}
-                    value={profileContact.tags || []}
-                    onChange={(tags) => updateContactTags(profileContact.id, tags)}
-                    buttonLabel="Gestionar etiquetas"
-                  />
-                </div>
-                <ContactOpportunitiesSection
-                  key={profileContact.id}
-                  contact={profileContact}
-                  opportunities={profileContact.opportunities ?? []}
-                  onChange={(update) => updateContactOpportunities(profileContact.id, update)}
-                  onSaved={onContactsChanged}
-                />
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Creado</p>
-                    <p className="text-sm">{format(new Date(profileContact.created_at), "dd/MM/yyyy HH:mm", { locale: es })}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Calendar className="w-4 h-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Última actualización</p>
-                    <p className="text-sm">{format(new Date(profileContact.updated_at), "dd/MM/yyyy HH:mm", { locale: es })}</p>
-                  </div>
-                </div>
-              </div>
-              {profileContact.conversations && profileContact.conversations.length > 0 && (
-                <>
-                  <Separator />
-                  <div>
-                    <h4 className="text-sm font-medium mb-3">Última conversación</h4>
-                    <div className="rounded-lg border p-3">
-                      <p className="text-xs text-muted-foreground mb-1">
-                        {format(new Date(profileContact.conversations[0].last_message_at), "dd/MM/yyyy HH:mm", { locale: es })}
-                      </p>
-                      <p className="text-sm">{profileContact.conversations[0].last_message_content}</p>
-                    </div>
-                  </div>
-                </>
-              )}
-              <Separator />
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => {
-                  setProfileOpen(false)
-                  setTimeout(() => openEditDialog(profileContact), 300)
-                }}>Editar</Button>
-                {canBlock && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={cn("flex-1", !profileContact.blocked_at && "text-destructive hover:text-destructive")}
-                    disabled={blockPending}
-                    onClick={() => toggleBlock(profileContact)}
-                  >
-                    {blockPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                    {profileContact.blocked_at ? "Desbloquear" : "Bloquear"}
-                  </Button>
-                )}
-                <Button variant="destructive" size="sm" className="flex-1" onClick={() => {
-                  setProfileOpen(false)
-                  setTimeout(() => setDeleteContact(profileContact), 300)
-                }}>Eliminar</Button>
-              </div>
-            </div>
-          )}
-        </SheetContent>
-      </Sheet>
+      {/* Perfil del contacto: el mismo panel ancho que desde Chats (bloquear/eliminar viven ahí). */}
+      <ContactProfileDrawer
+        contactId={profileContactId}
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        onBlockedChange={updateContactBlocked}
+        onDeleted={() => {
+          setProfileOpen(false)
+          refreshAfterChange()
+        }}
+        onChanged={refreshAfterChange}
+      />
 
-      {taskContact ? (
-        <NewTaskModal
-          key={taskContact.id}
-          open
-          onOpenChange={(open) => {
-            if (!open) setTaskContact(null)
-          }}
-          // El modal ya crea la tarea contra la API y muestra el toast "Tarea creada".
-          onCreateTask={() => setTaskContact(null)}
-          prefilledData={{
-            name: `Seguimiento: ${taskContact.name}`,
-            relationType: "contact",
-            relationId: String(taskContact.id),
-            relationLabel: taskContact.name,
-            lockRelation: true,
-          }}
-        />
-      ) : null}
+      <ContactPipelineDialog
+        contact={pipelineContact}
+        open={pipelineContact !== null}
+        onOpenChange={(open) => {
+          if (!open) setPipelineContact(null)
+        }}
+        onSaved={() => {
+          setPipelineContact(null)
+          refreshAfterChange()
+        }}
+      />
 
       {/* Dialog Importar CSV */}
       {importOpen ? (
@@ -1738,35 +1853,6 @@ export function ContactsList({
         </AlertDialogContent>
       </AlertDialog>
 
-      {blockDialog}
-
-      {/* AlertDialog Eliminar */}
-      <AlertDialog open={!!deleteContact} onOpenChange={(open) => { if (!open && !deleting) setDeleteContact(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Eliminar contacto</AlertDialogTitle>
-            <AlertDialogDescription>
-              ¿Estás seguro de que querés eliminar a{" "}
-              <span className="font-medium text-foreground">{deleteContact?.name}</span>? Esta acción no se puede deshacer.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(event) => {
-                // Mantiene el diálogo abierto hasta que termine el borrado.
-                event.preventDefault()
-                void handleDeleteContact()
-              }}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Eliminar
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

@@ -241,7 +241,8 @@ class ExtractionSchemaBuilder
      */
     private function choices(ContactField $field): array
     {
-        $choices = $field->options['choices'] ?? [];
+        // Las opciones desactivadas (de fábrica) no se le ofrecen a la IA.
+        $choices = FixedFieldChoices::active($field);
 
         return is_array($choices) ? array_values(array_filter($choices, 'is_string')) : [];
     }

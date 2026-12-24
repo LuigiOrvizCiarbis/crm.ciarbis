@@ -14,17 +14,18 @@ use App\Models\User;
 class ConversationStageService
 {
     /** Ubica un chat sin oportunidad en el pipeline predeterminado abriéndole una. */
-    public function assign(Conversation $conversation, PipelineStage $stage, ?float $value): void
+    public function assign(Conversation $conversation, PipelineStage $stage, ?float $value, ?string $currency = null, ?string $title = null): void
     {
         Opportunity::create([
             'conversation_id' => $conversation->id,
             'contact_id' => $conversation->contact_id,
             'pipeline_id' => $stage->pipeline_id,
             'pipeline_stage_id' => $stage->id,
-            'title' => 'Oportunidad - '.($conversation->contact?->name ?? 'Sin nombre'),
+            'title' => $title ?: 'Oportunidad - '.($conversation->contact?->name ?? 'Sin nombre'),
             'status' => 'open',
             'source_type' => 'conversation',
             'value' => $value,
+            'currency' => $currency ?? Opportunity::DEFAULT_CURRENCY,
         ]);
     }
 

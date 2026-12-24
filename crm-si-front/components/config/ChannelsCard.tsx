@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AlertCircle, Bot, BotOff, Check, Clock3, Loader2, MessageSquare, Pencil, RefreshCw, Unplug, UserCog, Wifi, WifiOff, X } from "lucide-react"
+import { AlertCircle, Bot, BotOff, Check, Clock3, Loader2, MessageSquare, Pencil, RefreshCw, Unplug, UserCog, UsersRound, Wifi, WifiOff, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ChannelAccessDialog } from "@/components/chat/ChannelAccessDialog"
 import { ChannelHandoffDialog } from "@/components/chat/ChannelHandoffDialog"
 import { PlatformIcon } from "@/components/chat/PlatformIcon"
 import { ChannelType, channelTypeToFilterType, getChannelDisplayName } from "@/data/enums"
@@ -72,7 +73,8 @@ export function ChannelsCard() {
   const isAdmin = useIsAdmin()
   const canUpdate = usePermission("channels.update")
   const canDisconnect = usePermission("channels.disconnect")
-  const visible = isAdmin || canUpdate || canDisconnect
+  const canManageAccess = usePermission("channels.manage_users")
+  const visible = isAdmin || canUpdate || canDisconnect || canManageAccess
   const { t, language } = useTranslation()
   const { addToast } = useToast()
   const [rows, setRows] = useState<Row[]>([])
@@ -86,6 +88,7 @@ export function ChannelsCard() {
   const [disconnectTarget, setDisconnectTarget] = useState<Channel | null>(null)
   const [disconnecting, setDisconnecting] = useState(false)
   const [handoffTarget, setHandoffTarget] = useState<Channel | null>(null)
+  const [accessTarget, setAccessTarget] = useState<Channel | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   // Al cerrar la edición el input se desmonta y el foco caería en <body>:
   // lo devolvemos a la fila del canal.
@@ -304,6 +307,7 @@ export function ChannelsCard() {
       onStartEdit={canUpdate && connectedRow ? () => startEditing(channel) : undefined}
       onSubmitEdit={() => void submitEditing(channel.id)}
       onCancelEdit={cancelEditing}
+      onOpenAccess={canManageAccess && connectedRow ? () => setAccessTarget(channel) : undefined}
       onOpenHandoff={canUpdate && connectedRow && channel.type === ChannelType.WHATSAPP ? () => setHandoffTarget(channel) : undefined}
       onSyncMail={canUpdate && connectedRow && channel.type === ChannelType.MAIL ? () => void syncMail(channel.id) : undefined}
       syncingMail={syncingId === channel.id}
@@ -386,6 +390,15 @@ export function ChannelsCard() {
           onSave={saveHandoffSettings}
         />
       )}
+
+      {canManageAccess && (
+        <ChannelAccessDialog
+          edit
+          channel={accessTarget && { id: accessTarget.id, name: accessTarget.name, type: accessTarget.type, created: false }}
+          // Recarga para que la fila muestre el responsable nuevo.
+          onClose={() => { setAccessTarget(null); void load() }}
+        />
+      )}
     </SettingsBlock>
   )
 }
@@ -398,6 +411,8 @@ interface ChannelRowProps {
   onStartEdit?: () => void
   onSubmitEdit: () => void
   onCancelEdit: () => void
+  /** Quién ve el canal y su responsable (Owner y Admin, permiso channels.manage_users). */
+  onOpenAccess?: () => void
   onOpenHandoff?: () => void
   onSyncMail?: () => void
   syncingMail: boolean
@@ -414,7 +429,7 @@ interface ChannelRowProps {
   t: T
 }
 
-function ChannelRow({ row, editing, draftName, onDraftChange, onStartEdit, onSubmitEdit, onCancelEdit, onOpenHandoff, onSyncMail, syncingMail, onDisconnect, onToggleAi, aiPending, tenantAiStatus, onRetry, onRetryHistory, onRefresh, onReconnect, language, t }: ChannelRowProps) {
+function ChannelRow({ row, editing, draftName, onDraftChange, onStartEdit, onSubmitEdit, onCancelEdit, onOpenAccess, onOpenHandoff, onSyncMail, syncingMail, onDisconnect, onToggleAi, aiPending, tenantAiStatus, onRetry, onRetryHistory, onRefresh, onReconnect, language, t }: ChannelRowProps) {
   const { channel } = row
   const sync = row.data
   const connected = isChannelConnected(channel)
@@ -484,6 +499,9 @@ function ChannelRow({ row, editing, draftName, onDraftChange, onStartEdit, onSub
             )}
             {onStartEdit && (
               <button type="button" aria-label={t("chats.renameChannel")} title={t("chats.renameChannel")} className={ACTION_CLASS} onClick={onStartEdit}><Pencil className="size-4" /></button>
+            )}
+            {onOpenAccess && (
+              <button type="button" aria-label={t("settings.channelsCard.whoSees", { name })} title={t("settings.channelsCard.whoSees", { name })} className={ACTION_CLASS} onClick={onOpenAccess}><UsersRound className="size-4" /></button>
             )}
             {onOpenHandoff && (
               <button type="button" aria-label={t("chats.handoffSettings.open")} title={t("chats.handoffSettings.open")} className={ACTION_CLASS} onClick={onOpenHandoff}><UserCog className="size-4" /></button>

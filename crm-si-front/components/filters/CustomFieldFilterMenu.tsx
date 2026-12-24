@@ -56,8 +56,9 @@ export function CustomFieldFilterMenu({
     <Button
       id={triggerId}
       variant="outline"
-      className="relative size-11 shrink-0 bg-transparent"
+      className={cn("relative size-11 shrink-0 bg-transparent", triggerClassName)}
       aria-label={accessibleLabel}
+      title={label}
     >
       <ListFilter className="size-4" aria-hidden="true" />
       {activeCount > 0 && (

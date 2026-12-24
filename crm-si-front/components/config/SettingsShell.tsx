@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react"
 
 import { BrandPilot } from "@/components/brand/BrandPilot"
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { SettingsHeadingLevelProvider } from "@/components/config/SettingsBlock"
 import {
   SETTINGS_ROOT,
@@ -28,14 +29,21 @@ export function SettingsIndex() {
       <BrandPilot />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 md:px-8 md:pt-10">
-          <header className="mb-6 md:mb-8">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              {t("settings.title")}
-            </h1>
-            <p className="mt-1.5 max-w-[68ch] text-pretty text-sm leading-6 text-muted-foreground">
-              {t("settings.page.description")}
-            </p>
-          </header>
+          {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+          <PageHeader
+            title={t("settings.title")}
+            description={t("settings.page.description")}
+            mobile={
+              <header className="mb-6">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                  {t("settings.title")}
+                </h1>
+                <p className="mt-1.5 max-w-[68ch] text-pretty text-sm leading-6 text-muted-foreground">
+                  {t("settings.page.description")}
+                </p>
+              </header>
+            }
+          />
 
           {!hasHydrated ? (
             <IndexSkeleton />
@@ -158,14 +166,18 @@ export function SettingsPageView({ slug }: { slug: string }) {
   return (
     <SidebarLayout>
       <BrandPilot />
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-6xl gap-10 px-4 md:px-8 xl:gap-16">
-          <aside className="sticky top-0 hidden max-h-dvh w-52 shrink-0 self-start overflow-y-auto pb-10 pt-10 md:block">
-            <BackToIndex />
-            <SettingsSideNav groups={groups} activeSlug={slug} />
-          </aside>
+      {/* En el header global va "Configuración" (sin h1: el título de cada página sigue en el contenido). */}
+      <PageHeader title={t("settings.title")} titleAs="p" mobile={null} />
+      {/* Dos columnas con scroll propio: el menú de Ajustes, pegado al menú principal como una sola
+          columna, y el panel de lo que se configura. La página en sí no scrollea (una sola barra por zona). */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-56 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-sidebar-border bg-sidebar px-3 pb-10 pt-5 md:flex">
+          <BackToIndex />
+          <SettingsSideNav groups={groups} activeSlug={slug} />
+        </aside>
 
-          <div className="min-w-0 flex-1 pb-24 pt-6 md:pt-10">
+        <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 md:px-8 md:pt-10">
             <div className="mb-6 md:hidden">
               <BackToIndex />
             </div>
@@ -228,7 +240,7 @@ function SettingsSideNav({
   const { t } = useTranslation()
 
   return (
-    <nav aria-label={t("settings.page.navigationLabel")} className="mt-8 space-y-6">
+    <nav aria-label={t("settings.page.navigationLabel")} className="mt-6 space-y-6">
       {groups.map((group) => (
         <div key={group.id}>
           <p className="px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">{group.title}</p>

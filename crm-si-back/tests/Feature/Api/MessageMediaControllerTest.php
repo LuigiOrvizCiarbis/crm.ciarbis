@@ -54,6 +54,21 @@ class MessageMediaControllerTest extends TestCase
         $this->assertStringContainsString('attachment', $response->headers->get('Content-Disposition'));
     }
 
+    public function test_range_request_gets_partial_content_so_videos_can_play_and_seek(): void
+    {
+        Storage::fake('public');
+        [$owner, $message] = $this->messageWithAttachment();
+
+        Sanctum::actingAs($owner);
+
+        $response = $this->get("/api/messages/{$message->id}/media", ['Range' => 'bytes=0-3']);
+
+        $response->assertStatus(206);
+        $response->assertHeader('Accept-Ranges', 'bytes');
+        $this->assertStringStartsWith('bytes 0-3/', (string) $response->headers->get('Content-Range'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
     public function test_message_from_another_tenant_is_not_accessible(): void
     {
         Storage::fake('public');

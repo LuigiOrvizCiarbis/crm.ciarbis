@@ -254,6 +254,78 @@ class DomainNotifier
         );
     }
 
+    /**
+     * El cliente respondió y salieron los mensajes que el vendedor había dejado
+     * en cola fuera de las 24 h. Un aviso por autor y chat.
+     *
+     * @param  list<int>  $authorIds
+     */
+    public function scheduledMessagesReleased(Conversation $conversation, array $authorIds, int $count): void
+    {
+        if ($authorIds === []) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($conversation->tenant_id, $authorIds),
+            $conversation->tenant_id,
+            NotificationType::SCHEDULED_MESSAGE_RELEASED,
+            [
+                'conversation_id' => $conversation->id,
+                'contact_name' => $conversation->contact?->name ?? $conversation->contact?->phone,
+                'count' => $count,
+                'url' => '/chats?chat='.$conversation->id,
+            ],
+            'released:'.$conversation->id,
+        );
+    }
+
+    /** Recordatorio de una tarea que vence pronto o ya venció (una vez por vencimiento). */
+    public function taskDeadlineReminder(Task $task, bool $overdue): void
+    {
+        if ($task->assigned_to === null || $task->deadline === null) {
+            return;
+        }
+
+        $type = $overdue ? NotificationType::TASK_OVERDUE : NotificationType::TASK_DUE_SOON;
+        $this->notifications->notifyOnce(
+            $this->recipients->users($task->tenant_id, [(int) $task->assigned_to]),
+            $task->tenant_id,
+            $type,
+            [
+                'task_id' => $task->id,
+                'task_name' => $task->name,
+                'deadline' => $task->deadline->toIso8601String(),
+                'url' => '/tareas?tarea='.$task->id,
+            ],
+            $type->value.':'.$task->id.':'.$task->deadline->timestamp,
+        );
+    }
+
+    /**
+     * Cumpleaños de hoy: a quienes atienden al contacto (chats u oportunidades
+     * asignados); si nadie lo atiende, a los owners.
+     *
+     * @param  list<int>  $userIds
+     */
+    public function contactBirthday(int $tenantId, int $contactId, string $contactName, ?int $conversationId, array $userIds, string $date): void
+    {
+        $recipients = $userIds === [] ? $this->recipients->owners($tenantId) : $this->recipients->users($tenantId, $userIds);
+
+        $this->notifications->notifyOnce(
+            $recipients,
+            $tenantId,
+            NotificationType::CONTACT_BIRTHDAY,
+            [
+                'contact_id' => $contactId,
+                'contact_name' => $contactName,
+                'conversation_id' => $conversationId,
+                'url' => $conversationId ? '/chats?chat='.$conversationId : '/contactos?search='.rawurlencode($contactName),
+            ],
+            'birthday:'.$contactId.':'.$date,
+        );
+    }
+
     /** La IA propone mover un lead y necesita que alguien acepte o rechace. */
     public function leadStageSuggested(LeadQualification $qualification, Opportunity $opportunity): void
     {

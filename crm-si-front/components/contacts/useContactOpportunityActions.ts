@@ -36,6 +36,7 @@ type RawOpportunity = {
   conversation_id?: number | null
   status: ContactOpportunity["status"] | "archived"
   value?: number | string | null
+  currency?: "ARS" | "USD" | null
   created_at: string
   updated_at: string
   pipeline?: { name: string } | null
@@ -54,6 +55,7 @@ function toContactOpportunity(raw: RawOpportunity, pipelineName: string, stage: 
     conversation_id: raw.conversation_id ?? null,
     status: raw.status === "archived" ? "open" : raw.status,
     value: raw.value ?? null,
+    currency: raw.currency ?? null,
     created_at: raw.created_at,
     updated_at: raw.updated_at,
     pipeline_stage: { id: stage.id, name: stage.name, color: stage.color, outcome: stage.outcome },
@@ -66,7 +68,7 @@ function withFirst(list: ContactOpportunity[], item: ContactOpportunity): Contac
 }
 
 export interface ContactOpportunityActions {
-  move: (opportunity: ContactOpportunity, stage: PipelineStage, value?: number) => Promise<boolean>
+  move: (opportunity: ContactOpportunity, stage: PipelineStage, value?: number, sale?: { currency?: "ARS" | "USD"; title?: string }) => Promise<boolean>
   create: (pipeline: Pipeline, stage: PipelineStage, value?: number) => Promise<boolean>
   /** Oportunidad que se está guardando, o "new" mientras se crea una. */
   pendingId: number | "new" | null
@@ -110,7 +112,12 @@ export function useContactOpportunityActions({
       ? t("pipeline.outcomeToast.won")
       : stage.outcome === "lost" ? t("pipeline.outcomeToast.lost") : fallback
 
-  const move = async (opportunity: ContactOpportunity, stage: PipelineStage, value?: number): Promise<boolean> => {
+  const move = async (
+    opportunity: ContactOpportunity,
+    stage: PipelineStage,
+    value?: number,
+    sale: { currency?: "ARS" | "USD"; title?: string } = {},
+  ): Promise<boolean> => {
     if (opportunity.pipeline_stage?.id === stage.id) return true
 
     onChange((current) => withFirst(current, {
@@ -119,10 +126,11 @@ export function useContactOpportunityActions({
       status: stage.outcome ?? "open",
       updated_at: new Date().toISOString(),
       ...(value !== undefined ? { value } : {}),
+      ...sale,
     }))
     setPendingId(opportunity.id)
     try {
-      const saved = await updateOpportunityStage(opportunity.id, stage.id, stage.pipeline_id, value)
+      const saved = await updateOpportunityStage(opportunity.id, stage.id, stage.pipeline_id, value, sale.currency, sale.title)
       onChange((current) => current.map((item) => (item.id === opportunity.id ? toContactOpportunity(saved, opportunity.pipeline_name, stage) : item)))
       addToast({ type: "success", title: successTitle(stage, t("contactsPage.stage.updated")), description: `${contact.name} → ${stage.name}` })
       onSaved?.()

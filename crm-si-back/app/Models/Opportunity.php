@@ -27,6 +27,13 @@ class Opportunity extends Model
 
     public const STAGE_SET_BY_SYSTEM = 'system';
 
+    /** Monedas del valor estimado; sin conversión entre ellas. */
+    public const CURRENCIES = ['ARS', 'USD'];
+
+    public const DEFAULT_CURRENCY = 'ARS';
+
+    protected $attributes = ['currency' => self::DEFAULT_CURRENCY];
+
     /** Origen explícito del próximo cambio de etapa (ver moveToStage); no se persiste. */
     private ?string $nextStageSetBy = null;
 
@@ -42,6 +49,9 @@ class Opportunity extends Model
         'status',
         'source_type',
         'value',
+        'currency',
+        'product_id',
+        'product_name',
         'notes',
         'last_activity_at',
         'closed_at',
@@ -203,6 +213,11 @@ class Opportunity extends Model
         ]);
     }
 
+    public function stageChanges(): HasMany
+    {
+        return $this->hasMany(OpportunityStageChange::class);
+    }
+
     /**
      * Oportunidades que mandan sobre la etapa del chat: las del pipeline predeterminado.
      */
@@ -241,6 +256,12 @@ class Opportunity extends Model
         return $this->belongsTo(Pipeline::class);
     }
 
+    /** Producto del catálogo, si se eligió de ahí; `product_name` guarda el nombre igual (o el texto libre). */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
+
     public function assignedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
@@ -249,6 +270,17 @@ class Opportunity extends Model
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(Note::class);
+    }
+
+    /** Llamadas, reuniones y videollamadas sobre esta oportunidad. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
     }
 
     /** Venta informada a Meta (Conversions API); existe solo si el chat vino de un anuncio. */

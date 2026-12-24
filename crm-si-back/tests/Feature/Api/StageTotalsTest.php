@@ -138,12 +138,12 @@ class StageTotalsTest extends TestCase
         $this->conversation();
 
         $all = $this->getJson('/api/conversations/counts?view=inbox')->assertOk()->json('data');
-        $this->assertSame(['inbox' => 3, 'unread' => 1, 'waiting' => 0, 'archived' => 1], $all['views']);
+        $this->assertSame(['inbox' => 3, 'unread' => 1, 'waiting' => 0, 'priority' => 0, 'delayed' => 0, 'archived' => 1], $all['views']);
         $this->assertSame(['ad-1' => 1, 'any' => 1], $all['ads']);
 
         // Con etapa y anuncio elegidos, cada grupo cuenta con los demás filtros pero no con el suyo.
         $filtered = $this->getJson("/api/conversations/counts?view=inbox&stages={$first->id}&ads=any")->assertOk()->json('data');
-        $this->assertSame(['inbox' => 1, 'unread' => 0, 'waiting' => 0, 'archived' => 0], $filtered['views']);
+        $this->assertSame(['inbox' => 1, 'unread' => 0, 'waiting' => 0, 'priority' => 0, 'delayed' => 0, 'archived' => 0], $filtered['views']);
         $this->assertSame(['ad-1' => 1, 'any' => 1], $filtered['ads']);
         $this->assertSame(1, $filtered['stages'][$first->id]);
     }

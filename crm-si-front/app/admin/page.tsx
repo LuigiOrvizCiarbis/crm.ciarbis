@@ -1,6 +1,7 @@
 "use client"
 
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/Badges"
@@ -138,25 +139,44 @@ export default function AdminPage() {
     <SidebarLayout>
       <div className="space-y-6 p-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold flex items-center gap-2">
-              <Shield className="w-8 h-8 text-primary" />
-              Panel de administración
-            </h1>
-            <p className="text-muted-foreground">Monitoreo y gestión del sistema</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => handleSystemAction("Backup creado")}>
-              <Database className="w-4 h-4 mr-2" />
-              Crear backup
-            </Button>
-            <Button onClick={handleUpgrade}>
-              <Zap className="w-4 h-4 mr-2" />
-              Mejorar plan
-            </Button>
-          </div>
-        </div>
+        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title="Panel de administración"
+          description="Monitoreo y gestión del sistema"
+          actions={
+            <>
+              <Button variant="outline" size="sm" className="h-8" onClick={() => handleSystemAction("Backup creado")}>
+                <Database className="w-4 h-4" />
+                <span className="max-lg:hidden">Crear backup</span>
+              </Button>
+              <Button size="sm" className="h-8" onClick={handleUpgrade}>
+                <Zap className="w-4 h-4" />
+                Mejorar plan
+              </Button>
+            </>
+          }
+          mobile={
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-3xl font-bold flex items-center gap-2">
+                  <Shield className="w-8 h-8 text-primary" />
+                  Panel de administración
+                </h1>
+                <p className="text-muted-foreground">Monitoreo y gestión del sistema</p>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => handleSystemAction("Backup creado")}>
+                  <Database className="w-4 h-4 mr-2" />
+                  Crear backup
+                </Button>
+                <Button onClick={handleUpgrade}>
+                  <Zap className="w-4 h-4 mr-2" />
+                  Mejorar plan
+                </Button>
+              </div>
+            </div>
+          }
+        />
 
         {/* System Stats */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
