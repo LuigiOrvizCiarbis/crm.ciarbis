@@ -43,8 +43,8 @@ export function InstallAppButton() {
     const sync = () => setPromptEvent(window.__bimsInstallPrompt ?? null)
     window.addEventListener("bims:install-prompt", sync)
     // Se detecta en el cliente: en el render del server no hay navigator ni el evento guardado.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     sync()
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIosHint(isIos() && !isStandalone())
     return () => window.removeEventListener("bims:install-prompt", sync)
   }, [])
