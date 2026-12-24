@@ -6,6 +6,7 @@ use App\Enums\ChannelType;
 use App\Enums\MarketingConsentStatus;
 use App\Enums\TemplateStatus;
 use App\Events\BroadcastResultsUpdated;
+use App\Events\HistorySyncCompleted;
 use App\Events\MessageStatusUpdated;
 use App\Exceptions\ChannelAlreadyConnectedException;
 use App\Http\Requests\ChannelStoreRequest;
@@ -1774,10 +1775,17 @@ class WhatsAppController extends Controller
             // progress llega por chunk: sólo el último (100) prueba que terminó.
             // Marcar completed antes cortaría chunks siguientes en curso.
             if ($result['progress'] >= 100) {
+                $alreadyCompleted = $whatsappConfig->contact_history_sync_status === WhatsAppConfig::SYNC_COMPLETED;
+
                 $whatsappConfig->forceFill([
                     'contact_history_sync_status' => WhatsAppConfig::SYNC_COMPLETED,
                     'contact_history_sync_error' => null,
                 ])->save();
+
+                // Meta puede reentregar el último chunk: se avisa una sola vez.
+                if (! $alreadyCompleted) {
+                    $this->broadcastHistorySyncCompleted($whatsappConfig);
+                }
             }
         } catch (\Throwable $e) {
             Log::error('history: error importando mensajes', [
@@ -1791,6 +1799,22 @@ class WhatsAppController extends Controller
             ])->save();
 
             throw $e;
+        }
+    }
+
+    /** Que falle el aviso no puede marcar como fallida una importación que terminó bien. */
+    private function broadcastHistorySyncCompleted(WhatsAppConfig $whatsappConfig): void
+    {
+        try {
+            broadcast(new HistorySyncCompleted(
+                (int) $whatsappConfig->channels->first()->tenant_id,
+                (int) $whatsappConfig->contact_history_sync_messages_count,
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('history: no se pudo avisar el fin de la importación', [
+                'whatsapp_config_id' => $whatsappConfig->id,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 

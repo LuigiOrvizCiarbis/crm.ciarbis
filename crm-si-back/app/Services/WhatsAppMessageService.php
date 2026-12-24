@@ -1451,7 +1451,11 @@ class WhatsAppMessageService
         };
     }
 
-    private function createMessage(array $messageData): Message
+    /**
+     * @param  bool  $broadcast  false al importar historial: miles de mensajes viejos
+     *                           harían recargar la bandeja a cada usuario conectado.
+     */
+    private function createMessage(array $messageData, bool $broadcast = true): Message
     {
         $message = Message::create($messageData);
 
@@ -1498,17 +1502,24 @@ class WhatsAppMessageService
             }
         }
 
-        try {
-            $this->prepareForBroadcast($message);
-            broadcast(new MessageSent($message));
-            broadcast(new TenantMessageReceived($message, $messageData['tenant_id']));
-        } catch (\Exception $e) {
-            Log::error('Error broadcasting message: '.$e->getMessage());
+        if ($broadcast) {
+            $this->broadcastNewMessage($message, $messageData['tenant_id']);
         }
 
         $this->maybeDispatchAiReply($message);
 
         return $message;
+    }
+
+    private function broadcastNewMessage(Message $message, int $tenantId): void
+    {
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $tenantId));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting message: '.$e->getMessage());
+        }
     }
 
     /**
@@ -2054,7 +2065,7 @@ class WhatsAppMessageService
                 'sent_from_native_app' => $isOutbound,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
-            ]);
+            ], broadcast: false);
 
             return 'created';
         }
@@ -2087,7 +2098,7 @@ class WhatsAppMessageService
             return 'updated';
         }
 
-        $this->createMessage($attributes);
+        $this->createMessage($attributes, broadcast: false);
 
         return 'created';
     }
