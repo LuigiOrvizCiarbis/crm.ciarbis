@@ -442,7 +442,10 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.5"
+          # 0.5 -> 1.5. Medido en prod (2026-12-22): con 0.5 el cgroup frenó a
+          # Postgres en el 88% de los períodos de CPU durante una importación de
+          # historial, y hasta las búsquedas por primary key pasaban de 1 s.
+          cpus: "1.5"
           # 256M -> 1G. El host tiene 15.9GB y solo 2.9GB estan limitados;
           # sobra margen. Con 1G, shared_buffers (128MB) + conexiones + page
           # cache del volumen (223MB de datos) entran sin pelear por espacio.

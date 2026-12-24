@@ -752,9 +752,19 @@ export default function ChatsPage() {
 
   // Cada mensaje puede mover los números (no leídos, derivadas, chats nuevos): se piden de nuevo cuando la ráfaga se calma.
   const countsRefreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // Algún mensaje de la ráfaga dejó un chat leído: al calmarse se avisa también a los otros contadores.
+  const unreadChangedInBurst = useRef(false)
   const scheduleChatCountsRefresh = useCallback(() => {
     clearTimeout(countsRefreshTimer.current)
-    countsRefreshTimer.current = setTimeout(refreshChatCounts, 1500)
+    countsRefreshTimer.current = setTimeout(() => {
+      if (!unreadChangedInBurst.current) {
+        refreshChatCounts()
+        return
+      }
+      unreadChangedInBurst.current = false
+      // Esta pantalla también escucha el evento: refresca sus números por ahí.
+      window.dispatchEvent(new Event("conversations:unread-changed"))
+    }, 1500)
   }, [refreshChatCounts])
   useEffect(() => {
     // Marcar como leído/no leído avisa por este evento.
@@ -1076,7 +1086,6 @@ export default function ChatsPage() {
   }, [])
 
   const handleTenantMessage = useCallback((message: Message) => {
-    scheduleChatCountsRefresh()
     // Un mensaje de la IA puede venir con una derivación nueva: se revisa la lista de las que esperan.
     if (message.sender_type === "system") {
       if (awaitingSyncTimer.current) clearTimeout(awaitingSyncTimer.current)
@@ -1087,7 +1096,8 @@ export default function ChatsPage() {
     // Respuesta desde WhatsApp Web / app (coexistencia): el backend marcó leído el chat,
     // porque Meta no avisa de lecturas hechas ahí.
     const readInNativeApp = answeredByHuman && Boolean(message.sent_from_native_app)
-    if (readInNativeApp) window.dispatchEvent(new Event("conversations:unread-changed"))
+    if (readInNativeApp) unreadChangedInBurst.current = true
+    scheduleChatCountsRefresh()
     if (!conversationsRef.current.some((conversation) => conversation.id === message.conversation_id)) {
       mergeLatestConversations()
       return
@@ -2271,6 +2281,9 @@ export default function ChatsPage() {
     window.addEventListener("channel-access-changed", onAccessChanged)
     return () => window.removeEventListener("channel-access-changed", onAccessChanged)
   }, [refreshConversations])
+
+  // El historial de WhatsApp se importa sin avisar mensaje por mensaje: la bandeja se recarga al terminar.
+  useTenantEvent("history.sync.completed", () => void refreshConversations())
 
   const handleClearSelection = useCallback(() => {
     setSelectedConversationIds(new Set())
