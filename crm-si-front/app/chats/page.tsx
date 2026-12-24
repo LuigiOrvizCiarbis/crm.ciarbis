@@ -3153,16 +3153,6 @@ export default function ChatsPage() {
           )}
           </div>
           )}
-          </div>
-          {viewType !== "review" && (
-            <ChatEmptyPanel
-              className="hidden md:flex"
-              onConnectChannel={canManageChannels ? () => handleConnectChannel() : undefined}
-              onNewGroup={canCreateGroups ? () => setNewGroupOpen(true) : undefined}
-            />
-          )}
-          </div>
-          )}
 
           {/* El encabezado y el composer quedan montados al cambiar de chat: sólo el hilo espera al detalle. */}
           {selectedConversationId && activeConversation && !conversationLoadError && (
