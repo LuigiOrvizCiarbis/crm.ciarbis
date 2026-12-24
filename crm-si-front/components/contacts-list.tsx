@@ -161,7 +161,8 @@ const BUILTIN_COLUMNS: Record<BuiltinColumnId, Omit<Column, "id">> = {
   agent: { labelKey: "contactsPage.table.agent", width: "170px", minWidth: "140px" },
   lastContact: { labelKey: "contactsPage.table.lastContact", width: "140px", minWidth: "120px" },
   // Fija a la derecha (sticky) y siempre última: no se arrastra ni se redimensiona.
-  actions: { labelKey: "contactsPage.table.actions", width: "300px", minWidth: "300px" },
+  // 4 íconos + "⋮" (5 × 28 px + espacios + padding). Siempre este ancho: ver buildColumns.
+  actions: { labelKey: "contactsPage.table.actions", width: "184px", minWidth: "184px" },
 }
 
 const CUSTOM_COLUMN_WIDTH = "170px"
@@ -174,7 +175,9 @@ function buildColumns(order: readonly ColumnId[], widths: Record<string, string>
   return order.map((id) => {
     const builtin = id.startsWith("custom:") ? null : BUILTIN_COLUMNS[id as BuiltinColumnId]
     return builtin
-      ? { id, ...builtin, width: widths[id] ?? builtin.width }
+      ? // Acciones no se redimensiona: un ancho guardado viejo (150 px de antes del 17/12) la dejaba
+        // más angosta que sus íconos, que se desbordaban sobre Etapa.
+        { id, ...builtin, width: id === "actions" ? builtin.width : widths[id] ?? builtin.width }
       : { id, labelKey: id.slice("custom:".length), width: widths[id] ?? CUSTOM_COLUMN_WIDTH, minWidth: "130px" }
   })
 }
@@ -1016,7 +1019,7 @@ export function ContactsList({
         const telHref = contact.phone ? `tel:${contact.phone.replace(/[^\d+]/g, "")}` : undefined
         const mailHref = contact.email ? `mailto:${contact.email}` : undefined
         const conversationId = contact.conversations?.[0]?.id
-        // Íconos con tooltip, siempre en el mismo orden: nota | chat | mail | llamar | perfil | agenda | embudo.
+        // Íconos con tooltip, siempre en el mismo orden: nota | chat | perfil | agenda | ⋮.
         const iconButton = "h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
         const withTip = (label: string, node: React.ReactNode) => (
           <Tooltip>
@@ -1058,16 +1061,6 @@ export function ContactsList({
                 <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
               </Button>
             ))}
-            {withTip(contact.email ? `Enviar mail a ${contact.email}` : "Sin email", (
-              <Button asChild={!!mailHref} variant="ghost" size="sm" disabled={!mailHref} className={iconButton} aria-label={mailHref ? `Enviar mail a ${contact.name}` : "Sin email"}>
-                {mailHref ? <a href={mailHref}><Mail className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Mail className="w-3.5 h-3.5" aria-hidden="true" />}
-              </Button>
-            ))}
-            {withTip(contact.phone ? `Llamar al ${contact.phone}` : "Sin teléfono", (
-              <Button asChild={!!telHref} variant="ghost" size="sm" disabled={!telHref} className={iconButton} aria-label={telHref ? `Llamar a ${contact.name}` : "Sin teléfono"}>
-                {telHref ? <a href={telHref}><Phone className="w-3.5 h-3.5" aria-hidden="true" /></a> : <Phone className="w-3.5 h-3.5" aria-hidden="true" />}
-              </Button>
-            ))}
             {withTip("Ver perfil", (
               <Button variant="ghost" size="sm" className={iconButton} onClick={() => openProfileSheet(contact)} aria-label={`Ver perfil de ${contact.name}`}>
                 <UserRound className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1081,12 +1074,8 @@ export function ContactsList({
                 </Button>
               }
             />
-            {canBulkStage && withTip("Agregar a pipeline", (
-              <Button variant="ghost" size="sm" className={iconButton} onClick={() => setPipelineContact(contact)} aria-label={`Agregar a ${contact.name} a un pipeline`}>
-                <KanbanSquare className="w-3.5 h-3.5" aria-hidden="true" />
-              </Button>
-            ))}
-            {/* Editar y extraer datos quedan en "⋯". Bloquear y eliminar viven sólo en el perfil. */}
+            {/* A la vista lo más usado (nota, chat, perfil, agenda); mail, llamar, pipeline, editar y
+                extraer datos quedan en "⋮". Bloquear y eliminar viven sólo en el perfil. */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className={iconButton} aria-label={`Más acciones para ${contact.name}`}>
@@ -1094,9 +1083,31 @@ export function ContactsList({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => openEditDialog(contact)}>Editar</DropdownMenuItem>
+                {mailHref ? (
+                  <DropdownMenuItem asChild>
+                    <a href={mailHref}><Mail className="size-4" aria-hidden="true" />Enviar mail</a>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem disabled><Mail className="size-4" aria-hidden="true" />Sin email</DropdownMenuItem>
+                )}
+                {telHref ? (
+                  <DropdownMenuItem asChild>
+                    <a href={telHref}><Phone className="size-4" aria-hidden="true" />Llamar</a>
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem disabled><Phone className="size-4" aria-hidden="true" />Sin teléfono</DropdownMenuItem>
+                )}
+                {canBulkStage && (
+                  <DropdownMenuItem onSelect={() => setPipelineContact(contact)}>
+                    <KanbanSquare className="size-4" aria-hidden="true" />Agregar a pipeline
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => openEditDialog(contact)}>
+                  <Pencil className="size-4" aria-hidden="true" />Editar
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setExtractionContact(contact)}>
-                  Extraer datos de un PDF
+                  <FileText className="size-4" aria-hidden="true" />Extraer datos de un PDF
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1259,7 +1270,7 @@ export function ContactsList({
       // Acciones pegadas a la derecha al desplazar la tabla en horizontal (con el fondo de la fila).
       ...(column.id === "actions"
         ? {
-            className: "sticky right-0 z-[1] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)] group-hover/row:bg-muted group-data-[state=selected]/row:bg-muted",
+            className: "sticky right-0 z-[1] overflow-hidden bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)] group-hover/row:bg-muted group-data-[state=selected]/row:bg-muted",
             headerClassName: "sticky right-0 z-[2] bg-background shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.18)]",
           }
         : column.id === "name"
