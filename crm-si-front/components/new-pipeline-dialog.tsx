@@ -6,18 +6,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { createPipeline, fetchPipelineStages, type Pipeline } from "@/lib/api/pipeline"
+import { createPipeline, fetchPipelineStages, type Pipeline, type PipelineStageSeed } from "@/lib/api/pipeline"
 import { useTranslation } from "@/hooks/useTranslation"
 import { cn } from "@/lib/utils"
 
-type StageSeed = { name: string; color: string }
+type StageSeed = PipelineStageSeed
 type StartMode = "copy" | "template" | "empty"
 
 const SIMPLE_TEMPLATE: StageSeed[] = [
-  { name: "Nuevo", color: "#3B82F6" },
-  { name: "En curso", color: "#F59E0B" },
-  { name: "Ganado", color: "#22C55E" },
-  { name: "Perdido", color: "#EF4444" },
+  { name: "Nuevo", color: "#3B82F6", outcome: null },
+  { name: "En curso", color: "#F59E0B", outcome: null },
+  { name: "Ganado", color: "#22C55E", outcome: "won" },
+  { name: "Perdido", color: "#EF4444", outcome: "lost" },
 ]
 
 interface NewPipelineDialogProps {
@@ -50,7 +50,8 @@ export function NewPipelineDialog({ open, onOpenChange, pipelines, onCreated }: 
     let cancelled = false
     fetchPipelineStages(effectiveSourceId).then((items) => {
       if (cancelled) return
-      const stages = [...items].sort((a, b) => a.sort_order - b.sort_order).map(({ name, color }) => ({ name, color }))
+      // El resultado se copia: sin él, el embudo nuevo no tendría etapa Ganado.
+      const stages = [...items].sort((a, b) => a.sort_order - b.sort_order).map(({ name, color, outcome }) => ({ name, color, outcome }))
       setLoadedSource({ id: effectiveSourceId, stages })
     }).catch(() => {
       // Sin esto la vista previa queda cargando para siempre y no se puede crear.

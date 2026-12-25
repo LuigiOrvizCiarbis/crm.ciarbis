@@ -21,6 +21,10 @@ export interface Pipeline {
   id: number
   name: string
   is_default: boolean
+  /** Ganar una oportunidad en este embudo pasa el contacto a Cliente. */
+  converts_to_customer: boolean
+  /** Etapas con resultado Ganado; 0 = ninguna oportunidad del embudo se cierra como ganada. */
+  won_stages_count: number
   opportunities_count?: number
   /** Días después de una venta en que los mensajes del cliente no abren una oportunidad nueva; 0 = siempre abre. */
   post_sale_days: number
@@ -32,11 +36,19 @@ export interface Pipeline {
 export interface PipelineUpdate {
   name?: string
   is_default?: boolean
+  converts_to_customer?: boolean
   post_sale_days?: number
   ai_qualifier_mode?: QualifierMode | null
   ai_qualifier_context?: string | null
   /** Pasar a Automático sin el acierto mínimo validado. */
   acknowledge_unvalidated?: boolean
+}
+
+/** Etapa inicial de un embudo nuevo (copia de otro o plantilla). */
+export interface PipelineStageSeed {
+  name: string
+  color: string
+  outcome: PipelineStage["outcome"]
 }
 
 /** Cambio de etapa en lote (contactos o chats): lo permitido se aplica aunque otros fallen. */
@@ -70,7 +82,7 @@ export async function getPipelines(): Promise<Pipeline[]> {
   return res.json()
 }
 
-export async function createPipeline(name: string, stages?: { name: string; color: string }[]): Promise<Pipeline> {
+export async function createPipeline(name: string, stages?: PipelineStageSeed[]): Promise<Pipeline> {
   const res = await fetch("/api/pipelines", {
     method: "POST",
     headers: authHeaders(),

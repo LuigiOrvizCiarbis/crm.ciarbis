@@ -39,6 +39,7 @@ import { TagPicker } from "@/components/tags/TagPicker"
 import { NewTaskModal } from "@/components/tasks/NewTaskModal"
 import { ExtractDocumentDialog } from "@/components/contacts/ExtractDocumentDialog"
 import { ContactOpportunitiesSection } from "@/components/contacts/ContactOpportunitiesSection"
+import { ContactTypeEditor } from "@/components/contacts/ContactType"
 import { AddNoteForm } from "@/components/chat/timeline/AddNoteForm"
 import { ActivityForm } from "@/components/activities/ActivityForm"
 import { ACTIVITY_TYPE_LABEL, type ActivityType } from "@/lib/api/activities"
@@ -381,12 +382,25 @@ export function ContactProfile({
               ))}
             </dl>
             <div className="mt-3">
+              <ContactTypeEditor
+                key={`type-${contact.id}`}
+                contactId={contact.id}
+                value={contact}
+                onSaved={(fields) => {
+                  setContact((prev) => (prev ? { ...prev, ...fields } : prev))
+                  onChanged?.()
+                }}
+              />
+            </div>
+            <div className="mt-3">
               <ContactOpportunitiesSection
                 contact={{ id: contact.id, name: contact.name, conversations: contact.conversations?.map((item) => ({ id: item.id })) }}
                 opportunities={opportunities}
                 onChange={(update) => setContact((prev) => (prev ? { ...prev, opportunities: update(prev.opportunities ?? []) } : prev))}
                 onSaved={() => {
                   loadEvents()
+                  // Ganar, reabrir o borrar una oportunidad puede cambiar el tipo de contacto en el backend.
+                  setReloadKey((key) => key + 1)
                   onChanged?.()
                 }}
               />
