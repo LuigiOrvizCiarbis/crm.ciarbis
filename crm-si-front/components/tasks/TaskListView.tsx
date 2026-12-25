@@ -203,6 +203,21 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
     setSelectedTasks(new Set())
   }, [tasks])
 
+  // Link directo desde "Mi día" y la campana: /tareas?tarea={id} abre el detalle de esa tarea.
+  // Se lee de window (no useSearchParams) para no pedirle un Suspense a la página.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const linked = params.get("tarea")
+    if (!linked) return
+    const found = tasks.find((task) => String(task.id) === linked)
+    if (!found) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDetailTask(found)
+    params.delete("tarea")
+    const query = params.toString()
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`)
+  }, [tasks])
+
   // Autosave with debounce
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -223,6 +238,7 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
     if (!editingCell) return
 
     const { taskId, field } = editingCell
+    const previousTasks = localTasks
 
     // Optimistic update
     setLocalTasks((prev) =>
@@ -240,7 +256,10 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
     setEditingCell(null)
     updateTask(taskId, { [field]: editValue }).then(
       () => addToast({ type: "success", title: "Tarea actualizada" }),
-      (error) => addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo actualizar la tarea" }),
+      (error) => {
+        setLocalTasks(previousTasks)
+        addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo actualizar la tarea" })
+      },
     )
   }
 
@@ -258,6 +277,7 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
   }
 
   const handleStatusChange = (taskId: string, newStatus: Task["status"]) => {
+    const previousTasks = localTasks
     setLocalTasks((prev) =>
       prev.map((task) =>
         task.id === taskId
@@ -275,7 +295,10 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
       completed_at: newStatus === "hecho" ? new Date().toISOString() : null,
     }).then(
       () => addToast({ type: "success", title: `Estado cambiado a "${statusLabels[newStatus]}"` }),
-      (error) => addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo actualizar el estado" }),
+      (error) => {
+        setLocalTasks(previousTasks)
+        addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo actualizar el estado" })
+      },
     )
   }
 
@@ -368,6 +391,7 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
 
   const handleBulkMarkDone = () => {
     if (selectedTasks.size === 0) return
+    const previousTasks = localTasks
 
     setLocalTasks((prev) =>
       prev.map((task) => {
@@ -383,16 +407,23 @@ export function TaskListView({ tasks }: { tasks: Task[] }) {
       }),
     )
 
-    Promise.all(
-      Array.from(selectedTasks).map((taskId) =>
+    const taskIds = Array.from(selectedTasks)
+    Promise.allSettled(
+      taskIds.map((taskId) =>
         updateTask(taskId, {
           status: "hecho",
           completed_at: new Date().toISOString(),
         }),
       ),
-    ).catch((error) => addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudieron completar las tareas" }))
-
-    addToast({ type: "success", title: `${selectedTasks.size} tarea(s) marcadas como completadas` })
+    ).then((results) => {
+      const failed = results.filter((result) => result.status === "rejected").length
+      if (failed > 0) {
+        setLocalTasks(previousTasks)
+        addToast({ type: "error", title: `${failed} de ${taskIds.length} tarea(s) no se pudieron completar` })
+        return
+      }
+      addToast({ type: "success", title: `${taskIds.length} tarea(s) marcadas como completadas` })
+    })
     setSelectedTasks(new Set())
   }
 

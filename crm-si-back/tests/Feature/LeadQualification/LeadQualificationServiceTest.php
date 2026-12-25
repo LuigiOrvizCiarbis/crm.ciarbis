@@ -6,12 +6,19 @@ use App\Enums\AiBookingStatus;
 use App\Enums\NotificationType;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
+use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\Invoice;
+use App\Models\InvoicePayment;
 use App\Models\LeadQualification;
 use App\Models\Opportunity;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\Task;
 use App\Models\UserNotification;
+use App\Models\WhatsAppCheckout;
 use App\Services\Ai\AiExtractionResult;
 use App\Services\Ai\LeadQualification\LeadQualificationService;
 use App\Services\Ai\LeadQualification\QualificationPolicy;
@@ -71,6 +78,19 @@ class LeadQualificationServiceTest extends TestCase
 
         $notification = UserNotification::withoutGlobalScopes()->where('user_id', $this->owner->id)->sole();
         $this->assertSame(NotificationType::LEAD_STAGE_SUGGESTED->value, $notification->type instanceof NotificationType ? $notification->type->value : $notification->type);
+    }
+
+    public function test_initial_analysis_leaves_suggestions_in_the_queue_without_notifying(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero saber el precio del plan anual');
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), 'quiero saber el precio del plan anual', 'contact'));
+
+        app(LeadQualificationService::class)->run($contact, forceSuggest: true);
+
+        $this->assertTrue(LeadQualification::withoutGlobalScopes()->sole()->isPending());
+        $this->assertSame(0, UserNotification::withoutGlobalScopes()->count());
     }
 
     public function test_never_moves_into_a_locked_stage_even_when_the_client_says_they_paid(): void
@@ -183,6 +203,159 @@ class LeadQualificationServiceTest extends TestCase
         $this->assertSame($this->stage('1era Reunión')->id, $opportunity->fresh()->pipeline_stage_id);
     }
 
+    public function test_unpaid_carts_reach_the_model_as_facts_and_can_back_a_move(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', '¡Hola! Quiero más información');
+        // El mensaje del carrito (order) no llega como texto: el hecho es lo único que lo muestra.
+        $this->checkout($conversation, WhatsAppCheckout::EXPIRED, '3998');
+        $this->checkout($conversation, WhatsAppCheckout::EXPIRED, null);
+        $this->checkout($conversation, WhatsAppCheckout::CART, null);
+        $this->provider->willReturn($this->decision($this->stage('Interesado'), '', 'fact', 'high', 'move', 'F1'));
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringContainsString('Completó el formulario pero no pagó: Conjunto Bebé Boca (2) ×1 · pedido #3998 vencido', $sent);
+        $this->assertStringContainsString('Armó carrito y no completó la compra: Conjunto Bebé Boca (2) ×1', $sent);
+        $this->assertStringContainsString('Armó carrito: Conjunto Bebé Boca (2) ×1 · todavía no completó el formulario de compra', $sent);
+        $this->assertSame($this->stage('Interesado')->id, $opportunity->fresh()->pipeline_stage_id);
+    }
+
+    public function test_a_cart_replaced_by_a_newer_one_is_not_described_as_abandoned(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero el conjunto de Boca');
+
+        // Cancelado por la tienda, sin reemplazo: sigue contando.
+        $this->checkout($conversation, WhatsAppCheckout::CANCELLED, '4100', 'Talle 1');
+        $this->travel(1)->hour();
+        $old = $this->checkout($conversation, WhatsAppCheckout::CART, null, 'Talle 2');
+        $this->travel(10)->minutes();
+        // Como WhatsAppCheckoutService::closePrevious(): el nuevo se crea y recién después se cierra el viejo.
+        $this->checkout($conversation, WhatsAppCheckout::CART, null, 'Talle 3');
+        $old->update(['status' => WhatsAppCheckout::CANCELLED, 'closed_at' => now()]);
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringContainsString('Armó carrito: Conjunto Bebé Boca (3) ×1 · todavía no completó el formulario de compra', $sent);
+        $this->assertStringContainsString('Completó el formulario pero no pagó: Conjunto Bebé Boca (1) ×1 · pedido #4100 cancelado', $sent);
+        $this->assertStringNotContainsString('(2)', $sent);
+    }
+
+    public function test_paid_orders_are_never_pushed_out_by_newer_carts_or_age(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $opportunity = $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $this->say($conversation, 'contact', 'Quiero otro conjunto');
+
+        // Al pagarse, el pedido queda vinculado a la oportunidad (WhatsAppCheckoutLifecycle).
+        $paid = $this->checkout($conversation, WhatsAppCheckout::PAID, '3001', 'Talle 1');
+        $paid->forceFill(['paid_at' => now()->subDays(45), 'created_at' => now()->subDays(45), 'opportunity_id' => $opportunity->id])->saveQuietly();
+        // Más carritos que lugares: antes desplazaban al pagado.
+        foreach (range(1, 6) as $i) {
+            $this->checkout($conversation, WhatsAppCheckout::EXPIRED, null, 'Talle '.($i + 1));
+        }
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringContainsString('Pedido #3001 pagado el '.now()->subDays(45)->format('d/m/Y'), $sent);
+        $this->assertSame(5, substr_count($sent, 'Armó carrito y no completó la compra'));
+    }
+
+    public function test_orders_of_an_earlier_sale_are_not_evidence_for_a_new_opportunity(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $won = $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+        $paid = $this->checkout($conversation, WhatsAppCheckout::PAID, '4012', 'Talle 1');
+        $paid->forceFill(['paid_at' => now(), 'opportunity_id' => $won->id])->saveQuietly();
+        $this->checkout($conversation, WhatsAppCheckout::EXPIRED, null, 'Talle 3');
+
+        // Días después vuelve a escribir por el envío y el sistema le abre otra oportunidad.
+        $this->travel(3)->days();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', '¿Cuándo llega mi body?');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        // Ni el pago ni el carrito de la compra anterior le sirven de prueba a la nueva.
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringNotContainsString('#4012', $sent);
+        $this->assertStringNotContainsString('(3)', $sent);
+    }
+
+    public function test_a_booking_or_cart_from_just_before_the_opportunity_still_counts(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        // Un turno por Flow se confirma antes del mensaje que abre la oportunidad.
+        Task::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'name' => 'Reunión con Juana',
+            'status' => TaskStatus::NEW, 'type' => TaskType::MEETING, 'starts_at' => now()->addDays(2),
+            'ends_at' => now()->addDays(2)->addHour(), 'ai_booking_status' => AiBookingStatus::CONFIRMED,
+        ]);
+        $this->travel(1)->minutes();
+        $this->openOpportunity($contact, $conversation, $this->stage('Interesado'));
+        $this->say($conversation, 'contact', 'Listo, ya agendé');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertStringContainsString('Turno confirmado', $this->provider->calls[0]['text']);
+    }
+
+    public function test_a_cart_after_a_sale_counts_for_the_repurchase_created_by_hand(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+        // Dentro del plazo de postventa no se abre nada solo: arma el carrito y el vendedor crea la recompra después.
+        $this->travel(2)->days();
+        $this->checkout($conversation, WhatsAppCheckout::CART, null, 'Talle 4');
+        $this->travel(1)->hours();
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero otro más');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $this->assertStringContainsString('Armó carrito: Conjunto Bebé Boca (4) ×1', $this->provider->calls[0]['text']);
+    }
+
+    public function test_invoices_and_bookings_of_an_earlier_sale_are_not_evidence_but_later_ones_are(): void
+    {
+        [$contact, $conversation] = $this->makeLead();
+        $this->paidInvoice($contact, 'Plan anual 2025');
+        Task::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'name' => 'Reunión de la venta anterior',
+            'status' => TaskStatus::NEW, 'type' => TaskType::MEETING, 'starts_at' => now()->addDay(),
+            'ends_at' => now()->addDay()->addHour(), 'ai_booking_status' => AiBookingStatus::CONFIRMED,
+        ]);
+        $this->travel(1)->minutes();
+        $this->openOpportunity($contact, $conversation, $this->stage('Cliente Convertido'));
+
+        $this->travel(5)->days();
+        $this->paidInvoice($contact, 'Plan anual 2026');
+        $this->openOpportunity($contact, $conversation, $this->stage('Lead/Prospecto'));
+        $this->say($conversation, 'contact', 'Quiero sumar otro plan');
+
+        app(LeadQualificationService::class)->run($contact);
+
+        $sent = $this->provider->calls[0]['text'];
+        $this->assertStringContainsString('Plan anual 2026', $sent);
+        $this->assertStringNotContainsString('Plan anual 2025', $sent);
+        $this->assertStringNotContainsString('venta anterior', $sent);
+    }
+
+    private function paidInvoice(Contact $contact, string $concept): void
+    {
+        $invoice = Invoice::create([
+            'tenant_id' => $this->tenant->id, 'contact_id' => $contact->id, 'number' => 'INV-'.$concept,
+            'concept' => $concept, 'amount_cents' => 100000, 'currency' => 'ARS', 'status' => 'issued', 'due_on' => now()->toDateString(),
+        ]);
+        InvoicePayment::create(['tenant_id' => $this->tenant->id, 'invoice_id' => $invoice->id, 'amount_cents' => 100000, 'paid_on' => now()->toDateString()]);
+    }
+
     public function test_reactivates_a_lost_lead_with_high_confidence_and_notifies(): void
     {
         $postventa = Pipeline::create(['tenant_id' => $this->tenant->id, 'name' => 'Postventa', 'is_default' => false, 'ai_qualifier_mode' => Pipeline::QUALIFIER_AUTO]);
@@ -234,5 +407,27 @@ class LeadQualificationServiceTest extends TestCase
 
         $this->assertSame([], app(LeadQualificationService::class)->run($contact));
         $this->assertSame([], $this->provider->calls);
+    }
+
+    private function checkout(Conversation $conversation, string $status, ?string $order, string $size = 'Talle 2'): WhatsAppCheckout
+    {
+        $product = Product::withoutGlobalScopes()->firstOrCreate(
+            ['tenant_id' => $this->tenant->id, 'name' => 'Conjunto Bebé Boca'],
+            ['price' => 24300],
+        );
+        $variant = ProductVariant::withoutGlobalScopes()->firstOrCreate(
+            ['tenant_id' => $this->tenant->id, 'product_id' => $product->id, 'external_id' => $size],
+            ['attribute_values' => ['Talle' => str_replace('Talle ', '', $size)], 'price' => 24300],
+        );
+
+        return WhatsAppCheckout::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id,
+            'conversation_id' => $conversation->id,
+            'contact_id' => $conversation->contact_id,
+            'status' => $status,
+            'items' => [['product_id' => $product->id, 'variant_id' => $variant->id, 'quantity' => 1]],
+            'external_order_number' => $order,
+            'closed_at' => in_array($status, [WhatsAppCheckout::CART, WhatsAppCheckout::AWAITING_PAYMENT], true) ? null : now(),
+        ]);
     }
 }

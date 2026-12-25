@@ -41,21 +41,29 @@ export function ContactOpportunitiesSection({ contact, opportunities, onChange, 
     value: item.value,
     pipeline_id: item.pipeline_id,
     pipeline_stage_id: item.pipeline_stage?.id ?? null,
+    product_id: item.product_id ?? null,
+    product_name: item.product_name ?? null,
+    stage_set_at: item.stage_set_at ?? null,
+    status: item.status,
     created_at: item.created_at,
+    updated_at: item.updated_at,
     pipeline: { id: item.pipeline_id, name: item.pipeline_name },
   }))
+  const canUpdate = usePermission("opportunities.update")
 
   const handleMove = async (railItem: ChatOpportunity, stageId: number) => {
     const opportunity = opportunities.find((item) => item.id === railItem.id)
     const stage = stagesByPipeline[railItem.pipeline_id]?.find((item) => item.id === stageId)
     if (!opportunity || !stage || !canChange) return
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } = {}
     if (needsSaleValue(stage.outcome, opportunity.value)) {
-      const decision = await confirmSaleValue(contact.name)
+      const decision = await confirmSaleValue(contact.name, { currency: opportunity.currency, title: opportunity.title })
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, ...(decision.title ? { title: decision.title } : {}) }
     }
-    void actions.move(opportunity, stage, value)
+    void actions.move(opportunity, stage, value, sale)
   }
 
   return (
@@ -76,7 +84,12 @@ export function ContactOpportunitiesSection({ contact, opportunities, onChange, 
                 if (opportunity) actions.requestDelete?.(opportunity)
               }
             : undefined}
-          className="flex-col overflow-visible"
+          onProductSaved={canUpdate
+            ? (item, saved) => onChange((current) => current.map((candidate) => (
+                candidate.id === item.id ? { ...candidate, ...saved } : candidate
+              )))
+            : undefined}
+          className="w-fit max-w-full"
         />
       ) : !creating && (
         <div className="flex items-center justify-between gap-3">

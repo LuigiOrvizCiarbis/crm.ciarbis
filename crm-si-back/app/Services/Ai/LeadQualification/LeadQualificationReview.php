@@ -50,9 +50,10 @@ class LeadQualificationReview
         }
     }
 
-    public function accept(LeadQualification $qualification, User $user): void
+    /** `$saleValue`: el monto que pidió el front al aceptar hacia una etapa Ganado, como al mover a mano. */
+    public function accept(LeadQualification $qualification, User $user, ?float $saleValue = null): void
     {
-        DB::transaction(function () use ($qualification, $user): void {
+        DB::transaction(function () use ($qualification, $user, $saleValue): void {
             $qualification->update([
                 'suggestion_status' => LeadQualification::SUGGESTION_ACCEPTED,
                 'reviewed_by' => $user->id,
@@ -61,7 +62,8 @@ class LeadQualificationReview
 
             $qualification->opportunity->moveToStage(
                 PipelineStage::findOrFail($qualification->to_stage_id),
-                setBy: Opportunity::STAGE_SET_BY_AI_ACCEPTED,
+                $saleValue,
+                Opportunity::STAGE_SET_BY_AI_ACCEPTED,
             );
         });
 

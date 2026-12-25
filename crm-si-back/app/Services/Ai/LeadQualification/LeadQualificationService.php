@@ -190,36 +190,40 @@ class LeadQualificationService
             return $qualification;
         });
 
-        if ($qualification !== null) {
-            $this->announce($qualification, $input);
+        $changed = $qualification !== null ? $this->changedOpportunity($qualification) : null;
+        if ($changed !== null) {
+            // El análisis inicial deja todo en la cola de revisión: avisar cada sugerencia sería una ráfaga de notificaciones.
+            if (! $forceSuggest) {
+                $this->notifyIfActionable($qualification, $input, $changed);
+            }
+            broadcast(new LeadQualificationUpdated($changed, $qualification->isPending() ? $qualification : null));
         }
 
         return $qualification;
     }
 
-    /**
-     * Avisa solo lo que pide una acción: sugerencias, y pasos hacia o desde una
-     * etapa de pérdida. Todo cambio va en tiempo real al Kanban y al chat.
-     */
-    private function announce(LeadQualification $qualification, QualificationInput $input): void
+    /** La oportunidad que la IA movió o sobre la que sugirió; null si no cambió nada. Todo cambio va en tiempo real al Kanban y al chat. */
+    private function changedOpportunity(LeadQualification $qualification): ?Opportunity
     {
         if (! in_array($qualification->outcome, [LeadQualification::OUTCOME_MOVED, LeadQualification::OUTCOME_SUGGESTED], true)) {
-            return;
+            return null;
         }
 
-        $opportunity = Opportunity::withoutGlobalScopes()->with(['contact', 'conversation'])->find($qualification->opportunity_id);
-        if ($opportunity === null) {
+        return Opportunity::withoutGlobalScopes()->with(['contact', 'conversation'])->find($qualification->opportunity_id);
+    }
+
+    /** Avisa solo lo que pide una acción: sugerencias, y pasos hacia o desde una etapa de pérdida. */
+    private function notifyIfActionable(LeadQualification $qualification, QualificationInput $input, Opportunity $opportunity): void
+    {
+        if ($qualification->outcome === LeadQualification::OUTCOME_SUGGESTED) {
+            $this->notifier->leadStageSuggested($qualification, $opportunity);
+
             return;
         }
 
         $lostInvolved = $input->currentStage()?->isLost() || $input->stage((int) $qualification->to_stage_id)?->isLost();
-
-        if ($qualification->outcome === LeadQualification::OUTCOME_SUGGESTED) {
-            $this->notifier->leadStageSuggested($qualification, $opportunity);
-        } elseif ($lostInvolved) {
+        if ($lostInvolved) {
             $this->notifier->leadStageChanged($qualification, $opportunity);
         }
-
-        broadcast(new LeadQualificationUpdated($opportunity, $qualification->isPending() ? $qualification : null));
     }
 }

@@ -42,6 +42,12 @@ return [
     'debug' => (bool) env('APP_DEBUG', false),
 
     /*
+    | Simulador de integraciones externas (ver App\Support\StagingFakeExternal).
+    | Solo staging/local. Ignorado con APP_ENV=production.
+    */
+    'staging_fake_external' => (bool) env('STAGING_FAKE_EXTERNAL', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------

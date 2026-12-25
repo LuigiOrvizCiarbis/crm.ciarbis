@@ -6,12 +6,13 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { useTranslation } from "@/hooks/useTranslation"
 import { SettingsBlock } from "@/components/config/SettingsBlock"
 import { useToast } from "@/components/Toast"
 import { usePermission } from "@/hooks/usePermission"
+import { useTranslation } from "@/hooks/useTranslation"
 import { createPipeline, deletePipeline, getPipelines, updatePipeline, type Pipeline } from "@/lib/api/pipeline"
 import { PipelineStagesManager } from "@/components/pipeline-stages-manager"
+import { PipelineQualifierSettings } from "@/components/lead-qualifier/PipelineQualifierSettings"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -126,7 +127,17 @@ export function PipelineManager() {
             <p className="text-pretty">{t("pipelineSettings.convertsToCustomer.noWonStage")}</p>
           </div>
         )}
-        {selected && <PipelineStagesManager pipelineId={selected.id} convertsToCustomer={selected.converts_to_customer} onStagesChanged={() => void refresh()} />}
+        {/* Las oportunidades automáticas de los chats nacen en el embudo predeterminado: el plazo sólo aplica ahí. */}
+        {canManage && selected?.is_default && (
+          <PostSaleWindow
+            key={`${selected.id}-${selected.post_sale_days}`}
+            pipeline={selected}
+            disabled={saving}
+            onSave={(days) => void mutate(() => updatePipeline(selected.id, { post_sale_days: days }))}
+          />
+        )}
+        {selected && <PipelineQualifierSettings key={selected.id} pipeline={selected} canManage={canManage} onPipelineSaved={() => void refresh()} />}
+        {selected && <PipelineStagesManager pipelineId={selected.id} qualifierEnabled={Boolean(selected.ai_qualifier_mode)} convertsToCustomer={selected.converts_to_customer} onStagesChanged={() => void refresh()} />}
       </div>
       )}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!saving) setDeleteOpen(open) }}>
@@ -153,5 +164,44 @@ export function PipelineManager() {
         </AlertDialogContent>
       </AlertDialog>
     </SettingsBlock>
+  )
+}
+
+const MAX_POST_SALE_DAYS = 365
+
+/** Plazo de postventa: mientras dure, un cliente que ya compró no abre una oportunidad nueva al escribir. */
+function PostSaleWindow({ pipeline, disabled, onSave }: { pipeline: Pipeline; disabled: boolean; onSave: (days: number) => void }) {
+  const { t } = useTranslation()
+  const [days, setDays] = useState(String(pipeline.post_sale_days))
+  // Un entero de 0 a 365; cualquier otra cosa se marca y no se guarda (antes se recortaba sin avisar).
+  const value = /^\d+$/.test(days.trim()) ? Number(days.trim()) : null
+  const invalid = value === null || value > MAX_POST_SALE_DAYS
+
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="post-sale-days" className="text-sm font-medium text-foreground">{t("pipeline.postSale.title")}</label>
+      <p className="text-pretty text-xs text-muted-foreground">{t("pipeline.postSale.hint")}</p>
+      <div className="flex items-center gap-2">
+        <Input
+          id="post-sale-days"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={MAX_POST_SALE_DAYS}
+          value={days}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? "post-sale-days-error" : undefined}
+          onChange={(event) => setDays(event.target.value)}
+          className="w-24 tabular-nums"
+        />
+        <span className="text-sm text-muted-foreground">{t("pipeline.postSale.days")}</span>
+        <Button variant="outline" disabled={disabled || invalid || value === pipeline.post_sale_days} onClick={() => value !== null && onSave(value)}>
+          {t("common.save")}
+        </Button>
+      </div>
+      {invalid && (
+        <p id="post-sale-days-error" className="text-xs text-destructive">{t("pipeline.postSale.invalid", { max: MAX_POST_SALE_DAYS })}</p>
+      )}
+    </div>
   )
 }

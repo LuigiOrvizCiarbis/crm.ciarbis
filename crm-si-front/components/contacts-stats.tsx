@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { StatStrip } from "@/components/ui/stat-strip"
 import { useTranslation } from "@/hooks/useTranslation"
 import { getContactsSummary, type ContactsSummary } from "@/lib/api/contacts"
+import { CONTACTS_CLIENTS_UI_ENABLED } from "@/lib/features"
 
 interface ContactsStatsProps {
   refreshKey?: number
@@ -42,7 +43,7 @@ export function ContactsStats({ refreshKey = 0, onBillingAvailabilityChange }: C
       .then((summary) => {
         if (cancelled) return
         setData(summary)
-        onBillingAvailabilityChange?.(summary.billing_al_dia !== undefined)
+        onBillingAvailabilityChange?.(CONTACTS_CLIENTS_UI_ENABLED && summary.billing_al_dia !== undefined)
       })
       .catch(() => {
         if (cancelled) return
@@ -62,7 +63,8 @@ export function ContactsStats({ refreshKey = 0, onBillingAvailabilityChange }: C
   // El backend omite las claves de cobranzas cuando el módulo está apagado
   // para ese tenant: sin config no se muestra la fila en vez de mostrarla
   // en 0, que se leería como "todos al día" en vez de "no configurado".
-  const hasBilling = data?.billing_al_dia !== undefined
+  // Clientes está oculto por ahora (lib/features): sin tarjetas ni selector "Todos | Clientes".
+  const hasBilling = CONTACTS_CLIENTS_UI_ENABLED && data?.billing_al_dia !== undefined
   const pending = isLoading || (!data && !failed)
   const fallback = failed ? "—" : null
 

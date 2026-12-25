@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Services\Observability\Langfuse\TraceReference;
 use App\Support\InstagramMessageId;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -101,6 +102,10 @@ class InstagramMessageService
             }
 
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            if ($isEcho) {
+                // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+                $conversation->markReadByNativeAppReply(now());
+            }
 
             $extracted = $this->extractContent($message, $channel, $tenantId);
 
@@ -611,6 +616,63 @@ class InstagramMessageService
         ]);
     }
 
+    /**
+     * Video (MP4/MOV/WEBM hasta 25 MB; OutboundVideo lo valida antes). Meta lo
+     * descarga de la URL pública; el pie sale como texto aparte (los adjuntos no llevan texto).
+     */
+    public function sendVideoMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?string $messageTag = null,
+        ?Message $replyTo = null,
+    ): Message {
+        ['page_id' => $pageId, 'recipient_id' => $recipientId, 'token' => $token] =
+            $this->resolveOutboundContext($conversation);
+
+        $externalId = $this->postMessage($pageId, $token, [
+            'recipient' => ['id' => $recipientId],
+            'message' => [
+                'attachment' => [
+                    'type' => 'video',
+                    'payload' => [
+                        'url' => $this->publicMediaUrl($mediaUrl),
+                        'is_reusable' => false,
+                    ],
+                ],
+            ],
+            ...$this->replyToPayload($replyTo),
+        ], $messageTag);
+
+        $video = $this->persistOutbound($conversation, $user, [
+            'content' => '',
+            'message_type' => MessageType::Video,
+            'external_id' => $externalId,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => basename($localMediaPath),
+            'last_content' => '🎥 Video',
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        if ($caption) {
+            try {
+                $this->sendTextMessageFromCRM($conversation, $caption, $user, $messageTag);
+            } catch (MetaApiException|ConnectionException $e) {
+                Log::warning('No se pudo enviar el pie del video por Instagram', [
+                    'conversation_id' => $conversation->id,
+                    'video_message_id' => $video->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $video;
+    }
+
     public function sendAudioMessageFromCRM(
         Conversation $conversation,
         string $localMediaPath,
@@ -647,6 +709,70 @@ class InstagramMessageService
             'last_content' => '🎵 Audio',
             'reply_to_message_id' => $replyTo?->id,
         ]);
+    }
+
+    /**
+     * Instagram sólo recibe PDF como archivo (OutboundDocument lo filtra antes).
+     * Meta descarga el archivo de la URL pública y muestra su nombre.
+     */
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?string $messageTag = null,
+        ?Message $replyTo = null,
+    ): Message {
+        ['page_id' => $pageId, 'recipient_id' => $recipientId, 'token' => $token] =
+            $this->resolveOutboundContext($conversation);
+
+        $externalId = $this->postMessage($pageId, $token, [
+            'recipient' => ['id' => $recipientId],
+            'message' => [
+                'attachment' => [
+                    'type' => 'file',
+                    'payload' => [
+                        'url' => $this->publicMediaUrl($mediaUrl),
+                        'is_reusable' => false,
+                    ],
+                ],
+            ],
+            ...$this->replyToPayload($replyTo),
+        ], $messageTag);
+
+        $filename = basename($localMediaPath);
+
+        // Se guarda apenas Meta devuelve el id: el eco del webhook lo encuentra
+        // por external_id y no lo duplica.
+        $document = $this->persistOutbound($conversation, $user, [
+            'content' => '',
+            'message_type' => MessageType::Document,
+            'external_id' => $externalId,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => $filename,
+            'last_content' => '📄 '.$filename,
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        // Los adjuntos de la Send API no llevan texto: el epígrafe sale como
+        // un mensaje de texto propio, con su id de Meta. El documento ya llegó
+        // al contacto, así que si el texto falla el envío no se da por fallido.
+        if ($caption) {
+            try {
+                $this->sendTextMessageFromCRM($conversation, $caption, $user, $messageTag);
+            } catch (MetaApiException|ConnectionException $e) {
+                Log::warning('No se pudo enviar el epígrafe del documento por Instagram', [
+                    'conversation_id' => $conversation->id,
+                    'document_message_id' => $document->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $document;
     }
 
     /**
@@ -688,7 +814,10 @@ class InstagramMessageService
 
         $base = config('services.facebook.public_media_base_url') ?: config('app.url');
 
-        return rtrim((string) $base, '/').$relativeUrl;
+        // Los documentos conservan su nombre original (espacios, acentos).
+        $path = implode('/', array_map('rawurlencode', explode('/', $relativeUrl)));
+
+        return rtrim((string) $base, '/').$path;
     }
 
     /**

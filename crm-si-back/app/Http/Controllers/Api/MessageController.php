@@ -18,6 +18,8 @@ use App\Services\Notifications\DomainNotifier;
 use App\Services\OutboundMessageSender;
 use App\Services\VoiceTranscoder;
 use App\Services\WhatsAppMessageService;
+use App\Support\OutboundDocument;
+use App\Support\OutboundVideo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -92,13 +94,15 @@ class MessageController extends Controller
     {
         $data = $request->validate([
             'conversation_id' => 'required|exists:conversations,id',
-            'content' => 'required_unless:type,image,audio,mail,contacts|nullable|string',
+            'content' => 'required_unless:type,image,audio,video,document,mail,contacts|nullable|string',
             'content_html' => 'nullable|string|max:200000',
-            'type' => 'required|string|in:text,image,audio,mail,contacts',
+            'type' => 'required|string|in:text,image,audio,video,document,mail,contacts',
             'contact_ids' => 'required_if:type,contacts|array|min:1|max:10',
             'contact_ids.*' => 'integer|distinct',
             'image' => 'required_if:type,image|image|max:10240',
             'audio' => 'required_if:type,audio|file|mimetypes:'.implode(',', self::ALLOWED_AUDIO_MIMES).'|max:16384',
+            'document' => 'required_if:type,document|file|extensions:'.implode(',', array_keys(OutboundDocument::MIME_BY_EXTENSION)).'|max:'.OutboundDocument::MAX_KILOBYTES,
+            'video' => 'required_if:type,video|file|mimetypes:'.implode(',', OutboundVideo::MIMES).'|max:'.OutboundVideo::MAX_KILOBYTES,
             'voice' => 'sometimes|boolean',
             'cc' => 'nullable|array|max:20',
             'cc.*' => 'required|email:rfc|max:255',
@@ -109,6 +113,10 @@ class MessageController extends Controller
             'reply_to_message_id' => 'nullable|integer',
         ], [
             'audio.mimetypes' => 'Este formato de audio no es compatible. Probá grabar de nuevo o adjuntar un MP3, OGG o M4A.',
+            'document.extensions' => 'Formato no admitido. Adjuntá un CSV, Excel, PDF o PowerPoint.',
+            'document.max' => 'El documento supera el máximo de '.(OutboundDocument::MAX_KILOBYTES / 1024).' MB.',
+            'video.mimetypes' => 'Formato de video no admitido. Adjuntá un MP4, 3GP, MOV o WEBM.',
+            'video.max' => 'El video supera el máximo de '.(OutboundVideo::MAX_KILOBYTES / 1024).' MB.',
         ]);
 
         $conversation = Conversation::query()
@@ -207,6 +215,16 @@ class MessageController extends Controller
             }
         }
 
+        if ($type === 'document' && ($reason = OutboundDocument::rejectionFor($channelType, $request->file('document'))) !== null) {
+            return response()->json(['message' => $reason], 422);
+        }
+
+        // Formato y peso de video que admite cada canal (WhatsApp 16 MB; Instagram/Messenger 25 MB).
+        if ($type === 'video' && $request->hasFile('video')
+            && ($reason = OutboundVideo::rejectionFor($channelType, $request->file('video')->getMimeType(), $request->file('video')->getSize())) !== null) {
+            return response()->json(['message' => $reason], 422);
+        }
+
         try {
             if ($type === 'mail' && $channelType === ChannelType::MAIL) {
                 $attachments = [];
@@ -242,6 +260,22 @@ class MessageController extends Controller
 
                 $message = $this->sender->send(
                     $conversation, $request->user(), 'image', $data['content'] ?? null, $path, $file->getMimeType(),
+                    allowHumanAgentTag: true,
+                    replyTo: $replyTo,
+                );
+            } elseif ($type === 'video' && $request->hasFile('video')) {
+                [$path, $mime] = OutboundVideo::store($request->file('video'), $tenantId);
+
+                $message = $this->sender->send(
+                    $conversation, $request->user(), 'video', $data['content'] ?? null, $path, $mime,
+                    allowHumanAgentTag: true,
+                    replyTo: $replyTo,
+                );
+            } elseif ($type === 'document' && $request->hasFile('document')) {
+                [$path, $mime] = OutboundDocument::store($request->file('document'), $tenantId);
+
+                $message = $this->sender->send(
+                    $conversation, $request->user(), 'document', $data['content'] ?? null, $path, $mime,
                     allowHumanAgentTag: true,
                     replyTo: $replyTo,
                 );
@@ -463,7 +497,7 @@ class MessageController extends Controller
     }
 
     /**
-     * Valida el mensaje citado: sólo envíos en vivo de texto/imagen/audio por
+     * Valida el mensaje citado: sólo envíos en vivo de texto/imagen/audio/documento por
      * canales que soportan citas, sobre un mensaje vigente de la misma
      * conversación (y por ende del mismo tenant) que ya tenga id en el canal.
      *
@@ -471,7 +505,7 @@ class MessageController extends Controller
      */
     private function resolveReplyTarget(Conversation $conversation, string $type, int $messageId): Message
     {
-        if (! in_array($type, ['text', 'image', 'audio'], true)
+        if (! in_array($type, ['text', 'image', 'audio', 'document'], true)
             || ! in_array($conversation->channel?->type, self::REPLYABLE_CHANNELS, true)) {
             throw new \InvalidArgumentException('Responder a un mensaje no está disponible para este tipo de envío.');
         }

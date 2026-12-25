@@ -60,6 +60,7 @@ class WebhookEndpointControllerTest extends TestCase
         [$user, $tenant] = $this->createOwner();
         Sanctum::actingAs($user);
 
+        ContactField::withoutGlobalScopes()->where('tenant_id', $tenant->id)->forceDelete(); // tenant sin los campos fijos
         ContactField::create([
             'tenant_id' => $tenant->id,
             'key' => 'plan',

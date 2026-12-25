@@ -654,6 +654,38 @@ class BroadcastCampaignTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_campaign_list_filters_by_send_date_or_schedule_with_the_standard_periods(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-23 11:00:00'));
+        [$user, $channel, $template] = $this->createSetup();
+        $make = fn (string $name, string $scheduled, ?string $started) => BroadcastCampaign::create([
+            'tenant_id' => $user->tenant_id,
+            'channel_id' => $channel->id,
+            'whatsapp_template_id' => $template->id,
+            'created_by' => $user->id,
+            'name' => $name,
+            'status' => $started ? BroadcastStatus::Completed : BroadcastStatus::Scheduled,
+            'scheduled_at' => $scheduled,
+            'started_at' => $started,
+        ]);
+        // Programada el mes pasado pero salió ayer: cuenta por el envío.
+        $make('Salió ayer', '2026-11-10 09:00:00', '2026-12-22 10:00:00');
+        $make('Programada hoy', '2026-12-23 18:00:00', null);
+        $make('Mes pasado', '2026-11-05 09:00:00', '2026-11-05 09:00:00');
+        Sanctum::actingAs($user);
+
+        $names = fn (string $query) => collect($this->getJson('/api/broadcasts'.$query)->assertOk()->json('data'))->pluck('name')->sort()->values()->all();
+
+        $this->assertSame(['Mes pasado', 'Programada hoy', 'Salió ayer'], $names(''));
+        $this->assertSame(['Mes pasado', 'Programada hoy', 'Salió ayer'], $names('?periodo=historico'));
+        $this->assertSame(['Salió ayer'], $names('?periodo=ayer'));
+        $this->assertSame(['Programada hoy'], $names('?periodo=hoy'));
+        $this->assertSame(['Programada hoy', 'Salió ayer'], $names('?periodo=esta-semana'));
+        $this->assertSame(['Mes pasado'], $names('?periodo=mes-pasado'));
+        $this->assertSame(['Mes pasado'], $names('?periodo=personalizado&desde=2026-11-01&hasta=2026-11-30'));
+        $this->getJson('/api/broadcasts?periodo=cualquiera')->assertUnprocessable();
+    }
+
     public function test_campaign_list_is_isolated_by_tenant(): void
     {
         [$user, $channel, $template] = $this->createSetup();

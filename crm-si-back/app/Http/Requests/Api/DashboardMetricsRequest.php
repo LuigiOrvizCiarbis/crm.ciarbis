@@ -4,6 +4,8 @@ namespace App\Http\Requests\Api;
 
 use App\Models\Pipeline;
 use App\Support\DashboardScope;
+use App\Support\ReportPeriod;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -29,8 +31,31 @@ class DashboardMetricsRequest extends FormRequest
         $tenantId = $this->user()->tenant_id;
 
         return [
-            'periodo' => ['nullable', 'string', Rule::in(['hoy', 'esta-semana', 'este-mes', 'este-trimestre', 'este-ano'])],
-            'canal' => ['nullable'],
+            // Selector estándar de Períodos (sin "mes" navegable: el Panel usa "Este mes").
+            'periodo' => ['nullable', 'string', Rule::in([...ReportPeriod::PAST, ReportPeriod::QUARTER, 'quincena'])],
+            'desde' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'required_if:periodo,personalizado', 'date_format:Y-m-d', 'after_or_equal:desde', function (string $attribute, mixed $value, \Closure $fail) {
+                $desde = $this->input('desde');
+
+                try {
+                    $tooLong = is_string($desde) && is_string($value)
+                        && CarbonImmutable::parse($desde)->diffInDays(CarbonImmutable::parse($value)) > 365;
+                } catch (\Throwable) {
+                    return; // Formato inválido: ya lo informa date_format.
+                }
+
+                if ($tooLong) {
+                    $fail('El rango no puede superar 366 días.');
+                }
+            }],
+            'etiqueta' => ['nullable', 'integer', Rule::exists('tags', 'id')->where('tenant_id', $tenantId)],
+            'difusion' => ['nullable', 'integer', Rule::exists('broadcast_campaigns', 'id')->where('tenant_id', $tenantId)],
+            // Sólo canales que ve: si no, el filtro revelaría métricas de otros.
+            'canal' => ['nullable', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_numeric($value) && ! $this->user()->seesChannel((int) $value)) {
+                    $fail('No tenés acceso a ese canal.');
+                }
+            }],
             'owner' => ['nullable'],
             'pipeline' => is_numeric($pipeline)
                 ? ['integer', Rule::exists('pipelines', 'id')->where('tenant_id', $tenantId)]
@@ -56,12 +81,32 @@ class DashboardMetricsRequest extends FormRequest
             ownerId: $user->can('analytics.view_team') ? $this->ownerId() : $user->id,
             pipelineId: $this->pipelineSelection(),
             branchId: is_numeric($sucursal) ? (int) $sucursal : null,
+            tagId: $this->validated('etiqueta') !== null ? (int) $this->validated('etiqueta') : null,
+            broadcastId: $this->validated('difusion') !== null ? (int) $this->validated('difusion') : null,
         );
     }
 
     public function periodo(): string
     {
-        return (string) ($this->validated('periodo') ?? 'este-mes');
+        return ReportPeriod::normalize($this->validated('periodo')) ?? 'este-mes';
+    }
+
+    /**
+     * Rango del período elegido; la única fuente de rangos del Panel. Usa el
+     * selector estándar (App\Support\ReportPeriod), en la zona del tenant.
+     * "Histórico" arranca el día en que se creó el workspace.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    public function range(): array
+    {
+        $tenant = $this->user()->tenant;
+        [$from, $to] = ReportPeriod::resolve($this->periodo(), $tenant, null, $this->validated('desde'), $this->validated('hasta'));
+
+        $to ??= CarbonImmutable::now()->endOfDay();
+        $from ??= CarbonImmutable::parse($tenant?->created_at ?? $to->subYear())->startOfDay()->min($to->startOfDay());
+
+        return [$from, $to];
     }
 
     public function canalId(): ?int

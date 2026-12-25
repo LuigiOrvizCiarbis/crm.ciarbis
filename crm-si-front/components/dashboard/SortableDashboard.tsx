@@ -22,7 +22,7 @@ import { GripVertical } from "lucide-react"
 import { DashboardModuleHandleContext } from "@/components/dashboard/DashboardModuleHandle"
 import { useDndAccessibility } from "@/hooks/useDndAccessibility"
 import { useTranslation } from "@/hooks/useTranslation"
-import { DASHBOARD_MODULES, spanFor, type DashboardModuleId } from "@/lib/dashboard-layout"
+import { DASHBOARD_MODULES, DASHBOARD_SECTIONS, sectionOf, spanFor, type DashboardModuleId, type DashboardSectionId } from "@/lib/dashboard-layout"
 import { cn } from "@/lib/utils"
 
 interface SortableDashboardProps {
@@ -30,6 +30,8 @@ interface SortableDashboardProps {
   /** Sólo las secciones visibles; las demás conservan su lugar en `order` sin ocupar la grilla. */
   modules: Partial<Record<DashboardModuleId, ReactNode>>
   onMove: (activeId: DashboardModuleId, overId: DashboardModuleId) => void
+  /** Subsección elegida en las pestañas; "all" muestra todas, cada una con su título. */
+  section?: DashboardSectionId | "all"
 }
 
 /**
@@ -44,6 +46,15 @@ const collisionDetection: CollisionDetection = (args) => {
   if (under.length > 0) return under
   const { x, y } = pointer
   return closestCenter({ ...args, collisionRect: { top: y, bottom: y, left: x, right: x, width: 0, height: 0 } })
+}
+
+/** Sólo se suelta dentro de la subsección de origen: el grupo lo define el contenido del módulo. */
+const withinSection: CollisionDetection = (args) => {
+  const section = sectionOf(args.active.id as DashboardModuleId)
+  return collisionDetection({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((container) => sectionOf(container.id as DashboardModuleId) === section),
+  })
 }
 
 const KEY_STEP: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }
@@ -75,13 +86,16 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context: { activ
 const keepInPlace: SortingStrategy = () => null
 
 /** Grilla del Panel: cada sección se reordena arrastrando su agarradera (o con el teclado). */
-export function SortableDashboard({ order, modules, onMove }: SortableDashboardProps) {
+export function SortableDashboard({ order, modules, onMove, section = "all" }: SortableDashboardProps) {
   const { t } = useTranslation()
   const [activeId, setActiveId] = useState<DashboardModuleId | null>(null)
   const [reducedMotion] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
 
   const visible = order.filter((id) => modules[id] != null)
-  const spans = spanFor(visible)
+  // Cada subsección con sus módulos visibles en el orden del usuario; las vacías no se dibujan.
+  const groups = DASHBOARD_SECTIONS.map((group) => ({ ...group, ids: visible.filter((id) => sectionOf(id) === group.id) })).filter(
+    (group) => group.ids.length > 0 && (section === "all" || group.id === section)
+  )
 
   const labelOf = (id: UniqueIdentifier) => {
     const titleKey = DASHBOARD_MODULES.find((item) => item.id === id)?.titleKey
@@ -105,21 +119,38 @@ export function SortableDashboard({ order, modules, onMove }: SortableDashboardP
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={collisionDetection}
+      collisionDetection={withinSection}
       accessibility={accessibility}
       onDragStart={({ active }: DragStartEvent) => setActiveId(active.id as DashboardModuleId)}
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveId(null)}
     >
-      <SortableContext items={visible} strategy={keepInPlace}>
-        <div className="grid items-start gap-6 xl:grid-cols-2">
-          {visible.map((id) => (
-            <SortableModule key={id} id={id} label={labelOf(id) ?? id} fullWidth={spans[id] === "full"} reducedMotion={reducedMotion}>
-              {modules[id]}
-            </SortableModule>
-          ))}
-        </div>
-      </SortableContext>
+      <div className="space-y-10">
+        {groups.map((group) => {
+          // Las medias filas se emparejan dentro de la subsección, no entre subsecciones.
+          const spans = spanFor(group.ids)
+          return (
+            <section key={group.id} aria-labelledby={`dashboard-section-${group.id}`} className="space-y-4">
+              {/* Con una sola subsección elegida, la pestaña ya la nombra: el título queda para lectores de pantalla. */}
+              <div className={cn("flex items-center gap-3", section !== "all" && "sr-only")}>
+                <h2 id={`dashboard-section-${group.id}`} className="shrink-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {t(group.titleKey)}
+                </h2>
+                <span className="h-px flex-1 bg-border" aria-hidden="true" />
+              </div>
+              <SortableContext items={group.ids} strategy={keepInPlace}>
+                <div className="grid items-start gap-6 xl:grid-cols-2">
+                  {group.ids.map((id) => (
+                    <SortableModule key={id} id={id} label={labelOf(id) ?? id} fullWidth={spans[id] === "full"} reducedMotion={reducedMotion}>
+                      {modules[id]}
+                    </SortableModule>
+                  ))}
+                </div>
+              </SortableContext>
+            </section>
+          )
+        })}
+      </div>
       <DragOverlay dropAnimation={null}>
         {activeId && (
           <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-card-foreground shadow-lg dark:shadow-none">

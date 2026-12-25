@@ -13,7 +13,7 @@ class LeadQualifierStats
 {
     private const WINDOW_DAYS = 90;
 
-    /** @return array{reviewed: int, accepted: int, rejected: int, pending: int, auto_moves: int, corrected: int, accept_rate: ?float, ready_for_auto: bool} */
+    /** @return array{reviewed: int, accepted: int, rejected: int, pending: int, auto_moves: int, corrected: int, accept_rate: ?float, auto_min_reviewed: int, auto_min_accept_rate: float, ready_for_auto: bool} */
     public function forPipeline(int $pipelineId): array
     {
         $row = LeadQualification::withoutGlobalScopes()
@@ -32,6 +32,9 @@ class LeadQualifierStats
         $rejected = (int) $row?->rejected;
         $reviewed = $accepted + $rejected;
         $acceptRate = $reviewed > 0 ? round($accepted / $reviewed, 3) : null;
+        // El front muestra cuánto falta para Automático con los mismos umbrales.
+        $minReviewed = (int) config('services.ai.qualifier.auto_min_reviewed', 40);
+        $minAcceptRate = (float) config('services.ai.qualifier.auto_min_accept_rate', 0.9);
 
         return [
             'reviewed' => $reviewed,
@@ -41,9 +44,9 @@ class LeadQualifierStats
             'auto_moves' => (int) $row?->auto_moves,
             'corrected' => (int) $row?->corrected,
             'accept_rate' => $acceptRate,
-            'ready_for_auto' => $reviewed >= (int) config('services.ai.qualifier.auto_min_reviewed', 40)
-                && $acceptRate !== null
-                && $acceptRate >= (float) config('services.ai.qualifier.auto_min_accept_rate', 0.9),
+            'auto_min_reviewed' => $minReviewed,
+            'auto_min_accept_rate' => $minAcceptRate,
+            'ready_for_auto' => $reviewed >= $minReviewed && $acceptRate !== null && $acceptRate >= $minAcceptRate,
         ];
     }
 }

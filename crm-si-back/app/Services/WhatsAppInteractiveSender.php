@@ -11,6 +11,7 @@ use App\Exceptions\WhatsAppMessageRejectedException;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Services\Observability\Langfuse\TraceReference;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -69,8 +70,9 @@ class WhatsAppInteractiveSender
      *
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $interactive
+     * @param  ?TraceReference  $aiTrace  Trace de la respuesta de IA que mandó el mensaje: lo hace calificable en el chat.
      */
-    public function deliver(Conversation $conversation, array $payload, string $content, array $interactive, ?string $imageLink = null, ?User $sender = null): Message
+    public function deliver(Conversation $conversation, array $payload, string $content, array $interactive, ?string $imageLink = null, ?User $sender = null, ?TraceReference $aiTrace = null): Message
     {
         $context = $this->messages->resolveOutboundWhatsAppContext($conversation);
 
@@ -100,6 +102,8 @@ class WhatsAppInteractiveSender
             'direction' => MessageDirection::OUTBOUND,
             'external_id' => $response->json('messages.0.id'),
             'interactive' => $interactive,
+            'ai_trace_id' => $aiTrace?->traceId,
+            'ai_observation_id' => $aiTrace?->observationId,
         ]);
 
         $conversation->update([

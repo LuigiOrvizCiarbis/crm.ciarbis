@@ -54,9 +54,17 @@ class FakeQualifierProvider implements AiProvider
         return null;
     }
 
+    /** Lo que devuelve summarize(): los borradores de contexto y criterio. */
+    public ?string $summary = null;
+
+    /** @var list<array{content: string, system: string}> */
+    public array $summarized = [];
+
     public function summarize(string $content, string $systemPrompt, string $model, int $maxTokens): ?string
     {
-        return null;
+        $this->summarized[] = ['content' => $content, 'system' => $systemPrompt];
+
+        return $this->summary;
     }
 
     public function listModels(): array

@@ -107,14 +107,15 @@ class LeadQualification extends Model
         return $this->suggestion_status === self::SUGGESTION_PENDING;
     }
 
-    /** Lo que ven el chat y el Kanban de una sugerencia pendiente. */
+    /** Lo que ven el chat y el Kanban de una sugerencia pendiente: la misma forma que la relación serializada. */
     public function suggestionPayload(): array
     {
         return [
             'id' => $this->id,
             'opportunity_id' => $this->opportunity_id,
             'to_stage_id' => $this->to_stage_id,
-            'to_stage_name' => $this->toStage?->name,
+            // `outcome`: aceptar hacia Ganado pide el monto de la venta, como mover a mano.
+            'to_stage' => $this->toStage ? ['id' => $this->toStage->id, 'name' => $this->toStage->name, 'outcome' => $this->toStage->outcome] : null,
             'reason' => $this->reason,
             'evidence' => $this->evidence,
             'evidence_source' => $this->evidence_source,

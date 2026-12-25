@@ -20,6 +20,8 @@ use App\Services\Commerce\WhatsAppProductMessageSender;
 use App\Services\Concerns\ResolvesWhatsAppCredentials;
 use App\Services\Flows\WhatsAppFlowSessionService;
 use App\Services\Templates\TemplateHeaderAssets;
+use App\Support\GreetingTemplates;
+use App\Support\MessageVariables;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -357,12 +359,14 @@ class WhatsAppTemplateService
      * Permiten que una difusión salga personalizada: el valor del parámetro
      * puede ser "{{nombre}}" y cada destinatario recibe su propio nombre.
      */
-    private function resolvePersonalizationTokens(array $components, Conversation $conversation): array
+    private function resolvePersonalizationTokens(array $components, Conversation $conversation, ?User $sender = null): array
     {
-        $replacements = [
-            '{{nombre}}' => $conversation->contact?->name ?? '',
-            '{{telefono}}' => $conversation->contact?->phone ?? '',
-        ];
+        // {{nombre}}, {{telefono}}, {{vendedor}} (quien envía) y {{empresa}} (el tenant).
+        $replacements = MessageVariables::values($conversation, $sender);
+        // Las plantillas no se mandan a grupos, pero el nombre del contacto sigue
+        // valiendo igual que antes si la conversación lo tiene.
+        $replacements['{{nombre}}'] = $conversation->contact?->name ?? '';
+        $replacements['{{telefono}}'] = $conversation->contact?->phone ?? '';
 
         foreach ($components as &$component) {
             if (! is_array($component['parameters'] ?? null)) {
@@ -515,7 +519,7 @@ class WhatsAppTemplateService
             throw new ContactBlockedException;
         }
 
-        $components = $this->resolvePersonalizationTokens($components, $conversation);
+        $components = $this->resolvePersonalizationTokens($components, $conversation, $sender);
         $components = $this->flattenTextParameters($components);
         $components = $this->withDefaultHeaderMedia($components, $template);
         $components = $this->ensureDocumentFilename($components, $template);
@@ -574,6 +578,8 @@ class WhatsAppTemplateService
             // Sin el wamid los webhooks de estado (sent/delivered/failed) no
             // matchean este mensaje y los fallos quedan invisibles.
             'external_id' => $response->json('messages.0.id'),
+            // Para estimar el costo mientras Meta no manda el `pricing` del estado.
+            'template_category' => $template->category ? strtolower($template->category->value) : null,
         ]);
         if ($flowSession !== null) {
             app(WhatsAppFlowSessionService::class)->activate($flowSession, $message);
@@ -641,6 +647,9 @@ class WhatsAppTemplateService
      */
     private function buildContentSummary(WhatsAppTemplate $template, array $components): string
     {
+        // El saludo automático fuera de las 24 h se muestra con su nombre legible.
+        $title = GreetingTemplates::labelFor($template->name) ?? $template->name;
+
         // Extraer parámetros del body desde los components enviados.
         // Soporta posicionales ({{1}}) y nombrados ({{cliente}} vía parameter_name).
         $bodyParams = [];
@@ -677,15 +686,15 @@ class WhatsAppTemplateService
                 $bodyText = str_replace('{{'.($i + 1).'}}', $value, $bodyText);
             }
 
-            return "📋 {$template->name}\n{$bodyText}";
+            return "📋 {$title}\n{$bodyText}";
         }
 
         // Fallback: si hay parámetros de body, mostrarlos en segunda línea para UI legible.
         if (! empty($bodyParams)) {
-            return "📋 {$template->name}\n".implode(', ', $bodyParams);
+            return "📋 {$title}\n".implode(', ', $bodyParams);
         }
 
         // Último fallback: solo nombre.
-        return "📋 {$template->name}";
+        return "📋 {$title}";
     }
 }

@@ -262,7 +262,7 @@ export function ExtractDocumentDialog({
             </p>
             {extractableFields.length === 0 && (
               <p className="text-xs text-destructive">
-                No hay campos personalizados configurados. Definilos en Configuración antes de
+                No hay campos personalizados configurados. Definilos en Ajustes antes de
                 extraer datos.
               </p>
             )}

@@ -1,4 +1,5 @@
 import type { User, UserPreferences } from "@/store/useAuthStore"
+import type { StoredTaskView } from "@/lib/types/task-filters"
 
 export interface ProfileUpdateInput {
   name: string
@@ -98,7 +99,30 @@ export async function updateDashboardOrder(order: string[] | null): Promise<{ da
   const payload = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    return { error: extractError(payload, "No se pudo guardar el orden del Panel.") }
+    return { error: extractError(payload, "No se pudo guardar el orden de Métricas.") }
+  }
+
+  return { data: payload?.data?.preferences }
+}
+
+export type ChatsChannelsSelection = {
+  types: ("whatsapp" | "instagram" | "facebook" | "mail")[]
+  channel_ids: number[]
+}
+
+/** null vuelve a mostrar todos los canales. */
+export async function updateChatsChannels(
+  selection: ChatsChannelsSelection | null,
+): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/chats-channels", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ selection }),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudieron guardar los canales.") }
   }
 
   return { data: payload?.data?.preferences }
@@ -172,4 +196,20 @@ export async function revokeOtherSessions(): Promise<{ error?: string }> {
   }
 
   return {}
+}
+
+/** Vista de Tareas y sus filtros en el workspace activo. */
+export async function updateTaskViewPreferences(input: StoredTaskView): Promise<{ data?: UserPreferences; error?: string }> {
+  const response = await fetch("/api/profile/task-view-preferences", {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  })
+  const payload = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    return { error: extractError(payload, "No se pudo guardar la vista de tareas.") }
+  }
+
+  return { data: payload?.data?.preferences }
 }

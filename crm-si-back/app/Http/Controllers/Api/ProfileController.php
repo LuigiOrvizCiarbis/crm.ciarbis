@@ -2,12 +2,18 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationType;
+use App\Enums\TaskStatus;
+use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\User;
+use App\Support\ReportPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 
 /**
@@ -93,9 +99,11 @@ class ProfileController extends Controller
         ]);
 
         $current = $user->notificationPreferences();
-        $types = $current['types'];
+        // Sólo se guarda lo que la persona eligió: los tipos sin tocar siguen
+        // su default, que para chats nuevos depende del rol en cada workspace.
+        $types = (array) ($user->preferences['notifications']['types'] ?? []);
         foreach ($validated['types'] ?? [] as $type => $enabled) {
-            if (array_key_exists($type, $types)) {
+            if (NotificationType::tryFrom($type) !== null) {
                 $types[$type] = (bool) $enabled;
             }
         }
@@ -132,6 +140,100 @@ class ProfileController extends Controller
             $preferences['dashboard_order'] = array_values($validated['order']);
         }
         $user->forceFill(['preferences' => $preferences])->save();
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
+    /**
+     * Vista de Tareas (lista, kanban, gantt o calendario) y sus filtros, por
+     * workspace: los responsables filtrados son usuarios de ese workspace.
+     */
+    public function updateTaskViewPreferences(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'view' => ['required', 'string', 'in:lista,kanban,gantt,calendario'],
+            'filters' => ['present', 'array'],
+            'filters.status' => ['present', 'array', 'max:20'],
+            'filters.status.*' => ['string', Rule::enum(TaskStatus::class)],
+            'filters.types' => ['present', 'array', 'max:20'],
+            'filters.types.*' => ['string', Rule::enum(TaskType::class)],
+            'filters.assignee_ids' => ['present', 'array', 'max:200'],
+            'filters.assignee_ids.*' => ['integer', 'min:1'],
+            // Selector estándar de Períodos con fechas futuras (V5.27), "no-date" (Sin fecha) y, por
+            // clientes viejos, los valores anteriores (overdue, today, this-week, next-7-days).
+            'filters.deadline' => ['nullable', 'string', Rule::in([...ReportPeriod::PAST, ...ReportPeriod::FUTURE, 'no-date', 'overdue', 'today', 'this-week', 'next-7-days'])],
+            'filters.deadline_from' => ['nullable', 'date_format:Y-m-d'],
+            'filters.deadline_to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $deadline = $validated['filters']['deadline'] ?? null;
+        $custom = $deadline === 'personalizado';
+
+        // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
+        // para este pedido, y save() lo escribiría como workspace legado del usuario.
+        $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
+        $preferences = $stored->preferences ?? [];
+        $preferences[User::TASKS_VIEW_BY_WORKSPACE][$user->tenant_id] = [
+            'view' => $validated['view'],
+            'filters' => [
+                'status' => array_values($validated['filters']['status']),
+                'types' => array_values($validated['filters']['types']),
+                'assignee_ids' => array_values(array_map('intval', $validated['filters']['assignee_ids'])),
+                'deadline' => $deadline,
+                'deadline_from' => $custom ? ($validated['filters']['deadline_from'] ?? null) : null,
+                'deadline_to' => $custom ? ($validated['filters']['deadline_to'] ?? null) : null,
+            ],
+        ];
+        $stored->forceFill(['preferences' => $preferences])->save();
+        $user->setAttribute('preferences', $preferences);
+
+        return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
+    }
+
+    /**
+     * Canales elegidos en Chats en el workspace activo: tipos completos y
+     * canales sueltos. null la borra y la bandeja vuelve a mostrar todos.
+     * Cada workspace guarda la suya: elegir en uno no toca a los demás.
+     */
+    public function updateChatsChannels(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'selection' => ['present', 'nullable', 'array:types,channel_ids'],
+        ]);
+        // Una de las dos listas suele venir vacía (sólo canales sueltos o sólo tipos): `present`, no `required`.
+        if ($validated['selection'] !== null) {
+            $validated = $request->validate([
+                'selection' => ['array:types,channel_ids'],
+                'selection.types' => ['present', 'array', 'max:4'],
+                'selection.types.*' => ['string', 'distinct', Rule::in(['whatsapp', 'instagram', 'facebook', 'mail'])],
+                'selection.channel_ids' => ['present', 'array', 'max:200'],
+                'selection.channel_ids.*' => ['integer', 'min:1', 'distinct'],
+            ]);
+        }
+
+        // Sobre la fila guardada, no sobre $user: el middleware le cambió tenant_id en memoria
+        // para este pedido, y save() lo escribiría como workspace legado del usuario.
+        $stored = User::withoutGlobalScopes()->findOrFail($user->getKey());
+        $preferences = $stored->preferences ?? [];
+        $byWorkspace = $preferences[User::CHATS_CHANNELS_BY_WORKSPACE] ?? [];
+        if ($validated['selection'] === null) {
+            unset($byWorkspace[$user->tenant_id]);
+        } else {
+            $byWorkspace[$user->tenant_id] = [
+                'types' => array_values($validated['selection']['types']),
+                'channel_ids' => array_map('intval', array_values($validated['selection']['channel_ids'])),
+            ];
+        }
+        if ($byWorkspace === []) {
+            unset($preferences[User::CHATS_CHANNELS_BY_WORKSPACE]);
+        } else {
+            $preferences[User::CHATS_CHANNELS_BY_WORKSPACE] = $byWorkspace;
+        }
+        $stored->forceFill(['preferences' => $preferences])->save();
+        $user->setAttribute('preferences', $preferences);
 
         return response()->json(['data' => ['preferences' => $user->preferencesWithDefaults()]]);
     }

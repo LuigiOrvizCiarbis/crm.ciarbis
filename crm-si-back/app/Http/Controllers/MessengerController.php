@@ -242,7 +242,7 @@ class MessengerController extends Controller
             }
         }
 
-        DB::transaction(function () use ($request, $page, $user) {
+        $channel = DB::transaction(function () use ($request, $page, $user) {
             $config = MessengerConfig::updateOrCreate(
                 ['page_id' => $page['page_id']],
                 [
@@ -283,6 +283,7 @@ class MessengerController extends Controller
             'success' => true,
             'message' => 'Página de Facebook conectada exitosamente.',
             'warnings' => $warnings,
+            'channel' => $channel->connectionPayload(),
         ], 200);
     }
 

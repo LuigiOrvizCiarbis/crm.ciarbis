@@ -35,8 +35,11 @@ interface BulkStageDialogProps {
   hint: string
   /** Sólo el embudo predeterminado: la etapa de un chat vive ahí. */
   defaultPipelineOnly?: boolean
-  /** El avance sólo importa a las pantallas que aplican en varios tramos. */
-  onApply: (stageId: number, value: number | undefined, onProgress: BulkProgress) => Promise<BulkStageResponse>
+  /**
+   * El avance sólo importa a las pantallas que aplican en varios tramos. null:
+   * la acción siguió en segundo plano y la pantalla que la pidió muestra el resultado.
+   */
+  onApply: (stageId: number, value: number | undefined, onProgress: BulkProgress) => Promise<BulkStageResponse | null>
   onSuccess: (failedIds: number[]) => void
 }
 
@@ -69,6 +72,10 @@ export function BulkStageDialog({ open, onOpenChange, description, hint, default
     setSubmitting(true)
     try {
       const result = await onApply(stage.id, askValue && amountEntered ? parsedAmount : undefined, progress.onProgress)
+      if (result === null) {
+        onOpenChange(false)
+        return
+      }
       if (result.failed > 0) {
         addToast({
           type: "info",

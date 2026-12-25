@@ -25,6 +25,20 @@ export function describeNotification(notification: AppNotification, t: Translate
       }
     case "conversation.unassigned":
       return { title: t(`${key}.title`), body: t(`${key}.body`, { name }) }
+    case "conversation.created":
+      return { title: t(`${key}.title`, { name, channel: data.channel_name ?? "" }), body: data.preview || t(`${key}.attachment`) }
+    case "channel.responsible_assigned":
+      return {
+        title: t(`${key}.title`, { channel: data.channel_name ?? "" }),
+        body: data.actor_name ? t(`${key}.bodyBy`, { actor: data.actor_name }) : t(`${key}.body`),
+      }
+    case "channel.chats_handed_over":
+      return {
+        title: data.count === 1
+          ? t(`${key}.titleOne`, { channel: data.channel_name ?? "" })
+          : t(`${key}.title`, { count: data.count ?? 0, channel: data.channel_name ?? "" }),
+        body: t(`${key}.body`),
+      }
     case "handoff.requested":
       return { title: t(`${key}.title`), body: data.summary ? `${name}: ${data.summary}` : t(`${key}.body`, { name }) }
     case "task.assigned":
@@ -42,11 +56,40 @@ export function describeNotification(notification: AppNotification, t: Translate
         title: data.days_left === 1 ? t(`${key}.titleOne`) : t(`${key}.title`, { days: data.days_left ?? "" }),
         body: t(`${key}.body`),
       }
+    case "lead.stage_suggested":
+    case "lead.stage_changed":
+      // El motivo de la IA dice más que un texto genérico; sin él, qué hacer.
+      return { title: t(`${key}.title`, { name, stage: data.to_stage ?? "" }), body: data.reason || t(`${key}.body`) }
     case "scheduled_message.failed":
       return { title: t(`${key}.title`, { name }), body: data.error_message || t(`${key}.body`) }
+    case "zonaprop.found":
+      return { title: t(`${key}.title`), body: t(`${key}.body`) }
+    case "zonaprop.failed":
+      // El back manda el motivo en español listo para mostrar.
+      return { title: t(`${key}.title`), body: data.error ?? "" }
+    case "task.due_soon":
+    case "task.overdue":
+      return {
+        title: t(`${key}.title`, { task: data.task_name ?? "" }),
+        body: data.deadline ? t(`${key}.body`, { when: formatShortDateTime(data.deadline) }) : "",
+      }
+    case "contact.birthday":
+      return { title: t(`${key}.title`, { name }), body: t(`${key}.body`) }
+    case "scheduled_message.released":
+      return {
+        title: (data.count ?? 1) > 1 ? t(`${key}.titleMany`, { name, count: data.count ?? 1 }) : t(`${key}.title`, { name }),
+        body: t(`${key}.body`),
+      }
     default:
       return { title: t("notifications.title"), body: "" }
   }
+}
+
+/** "23/12 14:30": vencimientos de tareas en el texto del aviso. */
+function formatShortDateTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
 }
 
 export function canUseBrowserNotifications(): boolean {

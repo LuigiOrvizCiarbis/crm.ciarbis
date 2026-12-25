@@ -1,4 +1,4 @@
-import { useAuthStore, type SavedAccount, type UserRole } from "@/store/useAuthStore"
+import { useAuthStore, type UserRole } from "@/store/useAuthStore"
 import { firstAccessibleSection } from "@/lib/section-access"
 
 export const ADD_ACCOUNT_PATH = "/login?add=1"
@@ -18,13 +18,6 @@ export function accountInitials(user: { name?: string | null; email?: string | n
     return user.name.split(" ").map((word) => word[0]).join("").toUpperCase().slice(0, 2)
   }
   return user.email?.slice(0, 2).toUpperCase() || "U"
-}
-
-export function mostRecentSavedAccount(accounts: SavedAccount[]): SavedAccount | null {
-  return accounts.reduce<SavedAccount | null>(
-    (latest, account) => (!latest || account.lastUsedAt > latest.lastUsedAt ? account : latest),
-    null,
-  )
 }
 
 /**
@@ -61,16 +54,16 @@ export async function signOut(): Promise<void> {
 
 /**
  * El token de la cuenta activa dejó de servir: se cierra esa cuenta y se
- * entra en la guardada usada más recientemente; sin cuentas utilizables vuelve a /login.
+ * entra en la guardada usada más recientemente que siga en la cookie. Un fallo
+ * transitorio del switch no olvida la cuenta (sólo el 404 de switchToAccount);
+ * sin cuentas utilizables vuelve a /login.
  */
 export async function discardActiveAccount(): Promise<void> {
   await closeActiveAccount()
 
-  let next = mostRecentSavedAccount(useAuthStore.getState().savedAccounts)
-  while (next) {
-    if (await switchToAccount(next.user.id)) return
-    useAuthStore.getState().forgetSavedAccount(next.user.id)
-    next = mostRecentSavedAccount(useAuthStore.getState().savedAccounts)
+  const candidates = [...useAuthStore.getState().savedAccounts].sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+  for (const account of candidates) {
+    if (await switchToAccount(account.user.id)) return
   }
   window.location.replace("/login")
 }

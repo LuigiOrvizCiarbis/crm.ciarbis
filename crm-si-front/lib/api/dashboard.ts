@@ -1,9 +1,7 @@
-export type DashboardPeriodo =
-  | "hoy"
-  | "esta-semana"
-  | "este-mes"
-  | "este-trimestre"
-  | "este-ano";
+import type { PastPeriod } from "@/lib/report-periods";
+
+/** Selector estándar de Períodos; "este-trimestre" queda por compatibilidad (el back lo sigue aceptando). */
+export type DashboardPeriodo = PastPeriod | "este-trimestre";
 
 export interface DashboardStage {
   id: number;
@@ -135,11 +133,67 @@ export interface DashboardAiImpact {
   };
 }
 
+/** Cantidad y su porcentaje (1 decimal) sobre el total de su gráfico. */
+export interface DashboardShare {
+  count: number;
+  percent: number;
+}
+
+/** Embudo del período: oportunidades con actividad en el rango + chats con etapa sin oportunidad. */
+export interface DashboardFunnelGroup {
+  /** null: oportunidades sin embudo (sólo con "Todos los embudos"). */
+  pipeline_id: number | null;
+  pipeline_name: string | null;
+  total: number;
+  stages: Array<DashboardShare & { id: number; name: string; outcome: string | null }>;
+  without_stage: DashboardShare;
+}
+
+export interface DashboardTagRow extends DashboardShare {
+  tag_id: number;
+  name: string;
+  color: string | null;
+}
+
+/** Un registro con varias etiquetas suma en cada una: el % es sobre `total`, no sobre la suma. */
+export interface DashboardTags {
+  conversations: { total: number; rows: DashboardTagRow[] };
+  opportunities: { total: number; rows: DashboardTagRow[] };
+}
+
+export interface DashboardAdRow extends DashboardShare {
+  ad_id: string | null;
+  headline: string | null;
+  platform: string | null;
+  source_type: string | null;
+}
+
+export interface DashboardAds {
+  /** Chats distintos que entraron por un anuncio en el período. */
+  total: number;
+  rows: DashboardAdRow[];
+}
+
+/** Campo personalizado de opción: contactos del período por valor. */
+export interface DashboardCustomField {
+  id: number;
+  key: string;
+  label: string;
+  type: "select" | "multi_select";
+  total: number;
+  rows: Array<DashboardShare & { value: string }>;
+  empty: DashboardShare;
+}
+
 export interface DashboardMetrics {
   /** Embudo filtrado; null cuando se pidieron todos. */
   pipeline: { id: number; name: string; is_default: boolean } | null;
   stages: DashboardStage[];
   stale_after_days: number;
+  funnel: DashboardFunnelGroup[];
+  tags: DashboardTags;
+  ads: DashboardAds;
+  custom_fields: DashboardCustomField[];
   kpis: DashboardKpis;
   previous: DashboardKpis;
   trends: Record<keyof DashboardKpis, number>;
@@ -164,6 +218,13 @@ export interface DashboardFilters {
   pipeline?: string | number | null;
   /** Id de la sucursal; sin valor, todas las que el usuario puede ver. */
   sucursal?: string | number | null;
+  /** Rango propio (yyyy-MM-dd), sólo con periodo "personalizado". */
+  desde?: string | null;
+  hasta?: string | null;
+  /** Id de etiqueta. */
+  etiqueta?: string | number | null;
+  /** Id de la campaña de difusión. */
+  difusion?: string | number | null;
 }
 
 export class DashboardApiError extends Error {
@@ -177,7 +238,7 @@ export class DashboardApiError extends Error {
 function dashboardQuery(filters: DashboardFilters): string {
   const params = new URLSearchParams();
   if (filters.periodo) params.set("periodo", filters.periodo);
-  for (const key of ["canal", "owner", "pipeline", "sucursal"] as const) {
+  for (const key of ["canal", "owner", "pipeline", "sucursal", "desde", "hasta", "etiqueta", "difusion"] as const) {
     const value = filters[key];
     if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   }
@@ -232,6 +293,91 @@ export async function getBranchComparison(filters: DashboardFilters): Promise<Br
   }
 
   return ((await res.json()).data ?? []) as BranchComparisonRow[];
+}
+
+/** Campaña que ya empezó a enviarse, como opción del filtro de difusión. */
+export interface DashboardBroadcastOption {
+  id: number;
+  name: string;
+}
+
+/** Todas las difusiones que ya salieron, sin paginar. Sin `templates.view` responde 403. */
+export async function getDashboardBroadcasts(): Promise<DashboardBroadcastOption[]> {
+  const res = await fetch("/api/dashboard/broadcasts", {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new DashboardApiError(body?.message || `Broadcast options failed (${res.status})`, res.status);
+  }
+
+  return ((await res.json()).data ?? []) as DashboardBroadcastOption[];
+}
+
+export type SellerGranularity = "dia" | "semana" | "quincena" | "mes";
+
+export interface DashboardSellerBucket {
+  /** Primer día del período (yyyy-MM-dd), recortado al inicio del rango. */
+  key: string;
+  start: string;
+  end: string;
+}
+
+export interface DashboardSellerStage {
+  id: number;
+  name: string;
+  pipeline_id: number;
+  pipeline_name: string;
+  outcome: "won" | "lost" | null;
+}
+
+export interface DashboardSellerRow {
+  user_id: number;
+  /** null cuando el usuario ya no existe. */
+  name: string | null;
+  rank: number;
+  attended: number;
+  won: number;
+  lost: number;
+  without_stage: number;
+  effectiveness: number;
+  /** Alineado con `buckets`. */
+  responded: number[];
+  /** Respondidas: el cliente escribió y alguien del equipo le contestó. Alineado con `buckets`. */
+  replied: number[];
+  replied_total: number;
+  /** Emitidas: el agente escribió primero (seguimiento dentro de las 24 h o plantilla). Alineado con `buckets`. */
+  initiated: number[];
+  initiated_total: number;
+  /** Alineado con `stages`. */
+  funnel: { stage_id: number; count: number; percent: number }[];
+}
+
+export interface DashboardSellers {
+  /** La efectiva: "dia" pasa a "semana" en rangos largos. */
+  granularity: SellerGranularity;
+  buckets: DashboardSellerBucket[];
+  stages: DashboardSellerStage[];
+  totals: { attended: number; won: number; lost: number; effectiveness: number };
+  sellers: DashboardSellerRow[];
+  range: { start: string; end: string; periodo: DashboardPeriodo };
+}
+
+export async function getDashboardSellers(filters: DashboardFilters, granularity: SellerGranularity): Promise<DashboardSellers> {
+  const qs = dashboardQuery(filters);
+  const res = await fetch(`/api/dashboard/sellers${qs}${qs ? "&" : "?"}agrupar=${granularity}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new DashboardApiError(body?.message || `Seller metrics failed (${res.status})`, res.status);
+  }
+
+  return (await res.json()) as DashboardSellers;
 }
 
 async function goalsRequest(init?: RequestInit): Promise<DashboardGoals> {

@@ -78,6 +78,24 @@ class WooCommerceCheckoutGatewayTest extends TestCase
         });
     }
 
+    public function test_cart_lines_reject_variants_of_products_outside_the_tenant_store(): void
+    {
+        $other = $this->createTenantWithRoles('Otra');
+        $foreign = Product::withoutGlobalScopes()->create(['tenant_id' => $other->id, 'name' => 'Ajeno', 'price' => 100, 'is_active' => true, 'source' => 'woocommerce', 'external_id' => '10']);
+        $foreignVariant = ProductVariant::withoutGlobalScopes()->create(['tenant_id' => $other->id, 'product_id' => $foreign->id, 'external_id' => '11', 'attribute_values' => ['Talle' => '1']]);
+        $manual = Product::withoutGlobalScopes()->create(['tenant_id' => $this->config->tenant_id, 'name' => 'Manual', 'price' => 100, 'is_active' => true, 'source' => 'manual', 'external_id' => '20']);
+        $manualVariant = ProductVariant::withoutGlobalScopes()->create(['tenant_id' => $this->config->tenant_id, 'product_id' => $manual->id, 'external_id' => '21', 'attribute_values' => ['Talle' => '1']]);
+
+        foreach ([[$foreign, $foreignVariant], [$manual, $manualVariant]] as [$product, $variant]) {
+            try {
+                $this->gateway->cartLines($this->config->tenant_id, [['product_id' => $product->id, 'variant_id' => $variant->id, 'quantity' => 1]]);
+                $this->fail("Se esperaba CheckoutException para «{$product->name}»");
+            } catch (CheckoutException $e) {
+                $this->assertSame('Uno de los productos ya no está disponible.', $e->getMessage());
+            }
+        }
+    }
+
     public function test_quote_add_item_failure_throws_plain_message(): void
     {
         Http::fake([

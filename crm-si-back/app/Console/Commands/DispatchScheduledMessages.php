@@ -2,8 +2,12 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\MessageDirection;
 use App\Enums\ScheduledMessageStatus;
+use App\Enums\SenderType;
+use App\Jobs\ReleaseAwaitingRepliesJob;
 use App\Jobs\SendScheduledMessageJob;
+use App\Models\Message;
 use App\Models\ScheduledMessage;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +30,7 @@ class DispatchScheduledMessages extends Command
     public function handle(): int
     {
         $this->reclaimStaleQueued();
+        $this->releaseAnswered();
 
         do {
             $ids = DB::transaction(function (): array {
@@ -55,6 +60,37 @@ class DispatchScheduledMessages extends Command
         } while (count($ids) === self::CHUNK);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Red de seguridad de los que esperan respuesta: si el cliente ya escribió
+     * después de que se encolaron y el job del entrante no corrió (deploy,
+     * worker caído), se liberan acá. El claim por id evita el doble envío.
+     */
+    private function releaseAnswered(): void
+    {
+        // messages.created_at es timestamp sin zona y scheduled_messages.created_at
+        // timestamptz: se comparan en PHP, ya parseados, y no en SQL.
+        $oldestByConversation = ScheduledMessage::withoutGlobalScopes()
+            ->where('status', ScheduledMessageStatus::AwaitingReply)
+            ->orderBy('id')
+            ->limit(self::CHUNK * 5)
+            ->get(['conversation_id', 'created_at'])
+            ->groupBy('conversation_id')
+            ->map(fn ($items) => $items->min('created_at'));
+
+        foreach ($oldestByConversation as $conversationId => $oldest) {
+            $lastInbound = Message::withoutGlobalScopes()
+                ->where('conversation_id', $conversationId)
+                ->where('direction', MessageDirection::INBOUND)
+                ->where('sender_type', SenderType::CONTACT)
+                ->latest('created_at')
+                ->first(['id', 'created_at']);
+
+            if ($lastInbound !== null && $oldest !== null && $lastInbound->created_at->gt($oldest)) {
+                ReleaseAwaitingRepliesJob::dispatch((int) $conversationId);
+            }
+        }
     }
 
     private function reclaimStaleQueued(): void

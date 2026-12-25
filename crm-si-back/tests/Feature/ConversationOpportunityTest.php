@@ -17,6 +17,7 @@ use App\Models\Pipeline;
 use App\Models\PipelineStage;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\ConversationOpportunityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -129,6 +130,35 @@ class ConversationOpportunityTest extends TestCase
         $this->receive($conversation);
 
         $this->assertSame(2, Opportunity::where('conversation_id', $conversation->id)->count());
+        $this->assertSame(1, Opportunity::where('conversation_id', $conversation->id)->where('status', 'open')->count());
+    }
+
+    public function test_a_recent_buyer_writing_within_the_post_sale_days_does_not_open_a_new_one(): void
+    {
+        $this->defaultPipeline()->update(['post_sale_days' => 30]);
+        $conversation = $this->createConversation();
+        $this->createOpportunity($conversation, $this->stageWithOutcome(PipelineStage::OUTCOME_WON));
+
+        // "Gracias" o "¿cuándo llega?": es de la compra, no una venta nueva.
+        $this->travel(10)->days();
+        $this->receive($conversation);
+        $this->assertSame(1, Opportunity::where('contact_id', $conversation->contact_id)->count());
+
+        // Pasado el plazo vuelve a ser un negocio nuevo.
+        $this->travel(21)->days();
+        $this->receive($conversation);
+        $this->assertSame(1, Opportunity::where('contact_id', $conversation->contact_id)->where('status', 'open')->count());
+    }
+
+    public function test_explicitly_opening_a_business_ignores_the_post_sale_days(): void
+    {
+        $this->defaultPipeline()->update(['post_sale_days' => 30]);
+        $conversation = $this->createConversation();
+        $this->createOpportunity($conversation, $this->stageWithOutcome(PipelineStage::OUTCOME_WON));
+
+        // Como al aceptar un mail: una persona decidió que es un negocio.
+        app(ConversationOpportunityService::class)->ensureOpen($conversation);
+
         $this->assertSame(1, Opportunity::where('conversation_id', $conversation->id)->where('status', 'open')->count());
     }
 

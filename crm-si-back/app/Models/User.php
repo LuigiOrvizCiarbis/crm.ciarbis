@@ -45,6 +45,19 @@ class User extends Authenticatable implements MustVerifyEmail
         'date_format' => 'dd/MM/yyyy',
     ];
 
+    /**
+     * Canales elegidos en Chats, uno por workspace: `{ "<tenant_id>": { types, channel_ids } }`.
+     * Hacia el front sale sólo el del workspace activo, como `chats_channels`.
+     */
+    public const CHATS_CHANNELS_BY_WORKSPACE = 'chats_channels_by_workspace';
+
+    /**
+     * Vista y filtros de Tareas, uno por workspace: `{ "<tenant_id>": { view, filters } }`.
+     * Hacia el front sale sólo el del workspace activo, como `tasks_view` (un mapa con
+     * claves numéricas lo renumera JsonResource y el front no lo encontraría).
+     */
+    public const TASKS_VIEW_BY_WORKSPACE = 'tasks_view_by_workspace';
+
     protected $fillable = [
         'name',
         'email',
@@ -96,9 +109,19 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function preferencesWithDefaults(): array
     {
-        return array_merge(self::DEFAULT_PREFERENCES, $this->preferences ?? [], [
-            'notifications' => $this->notificationPreferences(),
-        ]);
+        $stored = $this->preferences ?? [];
+        // tenant_id es el workspace de este pedido (ResolveWorkspaceContext lo fija en memoria).
+        $chatsChannels = $stored[self::CHATS_CHANNELS_BY_WORKSPACE][$this->tenant_id] ?? null;
+        $tasksView = $stored[self::TASKS_VIEW_BY_WORKSPACE][$this->tenant_id] ?? null;
+        unset($stored[self::CHATS_CHANNELS_BY_WORKSPACE], $stored[self::TASKS_VIEW_BY_WORKSPACE]);
+
+        return array_merge(
+            self::DEFAULT_PREFERENCES,
+            $stored,
+            $chatsChannels !== null ? ['chats_channels' => $chatsChannels] : [],
+            $tasksView !== null ? ['tasks_view' => $tasksView] : [],
+            ['notifications' => $this->notificationPreferences()],
+        );
     }
 
     /**
@@ -115,17 +138,18 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * Preferencias de notificaciones in-app con defaults: todos los tipos
      * activos, sonido sí, notificación del navegador no (requiere permiso).
+     * Los chats nuevos con responsable avisan por defecto sólo a quien ve
+     * todos los canales (Owner, Admin): se evalúa con el rol actual, así que
+     * requiere el team de Spatie del workspace.
      *
      * @return array{types: array<string, bool>, sound: bool, browser: bool}
      */
     public function notificationPreferences(): array
     {
         $stored = $this->preferences['notifications'] ?? [];
-        $types = array_fill_keys(NotificationType::values(), true);
-        foreach ((array) ($stored['types'] ?? []) as $type => $enabled) {
-            if (array_key_exists($type, $types)) {
-                $types[$type] = (bool) $enabled;
-            }
+        $types = [];
+        foreach (NotificationType::cases() as $type) {
+            $types[$type->value] = $this->wantsNotification($type);
         }
 
         return [
@@ -137,7 +161,12 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function wantsNotification(NotificationType $type): bool
     {
-        return $this->notificationPreferences()['types'][$type->value];
+        $stored = $this->preferences['notifications']['types'][$type->value] ?? null;
+        if ($stored !== null) {
+            return (bool) $stored;
+        }
+
+        return $type !== NotificationType::CONVERSATION_CREATED || $this->can('conversations.view_any');
     }
 
     public function sendEmailVerificationNotification(): void
@@ -150,23 +179,28 @@ class User extends Authenticatable implements MustVerifyEmail
         $this->notify(new CustomResetPassword($token));
     }
 
-    public function ownedChannels(): HasMany
-    {
-        return $this->hasMany(Channel::class);
-    }
-
+    /**
+     * Canales tildados para el usuario en Ajustes > Equipo.
+     */
     public function channels(): BelongsToMany
     {
         return $this->belongsToMany(Channel::class, 'channel_user')
             ->withTimestamps();
     }
 
+    /** @return list<int> */
     public function accessibleChannelIds(): array
     {
-        $ownedIds = $this->ownedChannels()->pluck('id')->toArray();
-        $assignedIds = $this->channels()->pluck('channels.id')->toArray();
+        return $this->channels()->pluck('channels.id')->map(fn ($id) => (int) $id)->all();
+    }
 
-        return array_unique(array_merge($ownedIds, $assignedIds));
+    /**
+     * Si ve los chats del canal: todos con conversations.view_any (Owner y
+     * Admin), si no sólo los tildados. Mismo criterio que Conversation::scopeVisibleTo.
+     */
+    public function seesChannel(int $channelId): bool
+    {
+        return $this->can('conversations.view_any') || in_array($channelId, $this->accessibleChannelIds(), true);
     }
 
     public function assignedConversations(): HasMany

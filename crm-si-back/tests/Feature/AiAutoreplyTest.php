@@ -90,6 +90,43 @@ class AiAutoreplyTest extends TestCase
             && str_starts_with((string) ($request['message_id'] ?? ''), 'wamid.TEST_'));
     }
 
+    /**
+     * El historial de coexistencia entra con created_at de hoy, así que la
+     * ventana de 24 h lo ve abierto: sin este corte la IA le escribiría a
+     * contactos que hablaron hace meses.
+     */
+    public function test_imported_history_does_not_dispatch_ai_reply_but_a_new_message_does(): void
+    {
+        Queue::fake();
+        Http::fake([
+            'graph.facebook.com/*' => Http::response(['success' => true], 200),
+        ]);
+        [, $channel] = $this->createChannelSetup(aiDefault: true);
+        $service = app(WhatsAppMessageService::class);
+
+        $result = $service->processHistorySync(['history' => [[
+            'metadata' => ['phase' => 0, 'chunk_order' => 1, 'progress' => 100],
+            'threads' => [['id' => '5491111111111', 'messages' => [[
+                'id' => 'wamid.HISTORY_OLD',
+                'from' => '5491111111111',
+                'timestamp' => (string) now()->subMonths(3)->timestamp,
+                'type' => 'text',
+                'text' => ['body' => '¿Tienen stock?'],
+                'history_context' => ['status' => 'READ'],
+            ]]]],
+        ]]], $channel);
+
+        $this->assertSame(1, $result['imported']);
+        $this->assertTrue(Conversation::withoutGlobalScopes()->sole()->ai_autoreply_enabled);
+        Queue::assertNotPushed(GenerateAiReplyJob::class);
+        Http::assertNothingSent();
+
+        $service->processIncomingMessage($this->inboundTextPayload('Hola, sigo interesado'));
+
+        $this->assertSame(1, Conversation::withoutGlobalScopes()->count());
+        Queue::assertPushed(GenerateAiReplyJob::class, 1);
+    }
+
     public function test_typing_indicator_stops_after_one_minute(): void
     {
         Queue::fake();

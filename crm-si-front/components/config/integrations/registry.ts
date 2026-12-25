@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import type { LucideIcon } from "lucide-react"
-import { Bot, CalendarClock, CreditCard, ShoppingBag, Store, Webhook } from "lucide-react"
+import { Bot, Building2, CalendarClock, CreditCard, ShoppingBag, Store, Webhook } from "lucide-react"
 
 import { AiAssistantSettings } from "@/components/config/AiAssistantSettings"
 import { GoogleCalendarConnectionCard } from "@/components/config/GoogleCalendarConnectionCard"
@@ -8,12 +8,14 @@ import { MercadoLibreSettings } from "@/components/config/MercadoLibreSettings"
 import { MercadoPagoSettings } from "@/components/config/MercadoPagoSettings"
 import { WebhooksSettings } from "@/components/config/WebhooksSettings"
 import { WooCommerceSettings } from "@/components/config/WooCommerceSettings"
+import { ZonaPropSettings } from "@/components/config/ZonaPropSettings"
 import { getAiConfig } from "@/lib/api/ai-config"
 import { getGoogleCalendarConnection } from "@/lib/api/google-calendar"
 import { getMercadoLibreConnection } from "@/lib/api/mercadolibre"
 import { getMercadoPagoConfig } from "@/lib/api/mercadopago"
 import { listWebhookEndpoints } from "@/lib/api/webhooks"
 import { getWooConfig } from "@/lib/api/woocommerce"
+import { getZonaPropConfig } from "@/lib/api/zonaprop"
 
 export type IntegrationStatus =
   | "connected"
@@ -34,6 +36,9 @@ export interface IntegrationDefinition {
   /** Integraciones a nivel tenant (credenciales compartidas): solo admins las gestionan.
    * Las que son personales por usuario (ej. Google Calendar) quedan visibles para todos. */
   adminOnly?: boolean
+  /** Permisos que habilitan la integración (alcanza con uno). Sin alguno, no se muestra.
+   * El Owner la ve siempre. Reemplaza a adminOnly cuando la integración tiene permisos propios. */
+  permissions?: string[]
 }
 
 // Agregar una integración = agregar una entrada acá. El directorio, el detalle
@@ -76,6 +81,20 @@ export const INTEGRATIONS: IntegrationDefinition[] = [
     fetchStatus: async () => {
       const config = await getWooConfig()
       return config?.has_credentials ? "connected" : "available"
+    },
+  },
+  {
+    id: "zonaprop",
+    icon: Building2,
+    nameKey: "settings.zonaprop.title",
+    descriptionKey: "settings.zonaprop.description",
+    category: "ecommerce",
+    permissions: ["zonaprop.view", "zonaprop.manage"],
+    Detail: ZonaPropSettings,
+    fetchStatus: async () => {
+      const { config } = await getZonaPropConfig()
+      if (config?.sync?.status === "failed") return "error"
+      return config?.confirmed ? "connected" : "available"
     },
   },
   {

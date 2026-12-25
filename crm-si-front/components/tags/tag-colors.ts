@@ -1,7 +1,8 @@
 /**
  * Paleta curada de etiquetas. El color se guarda como hex (el backend valida
- * #RRGGBB) y sólo se usa en borde, tinte al 10% y punto: nunca como color de
- * texto, así que cualquier tono medio se lee bien en claro y en oscuro.
+ * #RRGGBB) y se usa en borde (40%), tinte (15%) y punto; el texto va en el
+ * mismo tono mezclado con negro o blanco según el tema, así que cualquier tono
+ * medio se lee bien en claro y en oscuro.
  * Incluye los seis colores que se asignaban antes al crear, para que las
  * etiquetas existentes caigan dentro de la paleta.
  */

@@ -14,6 +14,7 @@ use App\Models\ScheduledMessage;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\ZonaPropConfig;
 use Illuminate\Support\Collection;
 
 /**
@@ -58,13 +59,15 @@ class DomainNotifier
     }
 
     /**
-     * Le llega al asignado; si no hay (o ya no puede ver la conversación), a
-     * todos los que pueden verla. Una derivación nunca queda sin avisar.
+     * Le llega al responsable del chat y al del canal; si ninguno puede verla,
+     * a todos los que pueden verla. Una derivación nunca queda sin avisar.
      */
     public function handoffRequested(HumanHandoff $handoff, Conversation $conversation): void
     {
+        $channelResponsibleId = $conversation->channel?->responsible_user_id;
+
         $this->notifications->notify(
-            $this->recipients->forConversation($conversation),
+            $this->recipients->forConversation($conversation, $channelResponsibleId !== null ? [(int) $channelResponsibleId] : []),
             $handoff->tenant_id,
             NotificationType::HANDOFF_REQUESTED,
             [
@@ -76,6 +79,48 @@ class DomainNotifier
                 'url' => '/chats?chat='.$conversation->id,
             ],
             'handoff:'.$handoff->id,
+        );
+    }
+
+    /** Quien pasa a ser responsable de un canal: desde ahora recibe sus chats nuevos. */
+    public function channelResponsibleAssigned(Channel $channel, ?User $actor): void
+    {
+        if ($channel->responsible_user_id === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($channel->tenant_id, [(int) $channel->responsible_user_id]),
+            $channel->tenant_id,
+            NotificationType::CHANNEL_RESPONSIBLE_ASSIGNED,
+            [
+                'channel_id' => $channel->id,
+                'channel_name' => $channel->name,
+                'actor_name' => $actor?->name,
+                'url' => '/chats',
+            ],
+            exceptUserId: $actor?->id,
+        );
+    }
+
+    /** Al responsable le pasaron los chats abiertos de alguien que dejó de ver el canal. */
+    public function channelChatsHandedOver(Channel $channel, int $count, ?User $actor): void
+    {
+        if ($channel->responsible_user_id === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($channel->tenant_id, [(int) $channel->responsible_user_id]),
+            $channel->tenant_id,
+            NotificationType::CHANNEL_CHATS_HANDED_OVER,
+            [
+                'channel_id' => $channel->id,
+                'channel_name' => $channel->name,
+                'count' => $count,
+                'url' => '/chats',
+            ],
+            exceptUserId: $actor?->id,
         );
     }
 
@@ -117,6 +162,45 @@ class DomainNotifier
                 'result' => $import->status === 'completed' ? $import->result : null,
                 'url' => $import->resource === 'contacts' ? '/contactos' : '/catalogo',
             ],
+        );
+    }
+
+    /**
+     * La búsqueda de ZonaProp encontró la inmobiliaria y espera confirmación.
+     * Solo a quien la inició: es quien está esperando la respuesta.
+     */
+    public function zonaPropFound(ZonaPropConfig $config): void
+    {
+        if ($config->sync_requested_by === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($config->tenant_id, [$config->sync_requested_by]),
+            $config->tenant_id,
+            NotificationType::ZONAPROP_FOUND,
+            [
+                'publisher_name' => $config->preview['publisher_name'] ?? null,
+                'total' => $config->preview['total'] ?? null,
+                'url' => '/configuracion/integraciones#zonaprop',
+            ],
+        );
+    }
+
+    /**
+     * La búsqueda de ZonaProp que inició la persona no encontró nada o falló.
+     */
+    public function zonaPropFailed(ZonaPropConfig $config, string $error): void
+    {
+        if ($config->sync_requested_by === null) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($config->tenant_id, [$config->sync_requested_by]),
+            $config->tenant_id,
+            NotificationType::ZONAPROP_FAILED,
+            ['error' => $error, 'url' => '/configuracion/integraciones#zonaprop'],
         );
     }
 
@@ -170,6 +254,78 @@ class DomainNotifier
         );
     }
 
+    /**
+     * El cliente respondió y salieron los mensajes que el vendedor había dejado
+     * en cola fuera de las 24 h. Un aviso por autor y chat.
+     *
+     * @param  list<int>  $authorIds
+     */
+    public function scheduledMessagesReleased(Conversation $conversation, array $authorIds, int $count): void
+    {
+        if ($authorIds === []) {
+            return;
+        }
+
+        $this->notifications->notify(
+            $this->recipients->users($conversation->tenant_id, $authorIds),
+            $conversation->tenant_id,
+            NotificationType::SCHEDULED_MESSAGE_RELEASED,
+            [
+                'conversation_id' => $conversation->id,
+                'contact_name' => $conversation->contact?->name ?? $conversation->contact?->phone,
+                'count' => $count,
+                'url' => '/chats?chat='.$conversation->id,
+            ],
+            'released:'.$conversation->id,
+        );
+    }
+
+    /** Recordatorio de una tarea que vence pronto o ya venció (una vez por vencimiento). */
+    public function taskDeadlineReminder(Task $task, bool $overdue): void
+    {
+        if ($task->assigned_to === null || $task->deadline === null) {
+            return;
+        }
+
+        $type = $overdue ? NotificationType::TASK_OVERDUE : NotificationType::TASK_DUE_SOON;
+        $this->notifications->notifyOnce(
+            $this->recipients->users($task->tenant_id, [(int) $task->assigned_to]),
+            $task->tenant_id,
+            $type,
+            [
+                'task_id' => $task->id,
+                'task_name' => $task->name,
+                'deadline' => $task->deadline->toIso8601String(),
+                'url' => '/tareas?tarea='.$task->id,
+            ],
+            $type->value.':'.$task->id.':'.$task->deadline->timestamp,
+        );
+    }
+
+    /**
+     * Cumpleaños de hoy: a quienes atienden al contacto (chats u oportunidades
+     * asignados); si nadie lo atiende, a los owners.
+     *
+     * @param  list<int>  $userIds
+     */
+    public function contactBirthday(int $tenantId, int $contactId, string $contactName, ?int $conversationId, array $userIds, string $date): void
+    {
+        $recipients = $userIds === [] ? $this->recipients->owners($tenantId) : $this->recipients->users($tenantId, $userIds);
+
+        $this->notifications->notifyOnce(
+            $recipients,
+            $tenantId,
+            NotificationType::CONTACT_BIRTHDAY,
+            [
+                'contact_id' => $contactId,
+                'contact_name' => $contactName,
+                'conversation_id' => $conversationId,
+                'url' => $conversationId ? '/chats?chat='.$conversationId : '/contactos?search='.rawurlencode($contactName),
+            ],
+            'birthday:'.$contactId.':'.$date,
+        );
+    }
+
     /** La IA propone mover un lead y necesita que alguien acepte o rechace. */
     public function leadStageSuggested(LeadQualification $qualification, Opportunity $opportunity): void
     {
@@ -184,7 +340,8 @@ class DomainNotifier
 
     private function notifyLeadStage(NotificationType $type, LeadQualification $qualification, Opportunity $opportunity): void
     {
-        $qualification->loadMissing(['fromStage:id,name', 'toStage:id,name']);
+        // `outcome` también: la sugerencia se emite después con esta misma relación y el front lo necesita para pedir el monto.
+        $qualification->loadMissing(['fromStage:id,name', 'toStage:id,name,outcome']);
 
         $this->notifications->notify(
             $this->leadRecipients($opportunity),

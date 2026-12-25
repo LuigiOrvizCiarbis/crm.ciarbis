@@ -28,6 +28,13 @@ class Opportunity extends Model
 
     public const STAGE_SET_BY_SYSTEM = 'system';
 
+    /** Monedas del valor estimado; sin conversión entre ellas. */
+    public const CURRENCIES = ['ARS', 'USD'];
+
+    public const DEFAULT_CURRENCY = 'ARS';
+
+    protected $attributes = ['currency' => self::DEFAULT_CURRENCY];
+
     /** Origen explícito del próximo cambio de etapa (ver moveToStage); no se persiste. */
     private ?string $nextStageSetBy = null;
 
@@ -43,6 +50,9 @@ class Opportunity extends Model
         'status',
         'source_type',
         'value',
+        'currency',
+        'product_id',
+        'product_name',
         'notes',
         'last_activity_at',
         'closed_at',
@@ -137,6 +147,21 @@ class Opportunity extends Model
             }
         });
 
+        // Historial de etapas. created/updated (no saved + wasRecentlyCreated:
+        // ese flag sigue en true en los saves siguientes de la misma instancia).
+        // En updated getOriginal() todavía tiene la etapa anterior.
+        static::created(function (Opportunity $opportunity): void {
+            if ($opportunity->pipeline_stage_id !== null) {
+                self::recordStageChange($opportunity, null, null);
+            }
+        });
+        static::updated(function (Opportunity $opportunity): void {
+            if ($opportunity->wasChanged('pipeline_stage_id')) {
+                $from = $opportunity->getOriginal('pipeline_stage_id');
+                self::recordStageChange($opportunity, $from !== null ? (int) $from : null, $opportunity->stage_set_by);
+            }
+        });
+
         // La etapa del chat refleja la de su oportunidad en el pipeline
         // predeterminado (con varias, la última movida). Se actualiza vía
         // Eloquent para que dispare conversation.stage_changed.
@@ -223,6 +248,26 @@ class Opportunity extends Model
         });
     }
 
+    private static function recordStageChange(Opportunity $opportunity, ?int $from, ?string $setBy): void
+    {
+        OpportunityStageChange::create([
+            'tenant_id' => $opportunity->tenant_id,
+            'opportunity_id' => $opportunity->id,
+            'pipeline_id' => $opportunity->pipeline_id,
+            'conversation_id' => $opportunity->conversation_id,
+            'from_stage_id' => $from,
+            'to_stage_id' => $opportunity->pipeline_stage_id,
+            'assigned_to' => $opportunity->assigned_to,
+            'changed_by' => Auth::id(),
+            'set_by' => $setBy,
+        ]);
+    }
+
+    public function stageChanges(): HasMany
+    {
+        return $this->hasMany(OpportunityStageChange::class);
+    }
+
     /**
      * Oportunidades que mandan sobre la etapa del chat: las del pipeline predeterminado.
      */
@@ -262,6 +307,12 @@ class Opportunity extends Model
         return $this->belongsTo(Pipeline::class);
     }
 
+    /** Producto del catálogo, si se eligió de ahí; `product_name` guarda el nombre igual (o el texto libre). */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
+
     public function assignedUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
@@ -270,6 +321,17 @@ class Opportunity extends Model
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(Note::class);
+    }
+
+    /** Llamadas, reuniones y videollamadas sobre esta oportunidad. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
     }
 
     /** Venta informada a Meta (Conversions API); existe solo si el chat vino de un anuncio. */

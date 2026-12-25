@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Events\ManualAiDraftUpdated;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,19 @@ class ManualAiDraft extends Model
     public function conversation(): BelongsTo { return $this->belongsTo(Conversation::class); }
     public function user(): BelongsTo { return $this->belongsTo(User::class); }
     public function sourceMessage(): BelongsTo { return $this->belongsTo(Message::class, 'source_message_id'); }
+
+    /** Descarta los borradores abiertos del chat (la IA vuelve a responder sola) y avisa a quien los mira. */
+    public static function cancelActiveFor(int $conversationId): void
+    {
+        $drafts = static::where('conversation_id', $conversationId)
+            ->whereIn('status', ['pending', 'ready'])
+            ->get();
+
+        foreach ($drafts as $draft) {
+            $draft->update(['status' => 'cancelled']);
+            broadcast(new ManualAiDraftUpdated($draft->fresh()));
+        }
+    }
 
     public function isActive(): bool
     {

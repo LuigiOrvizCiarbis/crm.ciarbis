@@ -107,6 +107,9 @@ importers:
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.1.0)
+      emoji-picker-react:
+        specifier: 5.3.0
+        version: 5.3.0(react@19.2.4)
       geist:
         specifier: 1.7.2
         version: 1.7.2(next@16.2.2(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))
@@ -150,6 +153,9 @@ importers:
         specifier: 5.0.15
         version: 5.0.15(@types/react@18.3.28)(immer@11.1.18)(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
     devDependencies:
+      '@netlify/plugin-nextjs':
+        specifier: ^5.16.12
+        version: 5.16.12
       '@tailwindcss/postcss':
         specifier: ^4.1.16
         version: 4.2.2
@@ -577,6 +583,10 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
       '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
+
+  '@netlify/plugin-nextjs@5.16.12':
+    resolution: {integrity: sha512-NTRVwAdRMSs0zFRLOw0J9W4StYz3t1ctI1Vr1kQLOVkdGybcX0fKItF72SxT1IJ/Jg72wNDPsQIkEOzEDz5GPg==}
+    engines: {node: '>=18.0.0'}
 
   '@next/env@16.2.2':
     resolution: {integrity: sha512-LqSGz5+xGk9EL/iBDr2yo/CgNQV6cFsNhRR2xhSXYh7B/hb4nePCxlmDvGEKG30NMHDFf0raqSyOZiQrO7BkHQ==}
@@ -2277,6 +2287,12 @@ packages:
   electron-to-chromium@1.5.470:
     resolution: {integrity: sha512-omO9daK1eC5K0AFhIYtCcKsxm1erRC/SNr9I1RtPZrgdcR5KdAkPT8jtaoPgNhMsUf/zcslmDev4T7KqiDEa9w==}
 
+  emoji-picker-react@5.3.0:
+    resolution: {integrity: sha512-znF3aeOXDNLHE1cFUyNKdvygDUmM6uVGSUaFnZOLWYSRudDGJZkESvkdloOUBxmeGDX3BnHplSmEka3e7nvoMA==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      react: '>=16.8'
+
   emoji-regex@9.2.2:
     resolution: {integrity: sha512-L18DaJsXSUk2+42pv8mLs5jJT2hqFkFE4j21wOmgbUqsZ2hL72NsUU785g9RXgo3s0ZNgVl42TiHp3ZtOv/Vyg==}
 
@@ -3330,6 +3346,9 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
+  shipstyles@1.0.0:
+    resolution: {integrity: sha512-1AcihfXo/mSxqeOdoKqq/5TNv+vSH0dBYPFq88PUX5FBkK5pRmY5TP9SuMNio85PQ+euUI67+KpSVk1cUVDCgA==}
+
   side-channel-list@1.0.1:
     resolution: {integrity: sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==}
     engines: {node: '>= 0.4'}
@@ -4132,6 +4151,8 @@ snapshots:
       '@emnapi/runtime': 1.10.0
       '@tybys/wasm-util': 0.10.3
     optional: true
+
+  '@netlify/plugin-nextjs@5.16.12': {}
 
   '@next/env@16.2.2': {}
 
@@ -5778,6 +5799,11 @@ snapshots:
 
   electron-to-chromium@1.5.470: {}
 
+  emoji-picker-react@5.3.0(react@19.2.4):
+    dependencies:
+      react: 19.2.4
+      shipstyles: 1.0.0
+
   emoji-regex@9.2.2: {}
 
   enhanced-resolve@5.20.1:
@@ -7007,6 +7033,8 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  shipstyles@1.0.0: {}
 
   side-channel-list@1.0.1:
     dependencies:

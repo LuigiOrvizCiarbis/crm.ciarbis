@@ -4,7 +4,10 @@ import type React from "react"
 import { useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
 import { AppSidebar } from "@/components/AppSidebar"
+import { AppHeader } from "@/components/shell/AppHeader"
 import { TrialBanner } from "@/components/TrialBanner"
+import { useChannelSubscriptions } from "@/hooks/useChannelSubscriptions"
+import { useConversationBulkOperation } from "@/hooks/useConversationBulkOperation"
 import { useUserNotifications } from "@/hooks/useUserNotifications"
 import { isRouteMatch, routesWithoutAppShell } from "@/lib/routes"
 
@@ -18,6 +21,8 @@ export function AppShell({ children }: AppShellProps) {
   const mainRef = useRef<HTMLElement | null>(null)
 
   useUserNotifications()
+  useChannelSubscriptions()
+  useConversationBulkOperation()
 
   useEffect(() => {
     if (shouldSkipShell) return
@@ -50,6 +55,8 @@ export function AppShell({ children }: AppShellProps) {
       <AppSidebar />
 
       <div className="flex-1 flex min-h-0 flex-col min-w-0 bg-muted/30">
+        {/* Barra superior única (desktop/tablet); el contenido de cada página va debajo, en main. */}
+        <AppHeader />
         <TrialBanner />
         <main
           ref={mainRef}

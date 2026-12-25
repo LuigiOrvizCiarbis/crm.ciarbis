@@ -2,20 +2,7 @@ import { AiFeedbackRating, AiInterventionReason, Message, MessageReaction, Trans
 import { throwApiError } from "./api-error";
 import { audioExtensionForMime } from "@/lib/audio";
 import { AssetForbiddenError, AssetMissingError } from "./media-assets";
-
-// El grabador guarda el blob como "video/webm" en algunos navegadores (mismo
-// contenedor que un audio-only webm, pero el browser no distingue el track).
-// Sin esto, un audio grabado se clasificaría por defecto como "image" y el
-// backend lo rechazaría.
-const AUDIO_LIKE_MIME_PREFIXES = ["audio/", "video/webm", "video/mp4"];
-
-function resolveMediaType(file: File): "image" | "audio" {
-  if (AUDIO_LIKE_MIME_PREFIXES.some((prefix) => file.type.startsWith(prefix))) {
-    return "audio";
-  }
-
-  return "image";
-}
+import { attachmentKind } from "@/lib/chat-attachments";
 
 /**
  * Nombra el File con una extensión coherente con su mime real antes de
@@ -44,14 +31,14 @@ export async function sendMessage(
   replyToMessageId?: number,
 ) {
   if (media) {
-    const type = resolveMediaType(media);
+    const type = attachmentKind(media);
     const outgoingFile = type === "audio" ? withAudioFilename(media) : media;
     const formData = new FormData();
     formData.append("conversation_id", String(conversationId));
     formData.append("type", type);
     formData.append(type, outgoingFile);
     if (voice) formData.append("voice", "1");
-    if (content && type === "image") formData.append("content", content);
+    if (content && type !== "audio") formData.append("content", content);
     if (replyToMessageId) formData.append("reply_to_message_id", String(replyToMessageId));
 
     const res = await fetch("/api/messages", {
@@ -67,7 +54,13 @@ export async function sendMessage(
       throwApiError(
         res.status,
         data,
-        type === "audio" ? "No se pudo enviar el audio" : "No se pudo enviar la imagen"
+        type === "audio"
+          ? "No se pudo enviar el audio"
+          : type === "document"
+            ? "No se pudo enviar el documento"
+            : type === "video"
+              ? "No se pudo enviar el video"
+              : "No se pudo enviar la imagen"
       );
     }
     return data.data;

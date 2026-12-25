@@ -1,4 +1,5 @@
 import { SidebarLayout } from "@/components/SidebarLayout"
+import { PageHeader } from "@/components/shell/PageHeader"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -8,13 +9,20 @@ export default function AsignacionIAPage() {
   return (
     <SidebarLayout>
       <div className="p-6 space-y-6">
-        <div className="flex items-center gap-3">
-          <UserCheck className="w-6 h-6 text-teal-500" />
-          <div>
-            <h1 className="text-2xl font-bold">Asignación IA</h1>
-            <p className="text-muted-foreground">Asignación inteligente de leads a vendedores</p>
-          </div>
-        </div>
+        {/* Desde tablet el título va en el header global; en el teléfono, acá. */}
+        <PageHeader
+          title="Asignación IA"
+          description="Asignación inteligente de leads a vendedores"
+          mobile={
+            <div className="flex items-center gap-3">
+              <UserCheck className="w-6 h-6 text-teal-500" />
+              <div>
+                <h1 className="text-2xl font-bold">Asignación IA</h1>
+                <p className="text-muted-foreground">Asignación inteligente de leads a vendedores</p>
+              </div>
+            </div>
+          }
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card>

@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\MessageDirection;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
+use App\Services\ConversationReplyState;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -29,6 +32,9 @@ use Illuminate\Support\Carbon;
  * @property bool $ai_autoreply_enabled
  * @property string|null $contact_language
  * @property Carbon|null $archived_at
+ * @property Carbon|null $awaiting_reply_since
+ * @property Carbon|null $last_replied_at
+ * @property Carbon|null $last_reply_wait_started_at
  */
 class Conversation extends Model
 {
@@ -60,9 +66,41 @@ class Conversation extends Model
         'ai_autoreply_enabled' => 'boolean',
         'last_message_at' => 'datetime',
         'archived_at' => 'datetime',
+        'awaiting_reply_since' => 'datetime',
+        'last_replied_at' => 'datetime',
+        'last_reply_wait_started_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Cada chat nuevo sin asignado nace asignado al responsable de su
+        // canal. Cambiar el responsable después no reasigna los existentes.
+        static::creating(function (Conversation $conversation) {
+            if ($conversation->assigned_to !== null) {
+                return;
+            }
+
+            $conversation->assigned_to = Channel::withoutGlobalScopes()
+                ->whereKey($conversation->channel_id)
+                ->value('responsible_user_id');
+        });
+
+        // El origen del contacto es el canal por el que entró su primer chat.
+        static::created(function (Conversation $conversation) {
+            if ($conversation->contact_id === null || $conversation->channel_id === null) {
+                return;
+            }
+
+            // DB::table y no Eloquent: no debe mover updated_at ("Últ. contacto").
+            DB::table('contacts')
+                ->where('id', $conversation->contact_id)
+                ->whereNull('origin_channel_id')
+                ->whereNull('contact_origin_id')
+                ->update(['origin_channel_id' => $conversation->channel_id]);
+        });
+    }
 
     protected function archived(): Attribute
     {
@@ -233,16 +271,9 @@ class Conversation extends Model
             return $query;
         }
 
-        $accessibleChannelIds = $user->accessibleChannelIds();
-
-        return $query->where(function (Builder $q) use ($user, $accessibleChannelIds) {
-            $q->where('assigned_to', $user->id)
-                ->orWhereHas('users', fn (Builder $sub) => $sub->where('users.id', $user->id));
-
-            if (! empty($accessibleChannelIds)) {
-                $q->orWhereIn('channel_id', $accessibleChannelIds);
-            }
-        });
+        // Sólo los chats de los canales tildados: nadie atiende chats de un
+        // canal que no ve (asignarlos exige que vea el canal).
+        return $query->whereIn('conversations.channel_id', $user->accessibleChannelIds());
     }
 
     /**
@@ -265,6 +296,9 @@ class Conversation extends Model
             'last_message_at' => $lastMessage?->created_at,
             'last_message_content' => $lastMessage?->conversationPreviewContent(),
         ]);
+
+        // Mismo punto de paso para cada alta/cambio/borrado de mensaje: estado de Prioritarios/Demorados.
+        app(ConversationReplyState::class)->recompute($this);
     }
 
     /**
@@ -362,5 +396,24 @@ class Conversation extends Model
     public function unarchive(): void
     {
         $this->update(['archived_at' => null]);
+    }
+
+    /**
+     * Meta no avisa cuando el negocio lee un chat en la app nativa (WhatsApp
+     * Business/Web en coexistencia, Instagram, Messenger): no hay webhook de
+     * lectura del lado del negocio. El único indicio es que responda desde ahí,
+     * así que un eco marca leído lo que el contacto había enviado hasta entonces.
+     */
+    public function markReadByNativeAppReply(\DateTimeInterface $repliedAt): void
+    {
+        $this->messages()
+            ->where('direction', MessageDirection::INBOUND)
+            ->whereNull('read_at')
+            ->whereRaw('COALESCE(delivered_at, created_at) <= ?', [$repliedAt])
+            ->update(['read_at' => $repliedAt]);
+
+        if ($this->manual_unread) {
+            $this->update(['manual_unread' => false]);
+        }
     }
 }

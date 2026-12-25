@@ -50,6 +50,7 @@ import {
   templateCategoryLabel,
 } from "@/lib/whatsapp-templates"
 import { useToast } from "@/components/Toast"
+import { VariableButtons, insertAtCursor } from "@/components/chat/VariableButtons"
 import { cn } from "@/lib/utils"
 
 type FieldOption = Pick<ContactField, "key" | "label" | "type">
@@ -359,7 +360,7 @@ export function NewBroadcastDialog({ open, onOpenChange, channel, templates, ini
                   {bodyParams.names.map((paramName, index) => (
                     <div key={paramName} className="grid gap-2 sm:grid-cols-[150px_1fr]">
                       <div><Label>Variable {`{{${paramName}}}`}</Label><Select value={paramSources[index]} onValueChange={(value: ParamSource) => setParamSources((current) => current.map((source, sourceIndex) => sourceIndex === index ? value : source))}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="contact_name">Nombre del contacto</SelectItem><SelectItem value="contact_phone">Teléfono</SelectItem><SelectItem value="custom">Valor fijo</SelectItem></SelectContent></Select></div>
-                      {paramSources[index] === "custom" && <div className="self-end"><Input value={paramValues[index]} onChange={(event) => setParamValues((current) => current.map((value, valueIndex) => valueIndex === index ? event.target.value : value))} placeholder="Valor para todos los contactos" /></div>}
+                      {paramSources[index] === "custom" && <div className="self-end space-y-1.5"><Input value={paramValues[index]} onChange={(event) => setParamValues((current) => current.map((value, valueIndex) => valueIndex === index ? event.target.value : value))} placeholder="Valor para todos los contactos" />{/* + Nombre / + Vendedor / + Empresa: cada contacto recibe el suyo (los resuelve el back al enviar). */}<VariableButtons onInsert={(token) => setParamValues((current) => current.map((value, valueIndex) => valueIndex === index ? insertAtCursor(null, value, token).next : value))} /></div>}
                     </div>
                   ))}
                   {quickReplyButtons.length > 0 && (

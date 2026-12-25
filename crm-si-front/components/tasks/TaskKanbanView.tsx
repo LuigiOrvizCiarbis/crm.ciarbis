@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   DndContext,
   DragOverlay,
@@ -17,6 +17,7 @@ import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrate
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { Card } from "@/components/ui/card"
+import { HorizontalScrollbar } from "@/components/ui/horizontal-scrollbar"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -85,7 +86,7 @@ function isTaskOverdue(task: Task) {
 
 interface TaskCardProps {
   task: Task
-  onMarkDone: (taskId: string) => void
+  onMarkDone: (taskId: string, done: boolean) => void
 }
 
 function TaskCard({ task, onMarkDone }: TaskCardProps) {
@@ -111,10 +112,10 @@ function TaskCard({ task, onMarkDone }: TaskCardProps) {
           </div>
           <Checkbox
             checked={task.status === "hecho"}
-            disabled={task.status === "hecho"}
-            onCheckedChange={() => onMarkDone(task.id)}
+            onCheckedChange={(checked) => onMarkDone(task.id, checked === true)}
             onClick={(e) => e.stopPropagation()}
-            aria-label={`Marcar ${task.name} como hecha`}
+            onPointerDown={(e) => e.stopPropagation()}
+            aria-label={task.status === "hecho" ? `Reabrir ${task.name}` : `Marcar ${task.name} como hecha`}
           />
         </div>
 
@@ -170,7 +171,7 @@ interface KanbanColumnProps {
   tasks: Task[]
   columnId: string
   color: string
-  onMarkDone: (taskId: string) => void
+  onMarkDone: (taskId: string, done: boolean) => void
 }
 
 function KanbanColumn({ title, tasks, columnId, color, onMarkDone }: KanbanColumnProps) {
@@ -214,6 +215,7 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
   const [groupBy, setGroupBy] = useState<GroupBy>("status")
   const [localTasks, setLocalTasks] = useState(tasks)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const boardScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setLocalTasks(tasks)
@@ -298,22 +300,31 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
     setActiveId(null)
   }
 
-  const handleMarkDone = (taskId: string) => {
+  // Desmarcar una tarea hecha la reabre como "en curso"; si la API falla se
+  // revierte, así la vista nunca muestra un estado que no quedó guardado.
+  const handleMarkDone = (taskId: string, done: boolean) => {
+    const previousTasks = localTasks
+    const status: Task["status"] = done ? "hecho" : "en-curso"
+    const completedAt = done ? new Date().toISOString() : null
+
     setLocalTasks((prev) =>
       prev.map((task) =>
         task.id === taskId
           ? {
               ...task,
-              status: "hecho",
-              completedAt: new Date().toISOString(),
+              status,
+              completedAt: completedAt ?? undefined,
               updatedAt: new Date().toISOString(),
             }
           : task,
       ),
     )
-    updateTask(taskId, { status: "hecho", completed_at: new Date().toISOString() }).then(
-      () => addToast({ type: "success", title: "Tarea marcada como completada" }),
-      (error) => addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo completar la tarea" }),
+    updateTask(taskId, { status, completed_at: completedAt }).then(
+      () => addToast({ type: "success", title: done ? "Tarea marcada como completada" : "Tarea reabierta" }),
+      (error) => {
+        setLocalTasks(previousTasks)
+        addToast({ type: "error", title: error instanceof Error ? error.message : "No se pudo actualizar la tarea" })
+      },
     )
   }
 
@@ -456,7 +467,10 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveId(null)}
       >
-        <div className="flex gap-4 overflow-x-auto pb-4">
+        <div
+          ref={boardScrollRef}
+          className="flex gap-4 overflow-x-auto pb-4 md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden"
+        >
           {Object.entries(columns).map(([key, { title, tasks, color }]) => (
             <KanbanColumn
               key={key}
@@ -468,6 +482,9 @@ export function TaskKanbanView({ tasks }: { tasks: Task[] }) {
             />
           ))}
         </div>
+
+        {/* Pegada al piso de la pantalla: la nativa queda al final de la columna más larga. */}
+        <HorizontalScrollbar targetRef={boardScrollRef} className="hidden md:block" />
 
         <DragOverlay>{activeTask ? <TaskCard task={activeTask} onMarkDone={handleMarkDone} /> : null}</DragOverlay>
       </DndContext>

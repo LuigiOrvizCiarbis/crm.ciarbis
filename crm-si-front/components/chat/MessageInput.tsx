@@ -8,13 +8,13 @@ import { EmojiPicker } from "./EmojiPicker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useToast } from "@/components/Toast"
-import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Image as ImageIcon, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart } from "lucide-react"
+import { Paperclip, Smile, Send, X, Pencil, Check, Languages, Loader2, RotateCcw, Plus, FileText, Sparkles, UserRound, CalendarClock, ClipboardList, Reply, ShoppingCart, NotebookPen } from "lucide-react"
 import { KeyboardEvent, SyntheticEvent, useMemo, useRef, useState, useEffect } from "react"
 import dynamic from "next/dynamic"
 import Image from "next/image"
 import { Message, TranslationLanguage } from "@/data/types"
 import { getMessageHotkeys, type MessageHotkey } from "@/lib/api/message-hotkeys"
-import { expandHotkey, parseSlashCommand, type HotkeyExpansionContext } from "@/lib/utils/hotkeys"
+import { expandHotkey, expandMessageVariables, parseSlashCommand, type HotkeyExpansionContext } from "@/lib/utils/hotkeys"
 import { HotkeyAutocomplete } from "./HotkeyAutocomplete"
 import type { ManualAiDraft } from "@/lib/api/manual-ai-drafts"
 import { VoiceRecorder } from "./VoiceRecorder"
@@ -26,10 +26,18 @@ import { usePermission } from "@/hooks/usePermission"
 import type { SendFlowInput } from "@/lib/api/whatsapp-flows"
 import { ScheduleMessagePicker } from "./ScheduleMessagePicker"
 import { MessagingWindowBanner } from "./MessagingWindowBanner"
+import { OutsideWindowNotice } from "./OutsideWindowNotice"
+import { VariableButtons, focusAt, insertAtCursor } from "./VariableButtons"
+import type { OutsideWindowStatus } from "@/lib/api/outside-window"
 import { ContactBlockedBanner } from "./ContactBlockedBanner"
 import { useComposerStore } from "@/store/useComposerStore"
 import type { MessagingWindowStatus } from "@/hooks/useMessagingWindowStatus"
 import { ChannelType } from "@/data/enums"
+import { attachmentAccept, attachmentKind, attachmentProblem, documentExtensionsFor } from "@/lib/chat-attachments"
+import { formatFileSize } from "@/lib/api/media-assets"
+import type { Note } from "@/lib/api/notes"
+import type { GifResult, LibrarySticker } from "@/lib/api/composer"
+import { ComposerExtrasBar, type ComposerMoreItem } from "./ComposerExtrasBar"
 
 const TemplatePicker = dynamic(
   () => import("./TemplatePicker").then(m => m.TemplatePicker),
@@ -75,6 +83,22 @@ interface MessageInputProps {
   channelType?: ChannelType
   /** El backend rechaza cualquier envío: se apaga todo el composer (plantillas, flujos, catálogo, programar). */
   isContactBlocked?: boolean
+  /**
+   * WhatsApp fuera de las 24 h: en vez del cartel de error se escribe como siempre;
+   * sale un saludo y el mensaje queda en cola hasta que el cliente responda.
+   */
+  outsideWindow?: OutsideWindowStatus | null
+  /** Plantilla sugerida elegida en lugar del saludo automático (null = saludo). */
+  outsideTemplateId?: number | null
+  onOutsideTemplateChange?: (templateId: number | null) => void
+  /** Owner/admin: manda a aprobar el saludo del canal. */
+  onRequestGreeting?: () => Promise<void>
+  /** V5.23: notas internas del chat (la más nueva primero) y alta desde el composer. */
+  notes?: Note[]
+  onCreateNote?: (body: string) => Promise<void>
+  /** Solo en canales que los admiten (stickers: WhatsApp; GIF: con key de GIPHY). */
+  onSendSticker?: (sticker: LibrarySticker) => Promise<void>
+  onSendGif?: (gif: GifResult) => Promise<void>
 }
 
 interface SlashState {
@@ -116,6 +140,14 @@ export function MessageInput({
   humanAgentExpiresAt,
   channelType,
   isContactBlocked = false,
+  outsideWindow = null,
+  outsideTemplateId = null,
+  onOutsideTemplateChange,
+  onRequestGreeting,
+  notes = [],
+  onCreateNote,
+  onSendSticker,
+  onSendGif,
 }: MessageInputProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -123,15 +155,19 @@ export function MessageInput({
   // El borrador vive en el store del composer: escribir no re-renderiza la página.
   const value = useComposerStore((state) => state.draft)
   const onChange = useComposerStore((state) => state.setDraft)
+  // Fuera de las 24 h con saludo aprobado (o una plantilla sugerida elegida) se escribe igual.
+  const canQueueOutside = !!outsideWindow
+    && (outsideWindow.opener_sent || !!outsideWindow.greeting || outsideTemplateId !== null)
   const resolvedPlaceholder = isContactBlocked
     ? t("chats.contactBlockedPlaceholder")
-    : placeholder ?? t("chats.messagePlaceholder")
+    : canQueueOutside
+      ? t("chats.outsideWindow.placeholder")
+      : placeholder ?? t("chats.messagePlaceholder")
   const disabled = disabledProp || isContactBlocked
   const fileInputRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [selectedMedia, setSelectedMedia] = useState<File | null>(null)
   const [mediaPreview, setMediaPreview] = useState<string | null>(null)
-  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false)
   const [hotkeys, setHotkeys] = useState<MessageHotkey[]>([])
   const [slashState, setSlashState] = useState<SlashState | null>(null)
   const [activeHotkeyIndex, setActiveHotkeyIndex] = useState(0)
@@ -149,9 +185,15 @@ export function MessageInput({
   const [isScheduleOpen, setIsScheduleOpen] = useState(false)
   const [isScheduleSheetOpen, setIsScheduleSheetOpen] = useState(false)
   const [isFlowDialogOpen, setIsFlowDialogOpen] = useState(false)
+  // Nota interna: el texto se guarda en el chat y el cliente no lo ve.
+  const [noteMode, setNoteMode] = useState(false)
+  const [isSavingNote, setIsSavingNote] = useState(false)
 
   const isEditing = !!editingMessage
-  const composerDisabled = disabled || windowStatus === "closed"
+  // Texto, adjuntos y voz: abiertos fuera de las 24 h si el mensaje puede ir a la cola.
+  const composerDisabled = disabled || (windowStatus === "closed" && !canQueueOutside)
+  // Catálogo, contactos y programar exigen la ventana abierta: no pasan por la cola.
+  const windowBlocked = disabled || windowStatus === "closed"
   const canOpenTemplates = !isContactBlocked && !!(supportsTemplates && channelId && conversationId && onSendTemplate)
   const canSendFlows = !isContactBlocked && !!(supportsFlows && channelId && onSendFlow) && hasFlowSendPermission
   const canSendCatalog = !isContactBlocked && !!(conversationId && onSendCatalog) && channelType === ChannelType.WHATSAPP && hasFlowSendPermission
@@ -167,7 +209,8 @@ export function MessageInput({
       setIsSendingCatalog(false)
     }
   }
-  const isAudio = !!selectedMedia?.type.startsWith("audio/")
+  const selectedKind = selectedMedia ? attachmentKind(selectedMedia) : null
+  const isAudio = selectedKind === "audio"
 
   useEffect(() => {
     let cancelled = false
@@ -212,7 +255,9 @@ export function MessageInput({
       inputRef.current?.setSelectionRange(cursor, cursor)
     })
   }
-  const isImage = !!selectedMedia?.type.startsWith("image/")
+  const isImage = selectedKind === "image"
+  const isVideo = selectedKind === "video"
+  const isDocument = selectedKind === "document"
 
   useEffect(() => {
     if (selectedMedia) {
@@ -309,16 +354,42 @@ export function MessageInput({
 
   const resetComposerExtras = () => {
     setSelectedMedia(null)
-    setIsEmojiPickerOpen(false)
     setOriginalDraft(null)
     setTranslatedLanguage(null)
     setTranslationError(null)
   }
 
   const handleSend = () => {
+    if (noteMode) {
+      void handleSaveNote()
+      return
+    }
     if (!value.trim() && !selectedMedia) return
-    onSend(value.trim(), selectedMedia || undefined)
+    // {{nombre}}, {{vendedor}}, {{empresa}}: lo que se ve en la burbuja es lo que le llega al cliente.
+    onSend(expandMessageVariables(value.trim(), expansionContext ?? {}), selectedMedia || undefined)
     resetComposerExtras()
+  }
+
+  const handleSaveNote = async () => {
+    const body = value.trim()
+    if (!body || !onCreateNote || isSavingNote) return
+    setIsSavingNote(true)
+    try {
+      await onCreateNote(body)
+      onChange("")
+      setNoteMode(false)
+      addToast({ type: "success", title: t("chats.note.saved") })
+    } catch (error) {
+      addToast({ type: "error", title: error instanceof Error ? error.message : t("chats.note.saveError") })
+    } finally {
+      setIsSavingNote(false)
+    }
+  }
+
+  const handleInsertVariable = (token: string) => {
+    const { next, cursor } = insertAtCursor(inputRef.current, value, token)
+    onChange(next)
+    focusAt(inputRef.current, cursor)
   }
 
   const handleSchedule = async (scheduledFor: Date) => {
@@ -359,14 +430,38 @@ export function MessageInput({
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
+  // El aviso sale al adjuntar, antes de enviar: formato que el canal no
+  // recibe o archivo por encima del tope.
   const acceptMediaFile = (file: File) => {
-    if (file.size > 10 * 1024 * 1024) {
-      addToast({ type: "error", title: t("chats.fileTooLarge") || "El archivo es demasiado grande (máx. 10MB)" })
+    const problem = attachmentProblem(file, channelType)
+    if (problem?.kind === "tooLarge") {
+      addToast({ type: "error", title: t("chats.attachmentTooLarge", { mb: problem.maxMb }), description: file.name })
       return false
     }
-
-    if (!file.type.startsWith("image/") && !file.type.startsWith("audio/")) {
-      addToast({ type: "error", title: t("chats.onlyImagesOrAudio") || "Solo se permiten imágenes o audios" })
+    if (problem?.kind === "videoFormat") {
+      addToast({ type: "error", title: t("chats.videoFormatUnsupported", { formats: problem.formats }), description: file.name })
+      return false
+    }
+    if (problem?.kind === "videoChannel") {
+      addToast({ type: "error", title: t("chats.videoChannelUnsupported"), description: file.name })
+      return false
+    }
+    if (problem?.kind === "documentChannel") {
+      addToast({
+        type: "error",
+        title: channelType === ChannelType.INSTAGRAM ? t("chats.documentInstagramPdfOnly") : t("chats.documentChannelUnsupported"),
+        description: file.name,
+      })
+      return false
+    }
+    if (problem?.kind === "unsupported") {
+      // La pista lista sólo lo que este canal recibe.
+      const hint = documentExtensionsFor(channelType).length === 0
+        ? t("chats.attachmentFormatsHintMediaOnly")
+        : channelType === ChannelType.INSTAGRAM
+          ? t("chats.attachmentFormatsHintInstagram")
+          : t("chats.attachmentFormatsHint")
+      addToast({ type: "error", title: t("chats.attachmentUnsupported"), description: hint })
       return false
     }
 
@@ -400,7 +495,7 @@ export function MessageInput({
   const canSend = isAudio ? selectedMedia : value.trim() || selectedMedia
   const emojiPickerDisabled = composerDisabled || isAudio
   // Programar no cita: con una respuesta abierta se ofrece sólo el envío en vivo.
-  const canSchedule = !!onSchedule && !isEditing && !replyingTo && !composerDisabled && !!canSend
+  const canSchedule = !!onSchedule && !isEditing && !replyingTo && !windowBlocked && !!canSend
 
   const handleEmojiSelect = (emoji: string) => {
     const input = inputRef.current
@@ -410,7 +505,6 @@ export function MessageInput({
     const nextCursorPosition = selectionStart + emoji.length
 
     onChange(nextValue)
-    setIsEmojiPickerOpen(false)
     setIsEmojiSheetOpen(false)
 
     requestAnimationFrame(() => {
@@ -490,12 +584,50 @@ export function MessageInput({
     </div>
   )
 
+  /**
+   * Menú "Más" de la fila del composer (V5.23): lo que se usa poco sale de la
+   * primera vista. La plantilla de WhatsApp Business ("enviar WP BSS") la
+   * reemplaza el flujo fuera de las 24 h, así que vive acá.
+   */
+  const moreItems: ComposerMoreItem[] = [
+    ...(canOpenTemplates ? [{
+      key: "template",
+      label: t("chats.templatesBusiness"),
+      Icon: FileText,
+      disabled,
+      onClick: () => setIsTemplateDialogOpen(true),
+    }] : []),
+    ...(canSendFlows ? [{
+      key: "flow",
+      label: t("chats.flows.send"),
+      Icon: ClipboardList,
+      disabled,
+      title: windowStatus === "closed" ? t("chats.flows.windowClosed") : undefined,
+      onClick: () => setIsFlowDialogOpen(true),
+    }] : []),
+    ...(canSendCatalog ? [{
+      key: "catalog",
+      label: t("chats.catalog.send"),
+      Icon: ShoppingCart,
+      disabled: windowBlocked || isSendingCatalog,
+      title: windowStatus === "closed" ? t("chats.catalog.windowClosed") : undefined,
+      onClick: () => void handleSendCatalog(),
+    }] : []),
+    ...(supportsContactSharing && onShareContacts ? [{
+      key: "contacts",
+      label: t("chats.shareContacts"),
+      Icon: UserRound,
+      disabled: windowBlocked,
+      onClick: () => setIsContactShareOpen(true),
+    }] : []),
+  ]
+
   /** Acciones de la hoja inferior, en grilla. Sólo móvil. */
   const composerActions = [
     {
-      key: "gallery",
-      label: t("chats.attachImage"),
-      Icon: ImageIcon,
+      key: "attach",
+      label: t("chats.attachFile"),
+      Icon: Paperclip,
       tone: "bg-primary/10 text-primary",
       disabled: composerDisabled,
       onClick: () => {
@@ -537,7 +669,7 @@ export function MessageInput({
       label: t("chats.catalog.send"),
       Icon: ShoppingCart,
       tone: "bg-primary/10 text-primary",
-      disabled: composerDisabled || isSendingCatalog,
+      disabled: windowBlocked || isSendingCatalog,
       onClick: () => { setIsActionsOpen(false); void handleSendCatalog() },
     }] : []),
     {
@@ -592,6 +724,14 @@ export function MessageInput({
     <div className="border-t border-border bg-card sticky bottom-0 md:relative">
       {isContactBlocked ? (
         <ContactBlockedBanner />
+      ) : outsideWindow && windowStatus === "closed" ? (
+        <OutsideWindowNotice
+          status={outsideWindow}
+          selectedTemplateId={outsideTemplateId}
+          onSelectTemplate={onOutsideTemplateChange}
+          onRequestGreeting={onRequestGreeting}
+          onOpenTemplates={canOpenTemplates ? () => setIsTemplateDialogOpen(true) : undefined}
+        />
       ) : channelType != null && (windowStatus === "closed" || windowStatus === "human_agent") && (
         <MessagingWindowBanner
           status={windowStatus}
@@ -642,6 +782,22 @@ export function MessageInput({
                 height={120}
                 className="rounded-lg object-cover max-h-[120px] w-auto"
               />
+            ) : isVideo ? (
+              <video
+                src={mediaPreview}
+                controls
+                preload="metadata"
+                className="max-h-[160px] max-w-[260px] rounded-lg bg-black"
+                aria-label={selectedMedia?.name}
+              />
+            ) : isDocument ? (
+              <div className="flex min-w-[220px] max-w-[320px] items-center gap-2 rounded-lg border border-border bg-background p-2.5">
+                <FileText className="h-8 w-8 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium" title={selectedMedia?.name}>{selectedMedia?.name}</span>
+                  <span className="block text-xs text-muted-foreground">{formatFileSize(selectedMedia?.size)}</span>
+                </span>
+              </div>
             ) : (
               <div className="min-w-[240px] max-w-[320px] rounded-lg border border-border bg-background p-3">
                 <AudioPlayer src={mediaPreview} filename={selectedMedia?.name} />
@@ -689,13 +845,30 @@ export function MessageInput({
         </div>
       )}
       <div className="px-3 py-2.5 sm:p-4">
+        {!isEditing && !isVoiceComposerActive && (
+          <ComposerExtrasBar
+            noteMode={noteMode}
+            onToggleNote={() => {
+              setNoteMode((current) => !current)
+              requestAnimationFrame(() => inputRef.current?.focus())
+            }}
+            canNote={!!onCreateNote}
+            notes={notes}
+            onSendSticker={onSendSticker}
+            onSendGif={onSendGif}
+            mediaDisabled={windowBlocked || noteMode || !!selectedMedia}
+            onEmojiSelect={handleEmojiSelect}
+            emojiDisabled={(noteMode ? disabled : emojiPickerDisabled)}
+            moreItems={noteMode ? [] : moreItems}
+          />
+        )}
         <div className="flex items-end gap-1 sm:gap-2">
           {!isEditing && !isVoiceComposerActive && (
             <>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,audio/*"
+                accept={attachmentAccept(channelType)}
                 className="hidden"
                 onChange={handleFileSelect}
               />
@@ -779,85 +952,26 @@ export function MessageInput({
               <Button
                 variant="ghost"
                 size="sm"
-                className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
+                className={`hidden shrink-0 sm:h-8 sm:w-auto sm:px-2.5 ${noteMode ? "" : "sm:inline-flex"}`}
                 disabled={composerDisabled}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={t("chats.attachFile")}
               >
                 <Paperclip className="w-4 h-4" />
               </Button>
+              {/* Plantillas, formularios, catálogo y contactos: en el menú "Más" de la fila
+                  de arriba (escritorio) y en la hoja "+" (móvil). El selector de plantillas
+                  queda montado sin botón propio. */}
               {supportsTemplates && channelId && conversationId && onSendTemplate && (
-                <>
-                  {/* Botón propio sólo en escritorio; en móvil se abre desde la hoja. */}
-                  <span className="hidden shrink-0 sm:contents">
-                    <TemplatePicker
-                      channelId={channelId}
-                      conversationId={conversationId}
-                      onSend={onSendTemplate}
-                      disabled={disabled}
-                      open={isTemplateDialogOpen}
-                      onOpenChange={setIsTemplateDialogOpen}
-                    />
-                  </span>
-                  <span className="contents sm:hidden">
-                    <TemplatePicker
-                      channelId={channelId}
-                      conversationId={conversationId}
-                      onSend={onSendTemplate}
-                      disabled={disabled}
-                      open={isTemplateDialogOpen}
-                      onOpenChange={setIsTemplateDialogOpen}
-                      hideTrigger
-                    />
-                  </span>
-                </>
-              )}
-              {canSendFlows && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
+                <TemplatePicker
+                  channelId={channelId}
+                  conversationId={conversationId}
+                  onSend={onSendTemplate}
                   disabled={disabled}
-                  onClick={() => setIsFlowDialogOpen(true)}
-                  aria-label={t("chats.flows.send")}
-                  title={windowStatus === "closed" ? t("chats.flows.windowClosed") : t("chats.flows.send")}
-                >
-                  <ClipboardList className="w-4 h-4" />
-                </Button>
-              )}
-              {canSendCatalog && (
-                // El title va en el span: un botón deshabilitado no recibe el hover.
-                <span
-                  className="hidden shrink-0 sm:inline-flex"
-                  title={windowStatus === "closed" ? t("chats.catalog.windowClosed") : t("chats.catalog.send")}
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="sm:h-8 sm:w-auto sm:px-2.5"
-                    disabled={composerDisabled || isSendingCatalog}
-                    onClick={() => void handleSendCatalog()}
-                    aria-label={t("chats.catalog.send")}
-                  >
-                    {isSendingCatalog ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingCart className="w-4 h-4" />}
-                  </Button>
-                </span>
-              )}
-              {supportsContactSharing && onShareContacts && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
-                  disabled={composerDisabled}
-                  onClick={() => setIsContactShareOpen(true)}
-                  aria-label="Compartir contactos"
-                  title="Compartir contactos"
-                >
-                  <UserRound className="w-4 h-4" />
-                </Button>
+                  open={isTemplateDialogOpen}
+                  onOpenChange={setIsTemplateDialogOpen}
+                  hideTrigger
+                />
               )}
               <Popover open={isTranslationOpen} onOpenChange={setIsTranslationOpen}>
                 <PopoverTrigger asChild>
@@ -908,13 +1022,19 @@ export function MessageInput({
               ref={inputRef}
               rows={1}
               placeholder={
-                isEditing
+                noteMode
+                  ? t("chats.note.placeholder")
+                  : isEditing
                   ? t("chats.editingMessage")
                   : isAudio
                     ? (t("chats.audioPlaceholder") || "Audio listo para enviar")
                     : (selectedMedia ? (t("chats.captionPlaceholder") || "Agregar descripción...") : resolvedPlaceholder)
               }
-              className="w-full min-h-9 max-h-32 resize-none py-2 [field-sizing:content]"
+              aria-label={noteMode ? t("chats.note.placeholder") : undefined}
+              data-note-mode={noteMode ? "" : undefined}
+              className={`w-full min-h-9 max-h-32 resize-none py-2 [field-sizing:content] ${
+                noteMode ? "border-amber-300 bg-amber-50 placeholder:text-amber-800/60 focus-visible:ring-amber-300/50 dark:border-amber-500/40 dark:bg-amber-500/10" : ""
+              }`}
               value={value}
               onChange={handleInputChange}
               onSelect={handleInputSelect}
@@ -922,7 +1042,7 @@ export function MessageInput({
               onBlur={() => requestAnimationFrame(closeHotkeyDropdown)}
               onKeyDown={handleKeyDown}
               onKeyUp={stopPropagation}
-              disabled={composerDisabled || isAudio}
+              disabled={noteMode ? disabled || isSavingNote : composerDisabled || isAudio}
             />
             {isHotkeyDropdownOpen && (
               <HotkeyAutocomplete
@@ -934,25 +1054,7 @@ export function MessageInput({
               />
             )}
           </div>}
-          {!isEditing && !isVoiceComposerActive && (
-            <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="hidden shrink-0 sm:inline-flex sm:h-8 sm:w-auto sm:px-2.5"
-                  disabled={emojiPickerDisabled}
-                  aria-label={t("chats.openEmojiPicker")}
-                >
-                  <Smile className="w-4 h-4" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-3">
-                <EmojiPicker onSelect={handleEmojiSelect} />
-              </PopoverContent>
-            </Popover>
-          )}
-          {supportsVoice && !isEditing && !selectedMedia && (
+          {supportsVoice && !isEditing && !selectedMedia && !noteMode && (
             <VoiceRecorder
               conversationId={conversationId}
               disabled={composerDisabled}
@@ -961,7 +1063,7 @@ export function MessageInput({
               onSend={(file) => onSend("", file, true)}
             />
           )}
-          {onSchedule && !isEditing && !replyingTo && !isVoiceComposerActive && (
+          {onSchedule && !isEditing && !replyingTo && !isVoiceComposerActive && !noteMode && (
             <Popover open={isScheduleOpen} onOpenChange={setIsScheduleOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -981,7 +1083,18 @@ export function MessageInput({
               </PopoverContent>
             </Popover>
           )}
-          {!isVoiceComposerActive && <Button
+          {!isVoiceComposerActive && (noteMode ? (
+            <Button
+              size="sm"
+              className="h-10 shrink-0 gap-1.5 bg-amber-500 px-3 text-white hover:bg-amber-600 sm:h-8"
+              onClick={handleSend}
+              disabled={disabled || !value.trim() || isSavingNote}
+              aria-label={t("chats.note.save")}
+            >
+              {isSavingNote ? <Loader2 className="h-4 w-4 animate-spin" /> : <NotebookPen className="h-4 w-4" />}
+              <span className="hidden sm:inline">{t("chats.note.save")}</span>
+            </Button>
+          ) : <Button
             size="sm"
             className="h-10 w-10 shrink-0 p-0 sm:h-8 sm:w-auto sm:px-3"
             onClick={handleSend}
@@ -989,10 +1102,13 @@ export function MessageInput({
             aria-label={isEditing ? t("chats.save") : t("chats.send")}
           >
             {isEditing ? <Check className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-          </Button>}
+          </Button>)}
         </div>
+        {!isVoiceComposerActive && !isAudio && (
+          <VariableButtons className="mt-1.5 sm:pl-1" onInsert={handleInsertVariable} disabled={composerDisabled} />
+        )}
       </div>
-      {supportsContactSharing && onShareContacts && <ContactShareDialog open={isContactShareOpen} onOpenChange={setIsContactShareOpen} onSend={onShareContacts} disabled={composerDisabled} />}
+      {supportsContactSharing && onShareContacts && <ContactShareDialog open={isContactShareOpen} onOpenChange={setIsContactShareOpen} onSend={onShareContacts} disabled={windowBlocked} />}
       {canSendFlows && channelId && onSendFlow && <FlowPickerDialog open={isFlowDialogOpen} onOpenChange={setIsFlowDialogOpen} channelId={channelId} onSend={onSendFlow} windowClosed={windowStatus === "closed"} disabled={disabled} />}
     </div>
   )

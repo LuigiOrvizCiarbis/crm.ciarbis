@@ -34,11 +34,10 @@ class HumanHandoffService
             }
 
             // Quien ya venía atendiendo tiene el contexto: el responsable del
-            // canal sólo decide cuando la conversación no tiene asignado. El
-            // dueño del canal es el último recurso para que nunca quede sin
-            // nadie que pueda tomarla.
+            // canal sólo la toma cuando la conversación no tiene asignado. Quien
+            // conectó el canal es el último recurso (responsable dado de baja).
             $assignedTo = $conversation->assigned_to
-                ?? $conversation->channel?->handoff_responsible_user_id
+                ?? $conversation->channel?->responsible_user_id
                 ?? $conversation->channel?->user_id;
 
             $handoff = HumanHandoff::create([

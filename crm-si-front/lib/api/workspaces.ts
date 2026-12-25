@@ -68,6 +68,21 @@ export async function renameWorkspace(
   return { data: payload.data }
 }
 
+/** Sólo el Owner puede cambiarla; los períodos de fecha de todo el CRM se calculan en esta zona. */
+export async function updateWorkspaceTimezone(
+  id: number,
+  timezone: string,
+): Promise<{ data?: { id: number; name: string; timezone: string }; error?: string }> {
+  const response = await fetch(`/api/workspaces/${id}`, {
+    method: "PATCH",
+    headers: authedHeaders(),
+    body: JSON.stringify({ timezone }),
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) return { error: readError(payload, "No se pudo cambiar la zona horaria.") }
+  return { data: payload.data }
+}
+
 /**
  * Desactiva el workspace: el backend lo marca `pending_deletion` y lo purga a
  * los 30 días, así que es reversible con `restoreWorkspace` dentro de esa

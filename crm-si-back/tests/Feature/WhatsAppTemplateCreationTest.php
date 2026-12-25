@@ -249,12 +249,12 @@ class WhatsAppTemplateCreationTest extends TestCase
         }
     }
 
-    public function test_member_can_list_templates_for_a_channel_they_own_without_channel_permission(): void
+    public function test_member_can_list_templates_for_a_ticked_channel_without_view_any(): void
     {
         [$owner, $channel] = $this->context();
         $member = User::factory()->create(['tenant_id' => $owner->tenant_id, 'role' => UserRole::EMPLOYEE]);
         $member->assignRole('Member');
-        $channel->update(['user_id' => $member->id]);
+        $channel->users()->attach($member->id);
         WhatsAppTemplate::create([
             'tenant_id' => $owner->tenant_id,
             'whatsapp_config_id' => $channel->whatsapp_config_id,

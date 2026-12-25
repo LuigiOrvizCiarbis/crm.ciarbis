@@ -51,6 +51,7 @@ class PermissionCatalog
                 'contacts.delete',
                 'contacts.import',
                 'contacts.view_history',
+                'contacts.customize_columns',
             ],
             'contact_fields' => [
                 'contact_fields.view',
@@ -120,6 +121,18 @@ class PermissionCatalog
             'woocommerce' => [
                 'woocommerce.view',
                 'woocommerce.manage',
+            ],
+            'mercadopago' => [
+                'mercadopago.view',
+                'mercadopago.manage',
+            ],
+            'mercadolibre' => [
+                'mercadolibre.view',
+                'mercadolibre.manage',
+            ],
+            'zonaprop' => [
+                'zonaprop.view',
+                'zonaprop.manage',
             ],
             'webhooks' => [
                 'webhooks.view',
@@ -245,6 +258,8 @@ class PermissionCatalog
             'conversations.view_assigned',
             'conversations.view',
             'conversations.send_message',
+            // Lista sólo los canales tildados en Ajustes > Equipo.
+            'channels.view_assigned',
             'messages.view',
             'messages.create',
             'messages.update',

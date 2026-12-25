@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiConfigController;
 use App\Http\Controllers\Api\AiPromptOptimizationController;
 use App\Http\Controllers\Api\AiSchedulingConfigController;
@@ -14,14 +15,20 @@ use App\Http\Controllers\Api\BillingConfigController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\BroadcastCampaignController;
 use App\Http\Controllers\Api\ChannelController;
+use App\Http\Controllers\Api\ChannelPermissionController;
+use App\Http\Controllers\Api\ChatAppearanceController;
 use App\Http\Controllers\Api\ContactAvatarController;
 use App\Http\Controllers\Api\ContactBlockController;
 use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ContactFieldController;
 use App\Http\Controllers\Api\ContactHistoryController;
 use App\Http\Controllers\Api\ContactImportController;
+use App\Http\Controllers\Api\ContactOriginController;
+use App\Http\Controllers\Api\ContactPriorityController;
+use App\Http\Controllers\Api\ContactTableLayoutController;
 use App\Http\Controllers\Api\ContactTimelineController;
 use App\Http\Controllers\Api\ConversationAdController;
+use App\Http\Controllers\Api\ConversationBulkController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationTranslationController;
 use App\Http\Controllers\Api\DashboardController;
@@ -36,6 +43,7 @@ use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\InvoiceRecurrenceController;
 use App\Http\Controllers\Api\LeadQualificationController;
 use App\Http\Controllers\Api\LinkPreviewController;
+use App\Http\Controllers\Api\LocalityController;
 use App\Http\Controllers\Api\MailIntakeController;
 use App\Http\Controllers\Api\ManualAiDraftController;
 use App\Http\Controllers\Api\MediaAssetController;
@@ -45,12 +53,15 @@ use App\Http\Controllers\Api\MercadoLibreConnectionController;
 use App\Http\Controllers\Api\MercadoPagoConfigController;
 use App\Http\Controllers\Api\MercadoPagoWebhookController;
 use App\Http\Controllers\Api\MessageAiFeedbackController;
+use App\Http\Controllers\Api\MessageCostController;
 use App\Http\Controllers\Api\MessageAiInterventionReasonController;
 use App\Http\Controllers\Api\MessageController;
+use App\Http\Controllers\Api\MessageForwardController;
 use App\Http\Controllers\Api\MessageHotkeyController;
 use App\Http\Controllers\Api\MessageMediaController;
 use App\Http\Controllers\Api\MessageReactionController;
 use App\Http\Controllers\Api\MessageTranslationController;
+use App\Http\Controllers\Api\MyDayController;
 use App\Http\Controllers\Api\NavigationLabelController;
 use App\Http\Controllers\Api\NoteController;
 use App\Http\Controllers\Api\NotificationController;
@@ -66,7 +77,13 @@ use App\Http\Controllers\Api\ProductImportController;
 use App\Http\Controllers\Api\ProductMercadoLibreController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\OutsideWindowController;
+use App\Http\Controllers\Api\ConversationSummaryController;
+use App\Http\Controllers\Api\GifController;
+use App\Http\Controllers\Api\StickerController;
 use App\Http\Controllers\Api\ScheduledMessageController;
+use App\Http\Controllers\Api\SidebarPreferenceController;
+use App\Http\Controllers\Api\SuggestedContactFieldController;
 use App\Http\Controllers\Api\TagController;
 use App\Http\Controllers\Api\TaskAiBookingController;
 use App\Http\Controllers\Api\TaskController;
@@ -81,6 +98,7 @@ use App\Http\Controllers\Api\WhatsAppTemplateController;
 use App\Http\Controllers\Api\WooCommerceConfigController;
 use App\Http\Controllers\Api\WooCommerceWebhookController;
 use App\Http\Controllers\Api\WorkspaceController;
+use App\Http\Controllers\Api\ZonaPropConfigController;
 use App\Http\Controllers\FacebookDataDeletionController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\InstagramController;
@@ -94,6 +112,7 @@ use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Services\ConversationBulk\ConversationBulkActions;
 use App\Support\ProductFieldProvisioner;
 use App\Support\RolePayload;
 use App\Support\RoleProvisioner;
@@ -146,7 +165,7 @@ Route::post('login', function (Request $request): JsonResponse {
 
     return response()->json([
         'token' => $token,
-        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name'])),
+        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width,chat_list_extra_field,timezone', 'tenant.plan:id,key,name'])),
         'role' => RolePayload::transform($role, $user->tenant),
         'permissions' => $user->getAllPermissions()->pluck('name')->values(),
         'email_verified' => $user->hasVerifiedEmail(),
@@ -250,7 +269,7 @@ Route::post('register', function (Request $request): JsonResponse {
 
     return response()->json([
         'token' => $token,
-        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name'])),
+        'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width,chat_list_extra_field,timezone', 'tenant.plan:id,key,name'])),
         'role' => RolePayload::transform($role, $tenant->fresh()),
         'permissions' => $user->getAllPermissions()->pluck('name')->values(),
         'email_verified' => false,
@@ -423,7 +442,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('broadcasts', [BroadcastCampaignController::class, 'store']);
 
     Route::get('user', function (Request $request): JsonResponse {
-        $user = $request->user()->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name']);
+        $user = $request->user()->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width,chat_list_extra_field,timezone', 'tenant.plan:id,key,name']);
         $role = $user->roles()->where('roles.tenant_id', $user->tenant_id)->first();
         $workspaceRoles = DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_id', $user->id)->where('model_has_roles.model_type', User::class)
@@ -455,11 +474,31 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     Route::put('navigation-labels', [NavigationLabelController::class, 'update']);
+    Route::put('workspace/sidebar-width', [SidebarPreferenceController::class, 'updateTenant']);
+    Route::put('workspace/chat-list-extra-field', [SidebarPreferenceController::class, 'updateTenantChatListExtraField']);
 
     Route::get('dashboard/metrics', [DashboardController::class, 'metrics']);
     Route::get('dashboard/goals', [DashboardController::class, 'goals']);
     Route::put('dashboard/goals', [DashboardController::class, 'updateGoals']);
     Route::get('dashboard/branches', [DashboardController::class, 'branches']);
+    Route::get('dashboard/sellers', [DashboardController::class, 'sellers']);
+    Route::get('dashboard/broadcasts', [DashboardController::class, 'broadcasts']);
+    Route::get('dashboard/message-costs', [MessageCostController::class, 'index']);
+    Route::get('message-rates', [MessageCostController::class, 'rates']);
+    Route::put('message-rates', [MessageCostController::class, 'updateRates']);
+
+    // Prioridades del cliente (pestaña Prioritarios) y minutos de Demorados.
+    Route::get('contact-priorities', [ContactPriorityController::class, 'index']);
+    Route::post('contact-priorities', [ContactPriorityController::class, 'store']);
+    Route::put('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'update']);
+    Route::delete('contact-priorities/{contactPriority}', [ContactPriorityController::class, 'destroy']);
+    Route::put('chat-settings/delay', [ContactPriorityController::class, 'updateDelay']);
+
+    // Apariencia de los chats (globos y fondo) por chat, canal, vista o general; capa de la empresa y propia.
+    Route::get('chat-appearance', [ChatAppearanceController::class, 'index']);
+    Route::put('chat-appearance', [ChatAppearanceController::class, 'upsert']);
+    Route::post('chat-appearance/reset', [ChatAppearanceController::class, 'reset']);
+    Route::post('chat-appearance/images', [ChatAppearanceController::class, 'uploadImage'])->middleware('throttle:20,1');
 
     Route::get('tags/{tag}/usage', [TagController::class, 'usage']);
     Route::apiResource('tags', TagController::class);
@@ -491,7 +530,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('profile/preferences', [ProfileController::class, 'updatePreferences']);
     Route::put('profile/notification-preferences', [ProfileController::class, 'updateNotificationPreferences']);
     Route::put('profile/dashboard-order', [ProfileController::class, 'updateDashboardOrder']);
+    Route::put('profile/chats-channels', [ProfileController::class, 'updateChatsChannels']);
+    Route::put('profile/sidebar', [SidebarPreferenceController::class, 'updateUser']);
+    Route::put('profile/task-view-preferences', [ProfileController::class, 'updateTaskViewPreferences']);
 
+    Route::get('my-day', MyDayController::class);
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
     Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
@@ -538,6 +581,17 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('contacts', [ContactController::class, 'index']);
     Route::get('contacts/summary', [ContactController::class, 'summary']);
     Route::get('contacts/stage-counts', [ContactController::class, 'stageCounts']);
+    Route::get('contacts/origin-counts', [ContactController::class, 'originCounts']);
+    Route::get('contacts/locate', [ContactController::class, 'locate']);
+    Route::get('contacts/table-layout', [ContactTableLayoutController::class, 'show']);
+    Route::put('contacts/table-layout', [ContactTableLayoutController::class, 'update']);
+    Route::delete('contacts/table-layout', [ContactTableLayoutController::class, 'destroy']);
+    Route::put('contacts/table-layout/default', [ContactTableLayoutController::class, 'updateDefault']);
+    Route::put('contacts/list-state', [ContactTableLayoutController::class, 'updateListState']);
+    Route::get('contact-origins', [ContactOriginController::class, 'index']);
+    Route::post('contact-origins', [ContactOriginController::class, 'store']);
+    Route::put('contact-origins/{contactOrigin}', [ContactOriginController::class, 'update']);
+    Route::delete('contact-origins/{contactOrigin}', [ContactOriginController::class, 'destroy']);
     Route::post('contacts', [ContactController::class, 'store']);
     Route::post('contacts/import', [ContactController::class, 'import']);
     Route::post('contacts/import/preview', [ContactImportController::class, 'preview']);
@@ -554,6 +608,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('contacts/{contact}', [ContactController::class, 'destroy']);
     Route::post('contacts/{contact}/avatar', [ContactAvatarController::class, 'store']);
     Route::delete('contacts/{contact}/avatar', [ContactAvatarController::class, 'destroy']);
+    Route::put('contacts/{contact}/priority', [ContactPriorityController::class, 'setContactPriority']);
     Route::post('contacts/{contact}/block', [ContactBlockController::class, 'store']);
     Route::delete('contacts/{contact}/block', [ContactBlockController::class, 'destroy']);
     // Extracción de datos desde documentos. El upload es propio del contacto:
@@ -574,6 +629,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('contact-fields/{contact_field}', [ContactFieldController::class, 'destroy']);
     Route::post('contact-fields/reorder', [ContactFieldController::class, 'reorder']);
     Route::post('contact-fields/apply-preset', [ContactFieldController::class, 'applyPreset']);
+    // Campos sugeridos por rubro (Ajustes › Campos › Sugeridos).
+    Route::get('contact-fields/suggested', [SuggestedContactFieldController::class, 'index']);
+    Route::post('contact-fields/suggested/{suggestedContactField}/apply', [SuggestedContactFieldController::class, 'apply']);
+    // Ciudades y barrios de referencia (selector de zona, campo "ciudad").
+    Route::get('localities', [LocalityController::class, 'index']);
+    Route::get('localities/{locality}/neighborhoods', [LocalityController::class, 'neighborhoods']);
+    // Barrios favoritos y barrios propios de la empresa (selector de zona).
+    Route::post('localities/{locality}/neighborhoods', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'storeNeighborhood']);
+    Route::get('localities/{locality}/favorites', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'index']);
+    Route::put('localities/{locality}/favorites', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'update']);
+    Route::get('neighborhood-favorites/owners', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'owners']);
+    Route::put('neighborhood-favorites/owners/{user}', [\App\Http\Controllers\Api\NeighborhoodFavoriteController::class, 'updateOwner']);
 
     // Config de IA por tenant (proveedor + API key BYOK).
     Route::get('ai-config', [AiConfigController::class, 'show']);
@@ -603,8 +670,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('woocommerce-config', [WooCommerceConfigController::class, 'update']);
     Route::post('woocommerce-config/test', [WooCommerceConfigController::class, 'test']);
     Route::post('woocommerce-config/sync', [WooCommerceConfigController::class, 'sync']);
+    Route::get('woocommerce-config/shipping', [WooCommerceConfigController::class, 'shipping']);
     Route::post('woocommerce-config/whatsapp-checkout/install', WhatsAppCheckoutInstallController::class);
     Route::post('woocommerce-config/webhooks', [WooCommerceConfigController::class, 'webhooks']);
+
+    // Perfil de ZonaProp por tenant (importa sus avisos al catálogo vía Apify).
+    Route::get('zonaprop-config', [ZonaPropConfigController::class, 'show']);
+    Route::put('zonaprop-config', [ZonaPropConfigController::class, 'update']);
+    Route::post('zonaprop-config/sync', [ZonaPropConfigController::class, 'sync']);
+    Route::post('zonaprop-config/confirm', [ZonaPropConfigController::class, 'confirm']);
+    Route::post('zonaprop-config/reject', [ZonaPropConfigController::class, 'reject']);
 
     // Config de Mercado Pago por tenant (cobro de la compra por WhatsApp).
     Route::get('mercadopago-config', [MercadoPagoConfigController::class, 'show']);
@@ -662,6 +737,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('conversations', [ConversationController::class, 'index']);
     Route::get('conversations/counts', [ConversationController::class, 'counts']);
+    Route::get('conversations/bulk-operations/active', [ConversationBulkController::class, 'active']);
+    Route::get('conversations/bulk-operations/{operation}', [ConversationBulkController::class, 'show'])->whereNumber('operation');
     Route::get('conversations/ads', ConversationAdController::class);
     Route::get('mail-intakes', [MailIntakeController::class, 'index']);
     Route::get('mail-intakes/count', [MailIntakeController::class, 'count']);
@@ -671,14 +748,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('mail-intakes/{mailIntake}/restore', [MailIntakeController::class, 'restore']);
     Route::post('mail-intakes/{mailIntake}/approve-and-allow', [MailIntakeController::class, 'approveAndAllow']);
     Route::post('mail-intakes/{mailIntake}/reject-and-block', [MailIntakeController::class, 'rejectAndBlock']);
-    Route::post('conversations/bulk-tags', [ConversationController::class, 'bulkTags']);
-    Route::post('conversations/bulk-assign', [ConversationController::class, 'bulkAssign']);
-    Route::post('conversations/bulk-archive', [ConversationController::class, 'bulkArchive']);
-    Route::post('conversations/bulk-ai-autoreply', [ConversationController::class, 'bulkAiAutoreply']);
-    Route::post('conversations/bulk-delete', [ConversationController::class, 'bulkDelete']);
-    Route::post('conversations/bulk-read', [ConversationController::class, 'bulkMarkRead']);
-    Route::post('conversations/bulk-stage', [ConversationController::class, 'bulkStage']);
-    Route::post('conversations/bulk-broadcast', [ConversationController::class, 'bulkBroadcast']);
+    foreach (ConversationBulkActions::names() as $bulkAction) {
+        Route::post("conversations/bulk-{$bulkAction}", [ConversationBulkController::class, 'store'])->defaults('action', $bulkAction);
+    }
     Route::get('conversations/{conversation}', [ConversationController::class, 'show']);
     Route::get('conversations/{conversation}/ai-draft', [ManualAiDraftController::class, 'show']);
     Route::post('conversations/{conversation}/ai-draft', [ManualAiDraftController::class, 'store']);
@@ -693,6 +765,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('messages/{message}', [MessageController::class, 'destroy']);
     Route::post('messages/{message}/translation', [MessageTranslationController::class, 'store']);
     Route::post('messages/{message}/reaction', [MessageReactionController::class, 'store']);
+    Route::post('messages/{message}/forward/check', [MessageForwardController::class, 'check']);
+    Route::post('messages/{message}/forward', [MessageForwardController::class, 'store'])->middleware('throttle:30,1');
     Route::put('messages/{message}/ai-feedback', MessageAiFeedbackController::class);
     Route::put('messages/{message}/ai-intervention-reason', MessageAiInterventionReasonController::class);
     Route::get('messages/{message}/media', [MessageMediaController::class, 'show']);
@@ -712,14 +786,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('message-hotkeys', MessageHotkeyController::class)->except(['show']);
 
     Route::get('channels', [ChannelController::class, 'index']);
+    Route::get('channel-permissions', [ChannelPermissionController::class, 'index']);
+    Route::put('channel-permissions', [ChannelPermissionController::class, 'update']);
     Route::get('channels/{channel}/mail-rules', [MailIntakeController::class, 'rules']);
     Route::post('channels/{channel}/mail-rules', [MailIntakeController::class, 'storeRule']);
     Route::delete('channels/{channel}/mail-rules/{mailChannelRule}', [MailIntakeController::class, 'destroyRule']);
     Route::patch('channels/{id}', [ChannelController::class, 'update']);
-    Route::get('channels/{id}/users', [ChannelController::class, 'users']);
-    Route::post('channels/{id}/users', [ChannelController::class, 'addUser']);
-    Route::delete('channels/{id}/users/{userId}', [ChannelController::class, 'removeUser']);
-    Route::put('channels/{id}/users', [ChannelController::class, 'syncUsers']);
     Route::patch('channels/{id}/branch', [ChannelController::class, 'assignBranch']);
     Route::post('channels/{id}/disconnect', [ChannelController::class, 'disconnect']);
     Route::get('channels/{channel}/groups-eligibility', [WhatsAppGroupController::class, 'eligibility']);
@@ -757,6 +829,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('pipelines/{id}/ai-qualifier/stats', [PipelineAiQualifierController::class, 'stats']);
     Route::get('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfillEstimate']);
     Route::post('pipelines/{id}/ai-qualifier/backfill', [PipelineAiQualifierController::class, 'backfill']);
+    // Cada borrador es una llamada paga con la key del cliente: límite por usuario.
+    Route::post('pipelines/{id}/ai-qualifier/context-draft', [PipelineAiQualifierController::class, 'contextDraft'])->middleware('throttle:ai-drafts');
+    Route::post('pipeline-stages/{id}/ai-criteria-draft', [PipelineAiQualifierController::class, 'criteriaDraft'])->middleware('throttle:ai-drafts');
+    Route::get('lead-qualifications', [LeadQualificationController::class, 'index']);
     Route::post('lead-qualifications/{id}/accept', [LeadQualificationController::class, 'accept'])->whereNumber('id');
     Route::post('lead-qualifications/{id}/reject', [LeadQualificationController::class, 'reject'])->whereNumber('id');
     Route::apiResource('pipeline-stages', PipelineStageController::class);
@@ -781,6 +857,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('tasks/{task}/ai-booking/reschedule/approve', [TaskAiBookingController::class, 'approveReschedule']);
     Route::post('tasks/{task}/ai-booking/reschedule/reject', [TaskAiBookingController::class, 'rejectReschedule']);
     Route::apiResource('notes', NoteController::class)->only(['index', 'store', 'destroy']);
+    // Llamadas, reuniones y videollamadas (aparte de las notas) y su resumen para Métricas.
+    Route::get('activities/summary', [ActivityController::class, 'summary']);
+    Route::apiResource('activities', ActivityController::class)->only(['index', 'store', 'destroy']);
 
     Route::get('google-calendar/connection', [GoogleCalendarConnectionController::class, 'show']);
     Route::post('google-calendar/authorization-url', [GoogleCalendarConnectionController::class, 'authorizationUrl']);
@@ -823,6 +902,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('conversations/{conversation}/scheduled-messages', [ScheduledMessageController::class, 'store']);
     Route::put('scheduled-messages/{scheduledMessage}', [ScheduledMessageController::class, 'update']);
     Route::delete('scheduled-messages/{scheduledMessage}', [ScheduledMessageController::class, 'destroy']);
+    Route::get('conversations/{conversation}/outside-window', [OutsideWindowController::class, 'show']);
+    Route::post('conversations/{conversation}/outside-window/messages', [OutsideWindowController::class, 'store']);
+    Route::post('channels/{channel}/greeting-templates', [OutsideWindowController::class, 'requestGreetings']);
+    // V5.23 composer: resumen IA, stickers y GIFs.
+    Route::post('conversations/{conversation}/summary', [ConversationSummaryController::class, 'store'])->middleware('throttle:ai-drafts');
+    Route::get('composer-features', [GifController::class, 'features']);
+    Route::get('stickers', [StickerController::class, 'index']);
+    Route::post('stickers', [StickerController::class, 'store'])->middleware('throttle:30,1');
+    Route::patch('stickers/{sticker}', [StickerController::class, 'update']);
+    Route::delete('stickers/{sticker}', [StickerController::class, 'destroy']);
+    Route::post('conversations/{conversation}/stickers/{sticker}', [StickerController::class, 'send'])->middleware('throttle:30,1');
+    Route::get('gifs', [GifController::class, 'search'])->middleware('throttle:60,1');
+    Route::post('conversations/{conversation}/gifs', [GifController::class, 'send'])->middleware('throttle:30,1');
 
     Route::get('invitations', [InvitationController::class, 'index']);
     Route::post('invitations', [InvitationController::class, 'store']);

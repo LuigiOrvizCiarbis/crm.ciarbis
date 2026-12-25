@@ -2,14 +2,25 @@
 
 import { useState, useEffect, useCallback, useRef, useId } from "react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { useToast } from "@/components/Toast"
-import { AlertCircle, Archive, Briefcase, ChevronDown, Flag, Loader2, Mail, MailOpen, Plus, Tag as TagLucideIcon, UserRound } from "lucide-react"
+import { AlertCircle, Archive, ArchiveRestore, Briefcase, ChevronDown, Flag, Loader2, Mail, MailOpen, MoreHorizontal, Plus, Tag as TagLucideIcon, UserRound } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { usePermission } from "@/hooks/usePermission"
 import { fetchPipelineStages, PipelineStage } from "@/lib/api/pipeline"
 import { fetchUsers } from "@/lib/api/users"
 import { updateConversationStage, assignConversationUser } from "@/lib/api/conversations"
 import { getOpportunities, updateOpportunityStage } from "@/lib/api/opportunities"
+import type { LeadQualificationEvent } from "@/lib/api/lead-qualifier"
 import { ChatOpportunityRail, type ChatOpportunity } from "@/components/ChatOpportunityRail"
+import type { SettledReview } from "@/components/lead-qualifier/useSuggestionReview"
+import { useTenantEvent } from "@/hooks/useTenantEvent"
 import { useDeleteOpportunity } from "@/components/opportunities/useDeleteOpportunity"
 import { ContactPipelineDialog } from "@/components/contact-pipeline-dialog"
 import { needsSaleValue, useSaleValueGuard } from "@/components/sale-value-guard"
@@ -17,6 +28,9 @@ import type { Tag } from "@/lib/api/tags"
 import { useTranslation } from "@/hooks/useTranslation"
 import { TagChips } from "@/components/tags/TagChips"
 import { TagPicker } from "@/components/tags/TagPicker"
+import type { ContactPriority } from "@/data/types"
+import { setContactPriority } from "@/lib/api/contact-priorities"
+import { effectivePriority, useContactPriorities } from "@/hooks/useContactPriorities"
 import {
   Select,
   SelectContent,
@@ -24,9 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-
-// Types
-type Priority = "baja" | "media" | "alta" | "hot"
 
 interface TeamUser {
   id: number
@@ -57,20 +68,24 @@ function LoadError({ message, retryLabel, onRetry }: { message: string; retryLab
 
 interface ChatQuickBarValue {
   stageId?: number
-  priority?: Priority
+  /** Prioridad del cliente (no del chat); null o ausente cuenta como baja. */
+  priorityId?: number | null
   assigneeId?: number | string
   archived?: boolean
 }
 
 interface ChatQuickBarProps {
   chatId: number
+  /** Canal del chat: sólo se puede asignar a quien lo ve. */
+  channelId?: number
   /** Contacto del chat; null en grupos, que no pueden tener oportunidades. */
   contact?: { id: number; name: string } | null
   value: ChatQuickBarValue
   team: TeamUser[]
   /** `undefined`: el chat quedó sin etapa (se borró la oportunidad que la definía). */
   onChangeStage: (stageId: number | undefined, stageName: string) => void
-  onChangePriority: (priority: Priority) => void
+  /** La prioridad ya quedó guardada en el contacto: el padre actualiza todos sus chats. */
+  onChangePriority: (priority: ContactPriority | null) => void
   onChangeAssignee: (id: number) => void
   onToggleArchive: () => void
   isUnread?: boolean
@@ -88,6 +103,7 @@ const PILL_FOCUS_RING = "has-[:focus-visible]:border-ring has-[:focus-visible]:r
 
 export function ChatQuickBar({
   chatId,
+  channelId,
   contact = null,
   value,
   team = [],
@@ -159,7 +175,7 @@ export function ChatQuickBar({
     setIsLoadingUsers(true)
     setUsersFailed(false)
     try {
-      const fetchedUsers = await fetchUsers()
+      const fetchedUsers = await fetchUsers({ channelId })
       setUsers(fetchedUsers.map((user) => ({
         id: user.id,
         name: user.name,
@@ -172,12 +188,16 @@ export function ChatQuickBar({
     } finally {
       setIsLoadingUsers(false)
     }
-  }, [])
+  }, [channelId])
 
   useEffect(() => {
     void loadStages()
+  }, [loadStages])
+
+  // Al cambiar de canal cambia a quién se le puede asignar el chat.
+  useEffect(() => {
     void loadUsers()
-  }, [loadStages, loadUsers])
+  }, [loadUsers])
 
   useEffect(() => {
     currentChatIdRef.current = chatId
@@ -266,21 +286,24 @@ export function ChatQuickBar({
     if (!stage || stageId === opportunity.pipeline_stage_id) return
 
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } = {}
     if (needsSaleValue(stage.outcome, opportunity.value)) {
-      const decision = await confirmSaleValue(opportunity.title)
+      const decision = await confirmSaleValue(opportunity.title, { currency: opportunity.currency, title: opportunity.title })
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, ...(decision.title ? { title: decision.title } : {}) }
     }
 
     const originChatId = chatId
     setPendingOpportunityId(opportunity.id)
-    updateOpportunityStage(opportunity.id, stageId, opportunity.pipeline_id, value)
+    updateOpportunityStage(opportunity.id, stageId, opportunity.pipeline_id, value, sale.currency, sale.title)
       .then(() => {
         setLoadedOpportunities((current) => current?.chatId === originChatId
           ? {
               ...current,
               items: current.items.map((item) => item.id === opportunity.id
-                ? { ...item, pipeline_stage_id: stageId, ...(value !== undefined ? { value } : {}) }
+                // Mover a mano vence la sugerencia en el backend sin avisar: la marca se saca acá.
+                ? { ...item, pipeline_stage_id: stageId, stage_set_at: new Date().toISOString(), pending_ai_suggestion: null, ...(value !== undefined ? { value } : {}), ...sale }
                 : item),
             }
           : current)
@@ -330,6 +353,55 @@ export function ChatQuickBar({
     })
   }
 
+  const canUpdateOpportunity = usePermission("opportunities.update")
+  /** Producto y precio guardados desde el control: se reflejan sin recargar. */
+  const handleProductSaved = (opportunity: ChatOpportunity, saved: { product_id: number | null; product_name: string | null; value: number | string | null }) => {
+    const originChatId = chatId
+    setLoadedOpportunities((current) => current?.chatId === originChatId
+      ? { ...current, items: current.items.map((item) => (item.id === opportunity.id ? { ...item, ...saved } : item)) }
+      : current)
+  }
+
+  /** Si se movió la oportunidad del embudo predeterminado, la etapa del chat la acompaña. */
+  const followDefaultPipelineStage = (opportunity: ChatOpportunity, stageId: number | null) => {
+    if (!opportunity.pipeline?.is_default || !stageId || stageId === value.stageId) return
+    const chatStage = pipelineStages.find((stage) => stage.id === stageId)
+    if (chatStage) onChangeStage(chatStage.id, chatStage.name)
+  }
+
+  /** Lo que la IA movió o sugirió (o resolvió otra persona) llega por tiempo real: se recargan las oportunidades. */
+  const refreshAfterQualification = async (opportunityId: number) => {
+    const items = await fetchOpportunities(chatId)
+    const updated = items?.find((item) => item.id === opportunityId)
+    if (updated) followDefaultPipelineStage(updated, updated.pipeline_stage_id)
+  }
+
+  useTenantEvent<LeadQualificationEvent>("lead-qualification.updated", (event) => {
+    if (event.conversation_id === chatId) void refreshAfterQualification(event.opportunity_id)
+  })
+
+  /**
+   * Decisión tomada en este chat: la respuesta ya trae cómo quedó la oportunidad,
+   * así que la marca se saca al instante y no hace falta recargar (el tiempo real recarga una vez).
+   */
+  const handleSuggestionSettled = (opportunity: ChatOpportunity, result: SettledReview) => {
+    const resolution = result.status === "resolved" ? result.resolution : null
+    const originChatId = chatId
+    setLoadedOpportunities((current) => current?.chatId === originChatId
+      ? {
+          ...current,
+          items: current.items.map((item) => item.id === opportunity.id
+            ? {
+                ...item,
+                pending_ai_suggestion: null,
+                ...(resolution ? { pipeline_stage_id: resolution.pipeline_stage_id, status: resolution.status, value: resolution.value } : {}),
+              }
+            : item),
+        }
+      : current)
+    if (resolution) followDefaultPipelineStage(opportunity, resolution.pipeline_stage_id)
+  }
+
   const openNewOpportunity = () => setIsNewOpportunityOpen(true)
 
   const handleStageChange = async (stageId: number) => {
@@ -347,15 +419,17 @@ export function ChatQuickBar({
     // Sin oportunidad todavía: el backend crea una en esta etapa. Los grupos
     // (sin contacto) no tienen oportunidades.
     let value: number | undefined
+    let sale: { currency?: "ARS" | "USD"; title?: string } | undefined
     if (contact && needsSaleValue(stage.outcome, null)) {
       const decision = await confirmSaleValue(contact.name)
       if (!decision) return
       value = decision.value
+      if (value !== undefined) sale = { currency: decision.currency, title: decision.title }
     }
 
     // Llamar a la API para actualizar (ahora con el ID numérico)
     const originChatId = chatId
-    updateConversationStage(chatId, stageId, value)
+    updateConversationStage(chatId, stageId, value, sale)
       .then(() => {
         // ✅ IMPORTANTE: Notificar al padre para que actualice su estado
         onChangeStage(stageId, stage.name);
@@ -401,13 +475,58 @@ export function ChatQuickBar({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [onToggleArchive, value.archived, addToast, t])
 
-  const handlePriorityChange = (priority: Priority) => {
-    onChangePriority(priority)
-    addToast({
-      type: "success",
-      title: t("chats.priorityUpdated"),
-      description: `${t("chats.priorityChangedTo")} ${getPriorityLabel(priority)}`,
-    })
+  // Prioridades del cliente, configurables por tenant (Configuración → Prioridades y demoras).
+  const { priorities, status: prioritiesStatus, reload: reloadPriorities } = useContactPriorities()
+  const [isSavingPriority, setIsSavingPriority] = useState(false)
+  const currentPriority = effectivePriority(priorities, value.priorityId)
+
+  const handlePriorityChange = async (rawId: string) => {
+    if (!contact) return
+    const next = priorities.find((priority) => String(priority.id) === rawId)
+    if (!next || next.id === currentPriority?.id) return
+    setIsSavingPriority(true)
+    try {
+      const saved = await setContactPriority(contact.id, next.id)
+      onChangePriority(saved)
+      addToast({
+        type: "success",
+        title: t("chats.priorityUpdated"),
+        description: `${t("chats.priorityChangedTo")} ${next.name}`,
+      })
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: t("chats.priorityUpdateError"),
+        description: error instanceof Error ? error.message : undefined,
+      })
+    } finally {
+      setIsSavingPriority(false)
+    }
+  }
+
+  const renderPrioritySelect = (props: { id?: string; labelledBy?: string; className: string }) => {
+    if (prioritiesStatus === "error" && priorities.length === 0) {
+      return <LoadError message={t("chats.prioritiesLoadError")} retryLabel={t("chats.retry")} onRetry={() => void reloadPriorities()} />
+    }
+    if (priorities.length === 0) {
+      return <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label={t("chats.loading")} />
+    }
+    return (
+      <select
+        id={props.id}
+        value={currentPriority ? String(currentPriority.id) : ""}
+        onChange={(e) => void handlePriorityChange(e.target.value)}
+        aria-labelledby={props.labelledBy}
+        disabled={isSavingPriority}
+        className={props.className}
+      >
+        {priorities.map((priority) => (
+          <option key={priority.id} value={String(priority.id)}>
+            {priority.name}
+          </option>
+        ))}
+      </select>
+    )
   }
 
   const handleAssigneeChange = async (assigneeId: number) => {
@@ -446,42 +565,6 @@ export function ChatQuickBar({
     })
   }
 
-  /**
-   * Los hex fijos anteriores (#9AA4B2, #00E18C, #00F7FF) estaban elegidos sólo
-   * para el tema oscuro: sobre fondo claro daban 2.4:1, 1.7:1 y 1.28:1 de
-   * contraste, los tres por debajo del mínimo AA de 4.5:1 ("Alta" en cian sobre
-   * blanco era prácticamente invisible). Cada nivel lleva ahora un tono por
-   * tema: el oscuro para fondo claro, el claro para fondo oscuro.
-   */
-  const getPriorityColor = (priority: Priority) => {
-    switch (priority) {
-      case "media":
-        return "text-emerald-700 dark:text-emerald-400"
-      case "alta":
-        return "text-cyan-700 dark:text-cyan-300"
-      case "hot":
-        return "text-red-600 dark:text-red-400"
-      case "baja":
-      default:
-        return "text-slate-600 dark:text-slate-400"
-    }
-  }
-
-  const getPriorityLabel = (priority: Priority) => {
-    switch (priority) {
-      case "baja":
-        return t("chats.priorityLow")
-      case "media":
-        return t("chats.priorityMedium")
-      case "alta":
-        return t("chats.priorityHigh")
-      case "hot":
-        return t("chats.priorityHot")
-      default:
-        return t("chats.priorityLow")
-    }
-  }
-
   return (
     // Derivados calculados para selects
     (() => {
@@ -491,23 +574,28 @@ export function ChatQuickBar({
       const selectedAssigneeName = effectiveTeam.find((m) => String(m.id) === String(selectedAssigneeId))?.name || t("chats.select")
       const selectedStageName = pipelineStages.find((s) => s.id === value.stageId)?.name || t("chats.select")
       const chatStageColor = pipelineStages.find((s) => s.id === value.stageId)?.color
+      // Al cambiar de chat las oportunidades tardan en llegar: hasta entonces no se sabe si va el riel o la
+      // etapa del chat, y mostrar uno para reemplazarlo por el otro hace saltar la barra.
+      const opportunitiesLoaded = loadedOpportunities?.chatId === chatId || opportunitiesFailedChatId === chatId
+      const loadingOpportunities = Boolean(contact) && !opportunitiesLoaded
       // La etapa es de la oportunidad: un grupo (sin contacto) no tiene. Con una oportunidad en el
       // pipeline predeterminado, la etapa del chat la sigue y el riel ya la muestra: el selector sobra.
-      const showChatStage = Boolean(contact) && !opportunities.some((item) => item.pipeline?.is_default)
+      const showChatStage = Boolean(contact) && opportunitiesLoaded && !opportunities.some((item) => item.pipeline?.is_default)
       const hasOpportunities = Boolean(contact) && opportunities.length > 0
-      // Una ficha sola entra en la fila sólo si reemplaza a la etapa del chat; si no, el riel baja a una
-      // fila propia en vez de empujar las propiedades a un segundo renglón suelto.
-      const railOnOwnRow = hasOpportunities && (opportunities.length > 1 || showChatStage)
+      const canCreateFirstOpportunity = Boolean(contact) && opportunitiesLoaded && !hasOpportunities
 
       return (
     <div className="@container border-b border-border bg-card px-2 py-1.5 sm:px-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {/* Escritorio: segunda y última fila de la cabecera del chat, siempre sin scroll horizontal.
+          Lo que no entra según el ancho del panel (container queries) cede en este orden:
+          etiquetas visibles → íconos de los campos → leído/archivar pasan al menú "⋯" → la fila se parte en dos. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 md:@min-[30rem]:flex-nowrap" data-testid="chat-header-row2">
       {/* Etapa del chat: sólo si ninguna oportunidad del pipeline predeterminado la maneja */}
       {showChatStage && (
-        <div title={t("chats.chatStageLabel")} className={`hidden shrink-0 items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent md:order-1 md:inline-flex ${PILL_FOCUS_RING}`}>
+        <div title={t("chats.chatStageLabel")} className={`hidden min-w-0 shrink items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent md:order-1 md:inline-flex ${PILL_FOCUS_RING}`}>
           <StageDot color={chatStageColor} />
           {/* En un panel angosto la etiqueta queda para lectores y el tooltip: así la etapa entra junto a las propiedades. */}
-          <span id={stageLabelId} className="sr-only @2xl:not-sr-only">{t("chats.chatStageLabel")}:</span>
+          <span id={stageLabelId} className="sr-only @min-[56rem]:not-sr-only">{t("chats.chatStageLabel")}:</span>
           {isLoadingStages ? (
             <Loader2 className="h-3 w-3 animate-spin" />
           ) : stagesFailed ? (
@@ -521,7 +609,7 @@ export function ChatQuickBar({
               <SelectTrigger
                 id={`${stageLabelId}-trigger`}
                 aria-labelledby={`${stageLabelId} ${stageLabelId}-trigger`}
-                className="h-auto w-auto max-w-40 border-0 bg-transparent p-0 text-foreground text-sm shadow-none focus-visible:ring-0 gap-2 hover:bg-transparent data-placeholder:text-foreground"
+                className="h-auto w-auto max-w-36 border-0 bg-transparent p-0 text-foreground text-sm shadow-none focus-visible:ring-0 gap-2 hover:bg-transparent data-placeholder:text-foreground"
               >
                 <SelectValue placeholder={t("chats.select")} className="truncate">
                   <span className="truncate block w-full text-left">
@@ -536,6 +624,7 @@ export function ChatQuickBar({
                     value={String(stage.id)}
                     className="cursor-pointer"
                   >
+                    <StageDot color={stage.color} />
                     {stage.name}
                   </SelectItem>
                 ))}
@@ -545,9 +634,15 @@ export function ChatQuickBar({
         </div>
       )}
 
-      {/* Oportunidades. En el teléfono van debajo del resumen. */}
+      {/* Oportunidad: una sola, compacta (dos renglones); con varias, chip "+N". En el teléfono va debajo del resumen. */}
+      {loadingOpportunities && (
+        <div className="order-2 flex w-full min-w-0 md:w-auto" aria-hidden="true">
+          {/* Mismo alto que el control, para que la barra no cambie de tamaño al llegar. */}
+          <Skeleton className="h-9 w-64 max-w-full rounded-lg" />
+        </div>
+      )}
       {hasOpportunities && (
-        <div className={`order-2 flex w-full min-w-0 ${railOnOwnRow ? "md:order-4" : "md:w-auto md:flex-auto"}`}>
+        <div className="order-2 flex w-full min-w-0 md:w-auto md:shrink">
           <ChatOpportunityRail
             opportunities={opportunities}
             stagesByPipeline={stagesByPipeline}
@@ -556,33 +651,26 @@ export function ChatQuickBar({
             onMove={handleOpportunityStageChange}
             onNew={openNewOpportunity}
             onDelete={deletion.canDelete ? requestOpportunityDelete : undefined}
+            onProductSaved={canUpdateOpportunity ? handleProductSaved : undefined}
+            onSuggestionSettled={handleSuggestionSettled}
           />
         </div>
       )}
 
       {/* Propiedades y acciones del chat: controles livianos, sin cajas, a la derecha. */}
-      <div className={`order-3 hidden shrink-0 items-center gap-0.5 md:flex ${showChatStage || !railOnOwnRow ? "ml-auto" : ""}`}>
-        {/* El nombre del campo queda para lectores de pantalla y el tooltip: así entra junto a la oportunidad. */}
-        <div title={t("chats.priorityLabel")} className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent ${PILL_FOCUS_RING}`}>
-          {/* Los íconos ceden en paneles angostos para que etapa y propiedades compartan la fila. */}
-          <Flag className="hidden size-3.5 shrink-0 @2xl:block" aria-hidden="true" />
-          <span id={priorityLabelId} className="sr-only">{t("chats.priorityLabel")}</span>
-          <select
-            value={value.priority || "baja"}
-            onChange={(e) => handlePriorityChange(e.target.value as Priority)}
-            aria-labelledby={priorityLabelId}
-            className={`bg-transparent text-sm focus-visible:outline-none ${getPriorityColor(value.priority || "baja")}`}
-          >
-            <option value="baja">{t("chats.priorityLow")}</option>
-            <option value="media">{t("chats.priorityMedium")}</option>
-            <option value="alta">{t("chats.priorityHigh")}</option>
-            <option value="hot">{t("chats.priorityHot")}</option>
-          </select>
-        </div>
+      <div className="order-3 hidden shrink-0 items-center gap-0.5 md:ml-auto md:flex">
+        {/* El nombre del campo queda para lectores de pantalla y el tooltip. La prioridad es del cliente: un grupo no tiene. */}
+        {contact && (
+          <div title={t("chats.priorityLabel")} className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent ${PILL_FOCUS_RING}`}>
+            <Flag className="hidden size-3.5 shrink-0 @min-[60rem]:block" aria-hidden="true" />
+            <StageDot color={currentPriority?.color} />
+            <span id={priorityLabelId} className="sr-only">{t("chats.priorityLabel")}</span>
+            {renderPrioritySelect({ labelledBy: priorityLabelId, className: "max-w-24 truncate bg-transparent text-sm text-foreground focus-visible:outline-none @min-[52rem]:max-w-32" })}
+          </div>
+        )}
 
-        {/* Assignee Select (shadcn Select) */}
-        <div title={t("chats.assignToLabel")} className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-accent ${PILL_FOCUS_RING}`}>
-          <UserRound className="hidden size-3.5 shrink-0 @2xl:block" aria-hidden="true" />
+        <div title={t("chats.assignToLabel")} className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent ${PILL_FOCUS_RING}`}>
+          <UserRound className="size-3.5 shrink-0" aria-hidden="true" />
           <span id={assigneeLabelId} className="sr-only">{t("chats.assignToLabel")}</span>
           {isLoadingUsers ? (
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -596,7 +684,7 @@ export function ChatQuickBar({
               <SelectTrigger
                 id={`${assigneeLabelId}-trigger`}
                 aria-labelledby={`${assigneeLabelId} ${assigneeLabelId}-trigger`}
-                className="h-auto w-auto max-w-40 border-0 bg-transparent p-0 text-foreground text-sm shadow-none focus-visible:ring-0 gap-2 hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent"
+                className="h-auto w-auto max-w-24 border-0 bg-transparent p-0 text-foreground text-sm shadow-none focus-visible:ring-0 gap-1 hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent @min-[52rem]:max-w-36"
               >
                 <SelectValue placeholder={t("chats.select")} className="truncate">
                   <span className="truncate block w-full text-left">
@@ -615,9 +703,9 @@ export function ChatQuickBar({
           )}
         </div>
 
-        {/* Etiquetas: un chip + "+N" y el selector como ícono; la lista completa está en el selector. */}
-        <div className="flex min-w-0 max-w-[220px] items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-accent">
-          <TagChips tags={tags} maxVisible={1} className="min-w-0 flex-nowrap overflow-hidden" />
+        {/* Etiquetas: un chip (sólo con lugar) y el selector como ícono; la lista completa está en el selector. */}
+        <div className="flex min-w-0 items-center gap-1 rounded-md px-1 py-1 hover:bg-accent">
+          <TagChips tags={tags} maxVisible={1} size="sm" className="hidden min-w-0 max-w-[8rem] flex-nowrap overflow-hidden @min-[60rem]:flex" />
           <TagPicker
             target="conversation"
             targetId={chatId}
@@ -629,10 +717,9 @@ export function ChatQuickBar({
           />
         </div>
 
-        {/* Acciones */}
+        {/* Acciones: íconos con tooltip; en paneles angostos pasan al menú "⋯". */}
         <div className="flex items-center gap-0.5">
-          {/* Sin oportunidades: acceso discreto para crear la primera */}
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"
@@ -649,7 +736,7 @@ export function ChatQuickBar({
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 w-8 p-0 text-foreground"
+              className="hidden h-8 w-8 p-0 text-foreground @min-[40rem]:inline-flex"
               onClick={onToggleReadStatus}
               title={isUnread ? t("chats.markAsRead") : t("chats.markAsUnread")}
               aria-label={isUnread ? t("chats.markAsRead") : t("chats.markAsUnread")}
@@ -660,13 +747,38 @@ export function ChatQuickBar({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 w-8 p-0 text-foreground"
+            className="hidden h-8 w-8 p-0 text-foreground @min-[40rem]:inline-flex"
             onClick={handleToggleArchive}
             title={value.archived ? t("chats.unarchiveShortcut") : t("chats.archiveShortcut")}
             aria-label={value.archived ? t("chats.unarchiveShortcut") : t("chats.archiveShortcut")}
           >
-            <Archive className="w-4 h-4" aria-hidden="true" />
+            {value.archived ? <ArchiveRestore className="w-4 h-4" aria-hidden="true" /> : <Archive className="w-4 h-4" aria-hidden="true" />}
           </Button>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 text-foreground @min-[40rem]:hidden"
+                title={t("chatBar.more")}
+                aria-label={t("chatBar.more")}
+              >
+                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {onToggleReadStatus && (
+                <DropdownMenuItem onSelect={onToggleReadStatus}>
+                  {isUnread ? <Mail className="mr-2 h-4 w-4" aria-hidden="true" /> : <MailOpen className="mr-2 h-4 w-4" aria-hidden="true" />}
+                  {isUnread ? t("chats.markAsRead") : t("chats.markAsUnread")}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={handleToggleArchive}>
+                {value.archived ? <ArchiveRestore className="mr-2 h-4 w-4" aria-hidden="true" /> : <Archive className="mr-2 h-4 w-4" aria-hidden="true" />}
+                {value.archived ? t("chats.unarchiveShortcut") : t("chats.archiveShortcut")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -685,7 +797,7 @@ export function ChatQuickBar({
                 aria-label={[
                   t("chats.manageChat"),
                   showChatStage ? `${t("chats.chatStageLabel")}: ${selectedStageName}` : null,
-                  `${t("chats.priorityLabel")}: ${getPriorityLabel(value.priority || "baja")}`,
+                  contact && currentPriority ? `${t("chats.priorityLabel")}: ${currentPriority.name}` : null,
                   `${t("chats.assignToLabel")}: ${selectedAssigneeName}`,
                 ].filter(Boolean).join(". ")}
               >
@@ -697,7 +809,12 @@ export function ChatQuickBar({
                     <span className="shrink-0 text-muted-foreground" aria-hidden="true">·</span>
                   </>
                 )}
-                <span className={`shrink-0 ${getPriorityColor(value.priority || "baja")}`}>{getPriorityLabel(value.priority || "baja")}</span>
+                {contact && currentPriority && (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-foreground">
+                    <StageDot color={currentPriority.color} />
+                    {currentPriority.name}
+                  </span>
+                )}
                 <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
             </SheetTrigger>
@@ -742,24 +859,20 @@ export function ChatQuickBar({
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <label htmlFor={`${priorityLabelId}-mobile`} className="text-sm font-medium text-foreground">
-                  {t("chats.priorityLabel")}
-                </label>
-                <div className={`flex h-11 items-center rounded-lg border border-border bg-muted/50 px-3 ${PILL_FOCUS_RING}`}>
-                  <select
-                    id={`${priorityLabelId}-mobile`}
-                    value={value.priority || "baja"}
-                    onChange={(e) => handlePriorityChange(e.target.value as Priority)}
-                    className={`h-full w-full min-w-0 truncate bg-transparent text-base focus-visible:outline-none ${getPriorityColor(value.priority || "baja")}`}
-                  >
-                    <option value="baja">{t("chats.priorityLow")}</option>
-                    <option value="media">{t("chats.priorityMedium")}</option>
-                    <option value="alta">{t("chats.priorityHigh")}</option>
-                    <option value="hot">{t("chats.priorityHot")}</option>
-                  </select>
+              {contact && (
+                <div className="space-y-1.5">
+                  <label htmlFor={`${priorityLabelId}-mobile`} className="text-sm font-medium text-foreground">
+                    {t("chats.priorityLabel")}
+                  </label>
+                  <div className={`flex h-11 items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 ${PILL_FOCUS_RING}`}>
+                    <StageDot color={currentPriority?.color} />
+                    {renderPrioritySelect({
+                      id: `${priorityLabelId}-mobile`,
+                      className: "h-full w-full min-w-0 truncate bg-transparent text-base text-foreground focus-visible:outline-none",
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-1.5">
                 <label htmlFor={`${assigneeLabelId}-mobile`} className="text-sm font-medium text-foreground">
@@ -796,7 +909,7 @@ export function ChatQuickBar({
         </Sheet>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          {contact && !hasOpportunities && (
+          {canCreateFirstOpportunity && (
             <Button
               variant="ghost"
               size="sm"

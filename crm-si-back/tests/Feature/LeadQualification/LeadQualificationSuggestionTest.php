@@ -43,7 +43,8 @@ class LeadQualificationSuggestionTest extends TestCase
 
         $this->postJson("/api/lead-qualifications/{$suggestion->id}/accept")
             ->assertOk()
-            ->assertJsonPath('data.pipeline_stage_id', $this->stage('Interesado')->id);
+            ->assertJsonPath('data.pipeline_stage_id', $this->stage('Interesado')->id)
+            ->assertJsonPath('data.status', 'open');
 
         $this->assertSame(Opportunity::STAGE_SET_BY_AI_ACCEPTED, $this->opportunity->fresh()->stage_set_by);
         $suggestion->refresh();
@@ -76,6 +77,22 @@ class LeadQualificationSuggestionTest extends TestCase
         $this->assertSame(LeadQualification::SUGGESTION_REJECTED, $suggestion->fresh()->suggestion_status);
     }
 
+    public function test_accepting_into_a_won_stage_saves_the_sale_value_like_a_manual_move(): void
+    {
+        $suggestion = $this->suggest('Cliente Convertido');
+        Sanctum::actingAs($this->owner);
+
+        // El front lo lee para pedir el monto antes de aceptar.
+        $this->getJson('/api/lead-qualifications')->assertJsonPath('data.0.to_stage.outcome', 'won');
+
+        $this->postJson("/api/lead-qualifications/{$suggestion->id}/accept", ['sale_value' => 45000])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'won')
+            ->assertJsonPath('data.value', fn ($value) => (float) $value === 45000.0);
+
+        $this->assertSame(45000.0, (float) $this->opportunity->fresh()->value);
+    }
+
     public function test_board_shows_the_pending_suggestion_on_the_card(): void
     {
         $this->suggest('Interesado');
@@ -85,6 +102,42 @@ class LeadQualificationSuggestionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.pending_ai_suggestion.to_stage.name', 'Interesado')
             ->assertJsonPath('data.pending_ai_suggestion.reason', 'El cliente avanzó en la conversación.');
+    }
+
+    public function test_review_queue_lists_pending_suggestions_of_the_pipeline_with_the_lead(): void
+    {
+        $suggestion = $this->suggest('Interesado');
+        Sanctum::actingAs($this->owner);
+
+        $this->getJson("/api/lead-qualifications?pipeline_id={$this->pipeline->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $suggestion->id)
+            ->assertJsonPath('data.0.to_stage.name', 'Interesado')
+            ->assertJsonPath('data.0.opportunity.contact.name', 'Juana Pérez')
+            ->assertJsonPath('data.0.opportunity.pipeline_stage.name', 'Lead/Prospecto');
+
+        $this->getJson('/api/lead-qualifications?pipeline_id='.($this->pipeline->id + 1))->assertJsonPath('meta.total', 0);
+
+        $this->postJson("/api/lead-qualifications/{$suggestion->id}/reject")->assertOk();
+        $this->getJson('/api/lead-qualifications')->assertJsonPath('meta.total', 0);
+    }
+
+    public function test_review_queue_skips_archived_leads(): void
+    {
+        $this->suggest('Interesado');
+        $this->opportunity->forceFill(['status' => 'archived'])->saveQuietly();
+        Sanctum::actingAs($this->owner);
+
+        $this->getJson('/api/lead-qualifications')->assertOk()->assertJsonPath('meta.total', 0);
+    }
+
+    public function test_review_queue_hides_other_workspaces(): void
+    {
+        $this->suggest('Interesado');
+        Sanctum::actingAs($this->addMember($this->createWorkspace()));
+
+        $this->getJson('/api/lead-qualifications')->assertOk()->assertJsonPath('meta.total', 0);
     }
 
     public function test_another_workspace_cannot_touch_the_suggestion(): void

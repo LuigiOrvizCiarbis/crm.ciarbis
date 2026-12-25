@@ -7,10 +7,11 @@ use App\Exceptions\MetaApiException;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Support\MessageVariables;
 use InvalidArgumentException;
 
 /**
- * Envía un mensaje del CRM (texto, imagen o audio) por el transporte del canal
+ * Envía un mensaje del CRM (texto, imagen, audio, video o documento) por el transporte del canal
  * de la conversación. Lo comparten el envío inmediato (MessageController) y el
  * programado (SendScheduledMessageJob), así ambos caminos se comportan igual.
  *
@@ -70,9 +71,21 @@ class OutboundMessageSender
         // para Instagram/Messenger. Spread de claves string = argumento con nombre.
         $tagArgs = $tag === null ? [] : ['messageTag' => $tag];
         $replyArgs = $replyTo === null ? [] : ['replyTo' => $replyTo];
+        // {{nombre}}, {{vendedor}}, {{empresa}}: los insertan los botones del composer y los atajos.
+        $content = MessageVariables::render($content, $conversation, $user);
 
         return match ($type) {
+            // Solo WhatsApp: StickerLibrary::channelSupports lo controla antes.
+            'sticker' => $service === $this->whatsAppService
+                ? $this->whatsAppService->sendStickerMessageFromCRM($conversation, (string) $mediaPath, '/storage/'.$mediaPath, $user, ...$replyArgs)
+                : throw new InvalidArgumentException('Este canal no admite stickers.'),
             'image' => $service->sendImageMessageFromCRM(
+                $conversation, $mediaPath, '/storage/'.$mediaPath, $mediaMime, $content, $user, ...$tagArgs, ...$replyArgs
+            ),
+            'document' => $service->sendDocumentMessageFromCRM(
+                $conversation, $mediaPath, '/storage/'.$mediaPath, $mediaMime, $content, $user, ...$tagArgs, ...$replyArgs
+            ),
+            'video' => $service->sendVideoMessageFromCRM(
                 $conversation, $mediaPath, '/storage/'.$mediaPath, $mediaMime, $content, $user, ...$tagArgs, ...$replyArgs
             ),
             'audio' => $service === $this->whatsAppService

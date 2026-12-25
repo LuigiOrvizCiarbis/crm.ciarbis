@@ -1,23 +1,32 @@
-import type { ContactField, ContactFieldType } from "@/lib/api/contact-fields"
+import {
+  appendCustomFilterParams,
+  customFiltersFromParams,
+  isCustomFilterActive,
+  isCustomFilterParam,
+  type CustomFieldFilters,
+} from "@/components/filters/customFieldFilters"
+import { SCOPE_CHANNEL_TYPES, type ChannelScope, type ScopeChannelType } from "@/lib/chats/channel-scope"
 import { isContactType, type ContactType } from "@/lib/api/contacts"
+import { appendListPeriod, HISTORIC_PERIOD, isListPeriodActive, listPeriodFromParams, type ListPeriod } from "@/lib/report-periods"
 
 export type ContactsAudience = "all" | "clients"
 
-/** Un filtro por campo custom; el operador lo decide el tipo del campo (ver filterKindForField). */
-export type CustomFieldFilter =
-  | { kind: "any"; values: string[] }
-  | { kind: "contains"; text: string }
-  | { kind: "boolean"; value: boolean }
-  | { kind: "range"; from?: string; to?: string }
+/** Sobre qué fecha corre el filtro de Períodos: alta del contacto o su último mensaje. */
+export type ContactDateBasis = "alta" | "mensaje"
 
-export type CustomFieldFilterKind = CustomFieldFilter["kind"]
-
-export type CustomFieldFilters = Record<string, CustomFieldFilter>
+/** La barra de filtros activos devuelve el foco al botón "Campos" al quitar el último chip. */
+export const CONTACTS_CUSTOM_FILTER_TRIGGER_ID = "contacts-custom-filter-trigger"
 
 export interface ContactFilters {
   search: string
-  /** "all" = sin filtro de origen. */
-  source: string
+  /**
+   * Origen por canal, con el mismo selector que Chats y Embudo: null = sin
+   * filtro de canal; tipos enteros (también los canales que se conecten
+   * después) y canales sueltos.
+   */
+  originScope: ChannelScope
+  /** Orígenes manuales (Manual, Referido, Calle, Evento…). Se suman a los canales. */
+  origins: number[]
   tags: string[]
   /** Ids de etapa como string, más "none" para los contactos sin oportunidades. */
   stages: string[]
@@ -25,93 +34,60 @@ export interface ContactFilters {
   contactTypes: ContactType[]
   audience: ContactsAudience
   custom: CustomFieldFilters
+  /** Selector estándar de Períodos (V5.28); Histórico = sin filtro. */
+  period: ListPeriod
+  dateBasis: ContactDateBasis
 }
 
 export const EMPTY_CONTACT_FILTERS: ContactFilters = {
   search: "",
-  source: "all",
+  originScope: null,
+  origins: [],
   tags: [],
   stages: [],
   contactTypes: [],
   audience: "all",
   custom: {},
+  period: HISTORIC_PERIOD,
+  dateBasis: "alta",
 }
 
-// Archivo y Repeater no tienen un valor comparable: no se ofrecen.
-const KIND_BY_TYPE: Partial<Record<ContactFieldType, CustomFieldFilterKind>> = {
-  select: "any",
-  multi_select: "any",
-  boolean: "boolean",
-  text: "contains",
-  email: "contains",
-  url: "contains",
-  phone: "contains",
-  date: "range",
-  number: "range",
-  currency: "range",
-}
-
-export function filterKindForField(field: ContactField): CustomFieldFilterKind | null {
-  const kind = KIND_BY_TYPE[field.type] ?? null
-  if (kind === "any" && !field.options?.choices?.length) return null
-  return kind
-}
-
-export function isCustomFilterActive(filter: CustomFieldFilter): boolean {
-  switch (filter.kind) {
-    case "any":
-      return filter.values.length > 0
-    case "contains":
-      return filter.text.trim() !== ""
-    case "boolean":
-      return true
-    case "range":
-      return Boolean(filter.from || filter.to)
-  }
-}
-
-export function withCustomFilter(
-  filters: CustomFieldFilters,
-  key: string,
-  filter: CustomFieldFilter | undefined,
-): CustomFieldFilters {
-  const next = { ...filters }
-  if (filter && isCustomFilterActive(filter)) next[key] = filter
-  else delete next[key]
-  return next
-}
-
-/**
- * Descarta los filtros de campos que ya no existen o que cambiaron de tipo:
- * una URL vieja o compartida no debe dejar un chip que el backend ignora.
- */
-export function pruneCustomFilters(filters: CustomFieldFilters, fields: ContactField[]): CustomFieldFilters {
-  const fieldsByKey = new Map(fields.map((field) => [field.key, field]))
-  const entries = Object.entries(filters).filter(([key, filter]) => {
-    const field = fieldsByKey.get(key)
-    return field !== undefined && filterKindForField(field) === filter.kind
-  })
-  return entries.length === Object.keys(filters).length ? filters : Object.fromEntries(entries)
+export function hasOriginFilter(filters: Pick<ContactFilters, "originScope" | "origins">): boolean {
+  return filters.originScope !== null || filters.origins.length > 0
 }
 
 export function hasActiveContactFilters(filters: ContactFilters): boolean {
   return (
     filters.search !== "" ||
-    filters.source !== "all" ||
+    hasOriginFilter(filters) ||
     filters.tags.length > 0 ||
     filters.stages.length > 0 ||
     filters.contactTypes.length > 0 ||
     filters.audience === "clients" ||
-    Object.values(filters.custom).some(isCustomFilterActive)
+    Object.values(filters.custom).some(isCustomFilterActive) ||
+    isListPeriodActive(filters.period)
   )
 }
 
-const FILTER_PARAM_NAMES: Record<string, true> = { search: true, source: true, tags: true, stages: true, contact_types: true, billing: true }
-const CUSTOM_PARAM = /^(custom|custom_any|custom_contains|custom_range)\[([^\]]+)\](?:\[(\w*)\])?$/
+const FILTER_PARAM_NAMES: Record<string, true> = {
+  search: true,
+  source: true,
+  origin_types: true,
+  origin_channels: true,
+  origins: true,
+  tags: true,
+  stages: true,
+  contact_types: true,
+  billing: true,
+  periodo: true,
+  desde: true,
+  hasta: true,
+  fecha: true,
+}
 
 /** True para los parámetros que maneja este módulo; el resto de la URL se respeta. */
 export function isContactFilterParam(name: string): boolean {
-  return FILTER_PARAM_NAMES[name] === true || CUSTOM_PARAM.test(name)
+  return FILTER_PARAM_NAMES[name] === true || isCustomFilterParam(name)
 }
 
 /**
@@ -121,61 +97,43 @@ export function isContactFilterParam(name: string): boolean {
 export function contactFiltersToParams(filters: ContactFilters): URLSearchParams {
   const params = new URLSearchParams()
   if (filters.search) params.set("search", filters.search)
-  if (filters.source !== "all") params.set("source", filters.source)
+  if (filters.originScope !== null && filters.originScope.types.length > 0) params.set("origin_types", filters.originScope.types.join(","))
+  if (filters.originScope !== null && filters.originScope.channel_ids.length > 0) params.set("origin_channels", filters.originScope.channel_ids.join(","))
+  if (filters.origins.length > 0) params.set("origins", filters.origins.join(","))
   if (filters.tags.length > 0) params.set("tags", filters.tags.join(","))
   if (filters.stages.length > 0) params.set("stages", filters.stages.join(","))
   if (filters.contactTypes.length > 0) params.set("contact_types", filters.contactTypes.join(","))
   if (filters.audience === "clients") params.set("billing", "clients")
-
-  for (const [key, filter] of Object.entries(filters.custom)) {
-    if (!isCustomFilterActive(filter)) continue
-    switch (filter.kind) {
-      case "any":
-        for (const value of filter.values) params.append(`custom_any[${key}][]`, value)
-        break
-      case "contains":
-        params.set(`custom_contains[${key}]`, filter.text.trim())
-        break
-      case "boolean":
-        params.set(`custom[${key}]`, String(filter.value))
-        break
-      case "range":
-        if (filter.from) params.set(`custom_range[${key}][from]`, filter.from)
-        if (filter.to) params.set(`custom_range[${key}][to]`, filter.to)
-        break
-    }
-  }
-
+  appendCustomFilterParams(params, filters.custom)
+  appendListPeriod(params, filters.period)
+  // La base sólo importa con un período elegido; "alta" es la de siempre.
+  if (isListPeriodActive(filters.period) && filters.dateBasis === "mensaje") params.set("fecha", "mensaje")
   return params
 }
 
+const ids = (value: string | null): number[] =>
+  (value ?? "").split(",").map((item) => Number(item.trim())).filter((item) => Number.isInteger(item) && item > 0)
+
 export function contactFiltersFromParams(params: Pick<URLSearchParams, "get" | "forEach">): ContactFilters {
-  const custom: CustomFieldFilters = {}
-
-  params.forEach((value, name) => {
-    const match = CUSTOM_PARAM.exec(name)
-    if (!match || value === "") return
-    const [, param, key, sub] = match
-    const current = custom[key]
-
-    if (param === "custom_any" && sub === "") {
-      custom[key] = { kind: "any", values: [...(current?.kind === "any" ? current.values : []), value] }
-    } else if (param === "custom_contains" && sub === undefined) {
-      custom[key] = { kind: "contains", text: value }
-    } else if (param === "custom" && sub === undefined && (value === "true" || value === "false")) {
-      custom[key] = { kind: "boolean", value: value === "true" }
-    } else if (param === "custom_range" && (sub === "from" || sub === "to")) {
-      custom[key] = { ...(current?.kind === "range" ? current : { kind: "range" }), [sub]: value }
-    }
-  })
+  const types = (params.get("origin_types") ?? "").split(",").map((type) => type.trim())
+    .filter((type): type is ScopeChannelType => (SCOPE_CHANNEL_TYPES as readonly string[]).includes(type))
+  // Links viejos con ?source=whatsapp: pasan a "todos los WhatsApp".
+  const legacySource = params.get("source")
+  if (legacySource && (SCOPE_CHANNEL_TYPES as readonly string[]).includes(legacySource) && !types.includes(legacySource as ScopeChannelType)) {
+    types.push(legacySource as ScopeChannelType)
+  }
+  const channelIds = ids(params.get("origin_channels"))
 
   return {
     search: params.get("search") ?? "",
-    source: params.get("source") || "all",
+    originScope: types.length > 0 || channelIds.length > 0 ? { types, channel_ids: channelIds } : null,
+    origins: ids(params.get("origins")),
     tags: (params.get("tags") ?? "").split(",").map((slug) => slug.trim()).filter(Boolean),
     stages: (params.get("stages") ?? "").split(",").map((key) => key.trim()).filter(Boolean),
     contactTypes: (params.get("contact_types") ?? "").split(",").map((type) => type.trim()).filter(isContactType),
     audience: params.get("billing") === "clients" ? "clients" : "all",
-    custom,
+    custom: customFiltersFromParams(params),
+    period: listPeriodFromParams(params),
+    dateBasis: params.get("fecha") === "mensaje" ? "mensaje" : "alta",
   }
 }

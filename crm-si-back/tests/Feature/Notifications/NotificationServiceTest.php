@@ -109,15 +109,18 @@ class NotificationServiceTest extends TestCase
         $admin = $this->addMember($tenant, 'Admin');
         $member = $this->addMember($tenant, 'Member');
         $conversation = $this->createConversation($tenant, $owner);
+        // Nace asignada al responsable del canal: se la deja sin asignar.
+        $conversation->update(['assigned_to' => null]);
         $recipients = app(NotificationRecipients::class);
 
         // Sin asignar: quienes pueden verla (Owner/Admin con view_any; el Member
-        // no tiene la conversación asignada ni acceso al canal).
+        // no tiene el canal tildado).
         $this->assertEqualsCanonicalizing(
             [$owner->id, $admin->id],
             $recipients->forConversation($conversation)->pluck('id')->all(),
         );
 
+        $conversation->channel->users()->attach($member->id);
         $conversation->update(['assigned_to' => $member->id]);
         $this->assertSame([$member->id], $recipients->forConversation($conversation->fresh())->pluck('id')->all());
     }

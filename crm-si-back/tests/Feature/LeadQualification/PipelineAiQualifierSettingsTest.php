@@ -3,9 +3,11 @@
 namespace Tests\Feature\LeadQualification;
 
 use App\Jobs\QualifyLeadJob;
+use App\Models\AiConfig;
 use App\Models\LeadQualification;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
+use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -107,6 +109,53 @@ class PipelineAiQualifierSettingsTest extends TestCase
         $this->putJson("/api/pipelines/{$this->pipeline->id}", ['ai_qualifier_mode' => null])->assertOk();
 
         $this->assertSame(0, LeadQualification::withoutGlobalScopes()->pending()->count());
+    }
+
+    public function test_drafts_the_business_context_from_what_the_workspace_already_loaded_without_saving_it(): void
+    {
+        AiConfig::withoutGlobalScopes()->where('tenant_id', $this->tenant->id)->update(['system_prompt' => 'Sos el asistente de una tienda de camisetas de fútbol.']);
+        Product::withoutGlobalScopes()->create(['tenant_id' => $this->tenant->id, 'name' => 'Camiseta Boca 2026', 'price' => 30000, 'is_active' => true]);
+        $this->provider->summary = '"Tienda online de camisetas de fútbol; atiende primero un bot."';
+
+        $this->postJson("/api/pipelines/{$this->pipeline->id}/ai-qualifier/context-draft")
+            ->assertOk()
+            ->assertJsonPath('data.context', 'Tienda online de camisetas de fútbol; atiende primero un bot.');
+
+        $sent = $this->provider->summarized[0]['content'];
+        $this->assertStringContainsString('Sos el asistente de una tienda de camisetas', $sent);
+        $this->assertStringContainsString('Camiseta Boca 2026', $sent);
+        // El contexto es del embudo: Ventas y Postventa no pueden salir iguales.
+        $this->assertStringContainsString("EMBUDO: {$this->pipeline->name}", $sent);
+        $this->assertStringContainsString($this->stage('Interesado')->name, $sent);
+        $this->assertNull($this->pipeline->fresh()->ai_qualifier_context);
+    }
+
+    public function test_context_draft_without_anything_to_start_from_does_not_call_the_ai(): void
+    {
+        $this->postJson("/api/pipelines/{$this->pipeline->id}/ai-qualifier/context-draft")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'no_sources');
+
+        $this->assertSame([], $this->provider->summarized);
+    }
+
+    public function test_criteria_draft_describes_the_stage_against_the_rest_of_the_pipeline(): void
+    {
+        $stage = $this->stage('Interesado');
+        $this->provider->summary = 'Pidió talle, precio o forma de pago de un producto concreto.';
+
+        $this->postJson("/api/pipeline-stages/{$stage->id}/ai-criteria-draft")
+            ->assertOk()
+            ->assertJsonPath('data.criteria', 'Pidió talle, precio o forma de pago de un producto concreto.');
+
+        $sent = $this->provider->summarized[0]['content'];
+        $this->assertStringContainsString("ETAPA A DESCRIBIR: {$stage->name} (en curso)", $sent);
+        $this->assertStringContainsString('(venta ganada)', $sent);
+
+        $this->provider->summary = null;
+        $this->postJson("/api/pipeline-stages/{$stage->id}/ai-criteria-draft")
+            ->assertStatus(502)
+            ->assertJsonPath('code', 'draft_failed');
     }
 
     public function test_initial_analysis_estimates_and_queues_only_in_suggest_mode(): void

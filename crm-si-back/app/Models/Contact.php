@@ -6,6 +6,7 @@ use App\Enums\ContactFieldType;
 use App\Enums\ContactType;
 use App\Enums\MarketingConsentStatus;
 use App\Models\Concerns\BelongsToTenant;
+use App\Models\Concerns\FiltersByCustomData;
 use App\Models\Concerns\HasBranch;
 use App\Models\Concerns\HasTags;
 use App\Services\ContactAvatarService;
@@ -33,11 +34,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $contact_type_set_by
  * @property Carbon|null $customer_since
  * @property ContactType|null $contact_type_before_customer
+ * @property int|null $priority_id
  * @property-read string|null $avatar_url
  */
 class Contact extends Model
 {
     use BelongsToTenant;
+    use FiltersByCustomData;
     use HasBranch;
     use HasTags;
 
@@ -64,6 +67,8 @@ class Contact extends Model
         'marketing_consent_source',
         'marketing_consent_at',
         'marketing_consent_evidence',
+        'origin_channel_id',
+        'contact_origin_id',
     ];
 
     protected $attributes = [
@@ -104,6 +109,12 @@ class Contact extends Model
         ];
     }
 
+    /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
+    public function priority(): BelongsTo
+    {
+        return $this->belongsTo(ContactPriority::class, 'priority_id');
+    }
+
     public function isBlocked(): bool
     {
         return $this->blocked_at !== null;
@@ -118,6 +129,18 @@ class Contact extends Model
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class);
+    }
+
+    /** Canal por el que entró (su primer chat). */
+    public function originChannel(): BelongsTo
+    {
+        return $this->belongsTo(Channel::class, 'origin_channel_id')->withoutGlobalScopes();
+    }
+
+    /** Origen manual (Manual, Referido, Calle, Evento u otro del tenant). */
+    public function contactOrigin(): BelongsTo
+    {
+        return $this->belongsTo(ContactOrigin::class, 'contact_origin_id');
     }
 
     public function conversations(): HasMany
@@ -193,6 +216,12 @@ class Contact extends Model
         return $this->hasMany(Note::class);
     }
 
+    /** Llamadas, reuniones y videollamadas registradas con el contacto. */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(Activity::class);
+    }
+
     public function scopeFromSource($query, string $source)
     {
         return $query->where('source', $source);
@@ -206,99 +235,6 @@ class Contact extends Model
     public function scopeWithPhone($query)
     {
         return $query->whereNotNull('phone');
-    }
-
-    public function scopeWhereCustomField(Builder $query, string $key, mixed $value): Builder
-    {
-        if (is_array($value)) {
-            return $query->whereJsonContains("custom_data->{$key}", $value);
-        }
-
-        $stringValue = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
-
-        return $query->whereRaw('custom_data ->> ? = ?', [$key, $stringValue]);
-    }
-
-    /**
-     * Select: el valor es alguno de `$choices`. Multi-select: la lista guardada
-     * contiene al menos uno de `$choices`.
-     *
-     * @param  list<string>  $choices
-     */
-    public function scopeWhereCustomFieldAny(Builder $query, string $key, ContactFieldType $type, array $choices): Builder
-    {
-        if ($type === ContactFieldType::MultiSelect) {
-            return $query->where(function (Builder $any) use ($key, $choices) {
-                foreach ($choices as $choice) {
-                    $any->orWhereJsonContains("custom_data->{$key}", [$choice]);
-                }
-            });
-        }
-
-        $placeholders = implode(', ', array_fill(0, count($choices), '?'));
-
-        return $query->whereRaw("custom_data ->> ? IN ({$placeholders})", [$key, ...$choices]);
-    }
-
-    /**
-     * `false` incluye a los contactos que nunca cargaron el campo: en la ficha
-     * se ven igual que un "No", y filtrar por "No" sin ellos los escondería.
-     * Como en scopeOrderByCustomField, ->> devuelve 'true' en Postgres y 1 en
-     * SQLite; comparar contra el texto cubre los dos motores.
-     */
-    public function scopeWhereCustomBoolean(Builder $query, string $key, bool $value): Builder
-    {
-        if ($value) {
-            return $query->whereRaw("CAST(custom_data ->> ? AS TEXT) IN ('true', '1')", [$key]);
-        }
-
-        return $query->whereRaw(
-            "(custom_data ->> ? IS NULL OR CAST(custom_data ->> ? AS TEXT) NOT IN ('true', '1'))",
-            [$key, $key]
-        );
-    }
-
-    /**
-     * Filtra por un campo custom de tipo Date, Number o Currency dentro de un
-     * rango inclusivo. `$type` decide el cast: los campos Date se comparan como
-     * texto ISO (ya normalizados en escritura por ContactCustomDataNormalizer,
-     * así el mismo SQL corre igual en el SQLite de los tests y el Postgres de
-     * producción); los Number y Currency se castean a numeric porque se guardan
-     * como número real en el JSON y comparar como texto ordenaría "9" > "10".
-     * `$from`/`$to` llegan ya validados por el controller contra el tipo del
-     * campo — acá no se revalida el formato.
-     */
-    public function scopeWhereCustomFieldRange(Builder $query, string $key, ContactFieldType $type, ?string $from, ?string $to): Builder
-    {
-        if ($from === null && $to === null) {
-            return $query;
-        }
-
-        if (in_array($type, [ContactFieldType::Number, ContactFieldType::Currency], true)) {
-            // CAST(x AS REAL) es portable entre el SQLite de los tests y el
-            // Postgres de producción (a diferencia de ::numeric, solo Postgres).
-            // Solo Postgres explota con un valor no numérico ("N/A" cargado a
-            // mano); se excluye ANTES del cast (mismo patrón que
-            // ConversationController::L98 para ilike/like según el driver).
-            // SQLite castea silenciosamente a 0 en vez de fallar, y 0 cae
-            // fuera de cualquier rango de vencimiento o contador real, así
-            // que ahí no hace falta excluir nada aparte.
-            if ($query->getConnection()->getDriverName() === 'pgsql') {
-                $query->whereRaw("custom_data ->> ? ~ '^-?[0-9]+(\\.[0-9]+)?$'", [$key]);
-            }
-            $column = 'CAST(custom_data ->> ? AS REAL)';
-        } else {
-            $column = 'custom_data ->> ?';
-        }
-
-        if ($from !== null) {
-            $query->whereRaw("{$column} >= ?", [$key, $from]);
-        }
-        if ($to !== null) {
-            $query->whereRaw("{$column} <= ?", [$key, $to]);
-        }
-
-        return $query;
     }
 
     /**

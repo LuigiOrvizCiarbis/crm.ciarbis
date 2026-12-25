@@ -28,10 +28,15 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const isUnverifiedAllowed = isRouteMatch(pathname, unverifiedAllowedRoutes)
   const isTrialExpiredAllowed = isRouteMatch(pathname, trialExpiredAllowedRoutes)
 
+  // También cuando cambian sus canales o su rol: los permisos se aplican sin volver a entrar.
   useEffect(() => {
-    const refreshOnFocus = () => setRefreshNonce((value) => value + 1)
-    window.addEventListener("focus", refreshOnFocus)
-    return () => window.removeEventListener("focus", refreshOnFocus)
+    const refresh = () => setRefreshNonce((value) => value + 1)
+    window.addEventListener("focus", refresh)
+    window.addEventListener("channel-access-changed", refresh)
+    return () => {
+      window.removeEventListener("focus", refresh)
+      window.removeEventListener("channel-access-changed", refresh)
+    }
   }, [])
 
   // Otra pestaña cambió de cuenta o la cerró: recargar evita que esta pestaña
@@ -93,17 +98,28 @@ export function AuthGuard({ children }: AuthGuardProps) {
           })
 
           // Un workspace puede quedar obsoleto si el usuario cambió de cuenta,
-          // fue removido del equipo o abrió un enlace viejo. Eliminamos sólo el
-          // contexto y reintentamos sin header para volver al tenant legado
-          // válido del usuario; no corresponde invalidar su token.
-          if (res.status === 403) {
+          // fue removido del equipo (403), fue desactivado (423) o abrió un
+          // enlace viejo. Eliminamos sólo el contexto y reintentamos sin header
+          // para volver al tenant legado válido del usuario; no corresponde
+          // invalidar su token.
+          if (res.status === 403 || res.status === 423) {
             clearWorkspaceId()
             res = await fetch("/api/auth/me")
           }
-          
-          if (!res.ok) {
-            // Token inválido: cerrar esta cuenta y pasar a la siguiente guardada
+
+          // Sólo estas respuestas dicen que la sesión no puede seguir: token
+          // inválido (401) o sin workspace utilizable tras el reintento
+          // (400/403/423). Un 5xx/502 (backend reiniciando durante un deploy)
+          // o un 429 son transitorios: cerrar la sesión ahí deslogueaba todas
+          // las cuentas en cada deploy.
+          if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 423) {
             await discardActiveAccount()
+            return
+          }
+
+          if (!res.ok) {
+            setIsChecking(false)
+            setHasCompletedInitialCheck(true)
             return
           }
 

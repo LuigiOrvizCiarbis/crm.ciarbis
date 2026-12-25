@@ -16,22 +16,33 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/components/Toast"
-import { bulkAssignConversations } from "@/lib/api/conversations"
+import {
+  runConversationBulkAction,
+  type BulkConversationTarget,
+  type ConversationBulkOperation,
+} from "@/lib/api/conversations"
 import { getUsers, type SystemUser } from "@/lib/api/users"
+import { describeBulkResult } from "@/lib/conversation-bulk"
 import { cn } from "@/lib/utils"
 
 interface BulkAssignConversationsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  selectedIds: number[]
+  target: BulkConversationTarget
+  /** null: todos los que coinciden, sin el total (no se pudo contar). */
+  count: number | null
   onSuccess: () => void
+  /** Muchos chats: la acción sigue en segundo plano y la página muestra su avance. */
+  onQueued: (operation: ConversationBulkOperation) => void
 }
 
 export function BulkAssignConversationsDialog({
   open,
   onOpenChange,
-  selectedIds,
+  target,
+  count,
   onSuccess,
+  onQueued,
 }: BulkAssignConversationsDialogProps) {
   const { t } = useTranslation()
   const { addToast } = useToast()
@@ -41,8 +52,6 @@ export function BulkAssignConversationsDialog({
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null)
   const [query, setQuery] = useState("")
   const [submitting, setSubmitting] = useState(false)
-
-  const count = selectedIds.length
 
   useEffect(() => {
     if (!open) return
@@ -83,33 +92,21 @@ export function BulkAssignConversationsDialog({
     )
   }, [users, query])
 
-  const canApply = !submitting && count > 0 && selectedUserId !== null
+  const canApply = !submitting && count !== 0 && selectedUserId !== null
 
   const handleApply = async () => {
     if (!canApply || selectedUserId === null) return
     setSubmitting(true)
     try {
-      const result = await bulkAssignConversations({
-        ids: selectedIds,
-        user_id: selectedUserId,
-      })
-
-      if (result.failed > 0) {
-        addToast({
-          type: "info",
-          title: t("chats.bulk.result.partial", {
-            updated: result.updated,
-            failed: result.failed,
-          }),
-        })
-      } else {
-        addToast({
-          type: "success",
-          title: t("chats.bulk.result.success", { updated: result.updated }),
-        })
-      }
+      const outcome = await runConversationBulkAction("assign", target, { user_id: selectedUserId })
 
       onOpenChange(false)
+      if (outcome.kind === "queued") {
+        onQueued(outcome.operation)
+        return
+      }
+      // Sólo se asigna a quien ve el canal: el resultado explica por qué quedaron afuera.
+      addToast(describeBulkResult("assign", outcome.result, t))
       onSuccess()
     } catch (err) {
       addToast({
@@ -128,7 +125,7 @@ export function BulkAssignConversationsDialog({
         <DialogHeader>
           <DialogTitle>{t("chats.bulk.dialog.assignTitle")}</DialogTitle>
           <DialogDescription>
-            {t("chats.bulk.dialog.subtitle", { count })}
+            {count === null ? t("chats.bulk.dialog.subtitleAll") : t("chats.bulk.dialog.subtitle", { count })}
           </DialogDescription>
         </DialogHeader>
 

@@ -42,6 +42,8 @@ function groupByPipeline(stages: DashboardStage[]): { id: number; name: string; 
   return [...groups.values()]
 }
 
+const share = (value: number, total: number) => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0).toLocaleString("es-AR")
+
 const stageHref = (stage: DashboardStage) => `/oportunidades?etapa=${stage.id}&embudo=${stage.pipeline_id}`
 
 export function StalledStages({ stages, staleAfterDays = 14, isLoading, className }: StalledStagesProps) {
@@ -62,7 +64,7 @@ export function StalledStages({ stages, staleAfterDays = 14, isLoading, classNam
     const isTop = top?.id === stage.id
     return (
       // Columna derecha de ancho fijo: así todas las pistas miden lo mismo y se comparan.
-      <li key={stage.id} className="grid gap-x-4 gap-y-2 py-3.5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_13.5rem] sm:items-center">
+      <li key={stage.id} className="grid gap-x-4 gap-y-2 py-3.5 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_15.5rem] sm:items-center">
         <div className="flex min-w-0 items-baseline justify-between gap-3 sm:block">
           <p className="flex min-w-0 items-center gap-2 text-sm">
             <span className={cn("truncate", isTop ? "font-semibold" : "font-medium")}>{stage.name}</span>
@@ -72,7 +74,11 @@ export function StalledStages({ stages, staleAfterDays = 14, isLoading, classNam
               </span>
             )}
           </p>
-          <p className="shrink-0 text-xs tabular-nums text-muted-foreground">{plural(t, "dashboard.stalled.open", stage.open_count)}</p>
+          <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {plural(t, "dashboard.stalled.open", stage.open_count)}
+            <span aria-hidden="true"> · </span>
+            {t("dashboard.stalled.openShare", { pct: share(stage.open_count, totalOpen) })}
+          </p>
         </div>
 
         {/* Largo total proporcional a las abiertas de la etapa; adentro, la parte parada. */}
@@ -86,6 +92,7 @@ export function StalledStages({ stages, staleAfterDays = 14, isLoading, classNam
         <div className="flex items-center justify-between gap-2 sm:justify-end">
           <p className={cn("whitespace-nowrap text-sm tabular-nums", stage.stale_count > 0 ? "font-medium text-warning" : "text-muted-foreground")}>
             {stage.stale_count > 0 ? plural(t, "dashboard.stalled.stale", stage.stale_count) : t("dashboard.stalled.upToDate")}
+            {stage.stale_count > 0 && <span className="font-normal text-muted-foreground"> ({share(stage.stale_count, stage.open_count)}%)</span>}
             {stage.stale_value > 0 && <span className="font-normal text-muted-foreground"> · {formatCompactCurrency(stage.stale_value)}</span>}
           </p>
           <Link

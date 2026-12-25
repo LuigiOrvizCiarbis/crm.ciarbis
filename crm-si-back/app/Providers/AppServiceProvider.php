@@ -109,6 +109,8 @@ class AppServiceProvider extends ServiceProvider
                 && ! $this->app->environment('testing')
         );
 
+        \App\Support\StagingFakeExternal::register();
+
         Message::observe(MessageObserver::class);
         Contact::observe(ContactAutomationObserver::class);
         Conversation::observe(ConversationAutomationObserver::class);
@@ -126,6 +128,11 @@ class AppServiceProvider extends ServiceProvider
         // URL externa por request, así que se limita por usuario para no
         // habilitar un uso como proxy de fetch arbitrario.
         RateLimiter::for('link-preview', fn (Request $request) => Limit::perMinute(20)
+            ->by($request->user()?->id ?: $request->ip()));
+
+        // Borradores del calificador (contexto y criterios): cada uno es una
+        // llamada paga con la key del cliente.
+        RateLimiter::for('ai-drafts', fn (Request $request) => Limit::perMinute(10)
             ->by($request->user()?->id ?: $request->ip()));
 
         // Cada turno del asistente interno es una llamada paga (o CPU de

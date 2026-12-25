@@ -2,20 +2,29 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ContactFieldType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ImportProductsRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\ProductField;
 use App\Rules\ValidProductCustomData;
+use App\Services\Catalog\ManagedProductFields;
 use App\Services\ProductImportService;
-use App\Services\WooCommerceCatalogWriter;
+use App\Support\CustomFieldFilterQuery;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 class ProductController extends Controller
 {
+    /** Keys de ProductField que son columnas de `products`, no datos de custom_data. */
+    private const NATIVE_KEYS = ['name', 'price', 'description', 'is_active'];
+
+    /** Campo Moneda que crea el sync de ZonaProp; acota el filtro de precio. */
+    private const CURRENCY_FIELD_KEY = 'currency';
+
     public function index(Request $request): JsonResponse
     {
         $this->authorizeView($request);
@@ -35,18 +44,60 @@ class ProductController extends Controller
             $query->where('is_active', $request->boolean('is_active'));
         }
 
-        $customFilter = $request->query('custom');
-        if (is_array($customFilter) && $customFilter !== []) {
-            $allowedKeys = ProductField::forCurrentTenant()->pluck('key')->all();
-            foreach ($customFilter as $key => $value) {
-                if (! is_string($key) || ! in_array($key, $allowedKeys, true) || $value === null || $value === '') {
-                    continue;
-                }
-                $query->whereCustomField($key, $value);
-            }
+        if ($request->filled('source')) {
+            $query->where('source', (string) $request->query('source'));
         }
 
-        return ProductResource::collection($query->get())->response();
+        $this->applyPriceFilter($query, $request);
+
+        // price/description/is_active pueden figurar como ProductField, pero son
+        // columnas: sus keys nunca apuntan a custom_data.
+        CustomFieldFilterQuery::apply(
+            $query,
+            $request,
+            fn () => ProductField::forCurrentTenant()->reject(fn (ProductField $field) => in_array($field->key, self::NATIVE_KEYS, true)),
+        );
+
+        // Los orígenes de todo el catálogo (no solo del resultado): el filtro de
+        // origen se ofrece solo si hay más de uno, filtre lo que se filtre.
+        $sources = Product::query()->distinct()->orderBy('source')->pluck('source');
+
+        return ProductResource::collection($query->get())
+            ->additional(['meta' => ['sources' => $sources]])
+            ->response();
+    }
+
+    /**
+     * El precio es una columna, pero el front lo filtra como un campo más
+     * (`custom_range[price]`, `custom_empty[price]`) para compartir formato de
+     * URL con los campos custom. Si el catálogo tiene el campo Moneda (ZonaProp),
+     * el rango llega con `custom_range[price][currency]` y se acota a esa
+     * moneda: un rango sobre ARS y USD mezclados no significa nada.
+     */
+    private function applyPriceFilter(Builder $query, Request $request): void
+    {
+        if (CustomFieldFilterQuery::isTruthyFlag($request->query('custom_empty')['price'] ?? null)) {
+            $query->whereNull('price');
+        }
+
+        $range = $request->query('custom_range')['price'] ?? null;
+        [$from, $to] = CustomFieldFilterQuery::numericBounds($range);
+        if ($from === null && $to === null) {
+            return;
+        }
+
+        if ($from !== null) {
+            $query->where('price', '>=', $from);
+        }
+        if ($to !== null) {
+            $query->where('price', '<=', $to);
+        }
+
+        $currency = is_array($range) && is_string($range['currency'] ?? null) ? $range['currency'] : null;
+        $currencyField = ProductField::forCurrentTenant()->firstWhere('key', self::CURRENCY_FIELD_KEY);
+        if ($currency !== null && $currencyField?->type === ContactFieldType::Select) {
+            $query->whereCustomField(self::CURRENCY_FIELD_KEY, $currency);
+        }
     }
 
     public function store(Request $request): JsonResponse
@@ -82,9 +133,7 @@ class ProductController extends Controller
 
         $validated = $request->validate($this->rules($request, $product, $providedCustomKeys));
 
-        if ($product->source === WooCommerceCatalogWriter::SOURCE) {
-            $this->assertWooManagedUnchanged($product, $validated);
-        }
+        $this->assertManagedUnchanged($product, $validated);
 
         if (array_key_exists('custom_data', $validated)) {
             $validated['custom_data'] = array_replace(
@@ -109,14 +158,19 @@ class ProductController extends Controller
     }
 
     /**
-     * Los datos que trae el sync de WooCommerce se editan en la tienda: un cambio
-     * hecho acá se perdería en el próximo sync. Se aceptan si vienen sin cambios
-     * (la UI puede reenviar el formulario completo).
+     * Los datos que trae un sync externo (WooCommerce, ZonaProp) se editan en la
+     * fuente: un cambio hecho acá se perdería en el próximo sync. Se aceptan si
+     * vienen sin cambios (la UI puede reenviar el formulario completo).
      *
      * @param  array<string, mixed>  $validated
      */
-    private function assertWooManagedUnchanged(Product $product, array $validated): void
+    private function assertManagedUnchanged(Product $product, array $validated): void
     {
+        $managedKeys = ManagedProductFields::forProduct($product);
+        if ($managedKeys === []) {
+            return;
+        }
+
         $current = [
             'name' => $product->name,
             'price' => $product->price === null ? null : (float) $product->price,
@@ -131,12 +185,11 @@ class ProductController extends Controller
             $incoming['is_active'] = (bool) $incoming['is_active'];
         }
 
-        $managedKeys = WooCommerceCatalogWriter::managedKeys($product->tenant_id);
         $customData = (array) ($validated['custom_data'] ?? []);
 
         $changed = [];
         foreach ($managedKeys as $key) {
-            if (in_array($key, WooCommerceCatalogWriter::MANAGED_COLUMNS, true)) {
+            if (in_array($key, ManagedProductFields::COLUMNS, true)) {
                 if (array_key_exists($key, $incoming) && $incoming[$key] !== $current[$key]) {
                     $changed[] = $key;
                 }
@@ -148,7 +201,7 @@ class ProductController extends Controller
         if ($changed !== []) {
             throw ValidationException::withMessages(array_fill_keys(
                 $changed,
-                'Este dato se sincroniza desde WooCommerce: modificalo en la tienda.',
+                ManagedProductFields::lockedMessage($product->source),
             ));
         }
     }

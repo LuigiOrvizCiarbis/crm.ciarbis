@@ -224,7 +224,7 @@ class InvitationController extends Controller
 
         return response()->json([
             'workspace' => ['id' => $newTenantId, 'name' => $tenant?->name],
-            'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels', 'tenant.plan:id,key,name'])),
+            'user' => new UserResource($user->load(['tenant:id,name,owner_role_id,plan_id,trial_ends_at,navigation_labels,sidebar_width,chat_list_extra_field,timezone', 'tenant.plan:id,key,name'])),
             'role' => RolePayload::transform($role, $tenant),
             'permissions' => $user->getAllPermissions()->pluck('name')->values(),
             'message' => 'Te uniste al equipo exitosamente.',

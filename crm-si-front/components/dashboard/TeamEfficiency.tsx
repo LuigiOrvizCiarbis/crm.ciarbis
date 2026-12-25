@@ -3,7 +3,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { TrendingDown, TrendingUp } from "lucide-react"
-import { DashboardModuleHandle } from "@/components/dashboard/DashboardModuleHandle"
+import { PanelSection } from "@/components/dashboard/PanelSection"
 import { StatStrip, type Stat } from "@/components/ui/stat-strip"
 import { useTranslation } from "@/hooks/useTranslation"
 import type { DashboardEfficiency } from "@/lib/api/dashboard"
@@ -129,22 +129,22 @@ export function TeamEfficiency({ efficiency, isLoading, canEditGoals }: TeamEffi
   ]
 
   return (
-    <section aria-labelledby="panel-efficiency-title" aria-busy={isLoading || undefined}>
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <div className="flex items-center gap-1.5">
-          <DashboardModuleHandle />
-          <h2 id="panel-efficiency-title" className="text-base font-semibold tracking-tight">{t("dashboard.efficiency.title")}</h2>
-        </div>
-        {canEditGoals && missingGoals && (
+    <PanelSection
+      id="panel-efficiency"
+      title={t("dashboard.efficiency.title")}
+      busy={isLoading}
+      aside={
+        canEditGoals && missingGoals && (
           <Link
             href="/configuracion/metas"
             className="rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("dashboard.efficiency.setGoals")}
           </Link>
-        )}
-      </div>
-      <StatStrip stats={stats} loading={loading} gridClassName="grid-cols-1 sm:grid-cols-3" />
-    </section>
+        )
+      }
+    >
+      <StatStrip stats={stats} loading={loading} className="shadow-none" gridClassName="grid-cols-1 sm:grid-cols-3" />
+    </PanelSection>
   )
 }

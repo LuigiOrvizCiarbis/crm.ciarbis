@@ -15,7 +15,7 @@ class UserSeeder extends Seeder
     {
         $tenant = Tenant::firstOrCreate(
             ['name' => 'Demo Company'],
-            ['timezone' => 'UTC'],
+            ['timezone' => 'America/Argentina/Buenos_Aires'],
         );
 
         // Provision Owner/Admin/Member roles for this tenant before assigning them.

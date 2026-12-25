@@ -1,6 +1,6 @@
-import type { Conversation, ConversationAd, TranslationLanguage } from "@/data/types";
+import type { Conversation, ConversationAd, ConversationView, TranslationLanguage } from "@/data/types";
 import { throwApiError } from "./api-error";
-import type { BulkStageRequest, BulkStageResponse } from "./pipeline";
+import { appendListPeriod, type ListPeriod } from "@/lib/report-periods";
 
 function mapConversation(c: any): Conversation {
   return {
@@ -14,7 +14,6 @@ function mapConversation(c: any): Conversation {
     leadScore: c.lead_score ?? undefined,
     pipeline_stage_id: c.pipeline_stage_id,
     opportunity_stage_ids: c.opportunity_stage_ids ?? [],
-    priority: c.priority,
     assigneeId: c.assigned_to,
     archived: c.archived,
     aiAutoreplyEnabled: Boolean(c.ai_autoreply_enabled),
@@ -29,6 +28,8 @@ function mapConversation(c: any): Conversation {
     humanHandoff: c.human_handoff ?? null,
     adReferral: c.ad_referral ?? null,
     adIds: c.ad_ids ?? [],
+    awaitingReplySince: c.awaiting_reply_since ?? null,
+    lastRepliedAt: c.last_replied_at ?? null,
   };
 }
 
@@ -80,26 +81,34 @@ export type ConversationListFilters = {
   stages?: string[];
   /** Ids de anuncio o "any". */
   ads?: string[];
-  channelType?: number | null;
+  /** Ids de prioridad del cliente; elegir Baja incluye a los clientes sin prioridad. */
+  priorities?: string[];
+  /** Canales de la bandeja; sin valor, todos los que el usuario puede ver. */
+  channelIds?: number[];
   groupsOnly?: boolean;
   /** Nombre o teléfono del contacto, grupo, canal o último mensaje. */
   term?: string;
+  /** Selector de Períodos sobre el último mensaje (V5.28); Histórico = sin filtro. */
+  period?: ListPeriod;
 };
 
 function setListFilters(params: URLSearchParams, filters: ConversationListFilters = {}) {
   if (filters.tags?.length) params.set("tags", filters.tags.join(","));
   if (filters.stages?.length) params.set("stages", filters.stages.join(","));
   if (filters.ads?.length) params.set("ads", filters.ads.join(","));
-  if (filters.channelType) params.set("channel_type", String(filters.channelType));
+  if (filters.priorities?.length) params.set("priorities", filters.priorities.join(","));
+  if (filters.channelIds?.length) params.set("channel_ids", filters.channelIds.join(","));
   if (filters.groupsOnly) params.set("groups_only", "1");
   if (filters.term) params.set("term", filters.term);
+  appendListPeriod(params, filters.period);
 }
 
 /** Una página para la bandeja; no descarga todas las conversaciones del tenant. */
 export async function getConversationsCursorPage(options: {
   cursor?: string | null;
-  channelId?: number | null;
   perPage?: number;
+  /** Vista de la bandeja: sin ella vienen todos los chats, archivados incluidos. Prioritarios y Demorados dependen de la hora: sólo el backend las resuelve. */
+  view?: ConversationView;
   /** Sólo las derivadas que todavía esperan a una persona. */
   awaitingHuman?: boolean;
   filters?: ConversationListFilters;
@@ -111,7 +120,7 @@ export async function getConversationsCursorPage(options: {
   // La primera página no debe enviar cursor vacío: Laravel intentaría
   // decodificarlo. cursor_mode selecciona CursorPaginator explícitamente.
   if (options.cursor) params.set("cursor", options.cursor);
-  if (options.channelId) params.set("channel_id", String(options.channelId));
+  if (options.view) params.set("view", options.view);
   if (options.awaitingHuman) params.set("awaiting_human", "1");
   setListFilters(params, options.filters);
 
@@ -134,7 +143,14 @@ export async function getConversationsCursorPage(options: {
   };
 }
 
-export type ConversationViewCounts = { inbox: number; unread: number; waiting: number; archived: number };
+export type ConversationViewCounts = {
+  inbox: number;
+  unread: number;
+  waiting: number;
+  priority: number;
+  delayed: number;
+  archived: number;
+};
 
 /** Los números de la bandeja; cada grupo ignora su propio filtro (lo que mostraría elegir esa opción). */
 export type ConversationCounts = {
@@ -143,16 +159,16 @@ export type ConversationCounts = {
   /** Por id de anuncio, más "any": vinieron de algún anuncio. */
   ads: Map<string, number>;
   views: ConversationViewCounts;
+  /** Chats sin leer por id de canal, sin contar la selección de canales ni la vista. */
+  channels: Map<number, number>;
 };
 
 /** Cuenta en el backend sobre todos los chats, no sobre las páginas cargadas. */
 export async function getConversationCounts(options: {
-  channelId?: number | null;
   view: string;
   filters?: ConversationListFilters;
 }, signal?: AbortSignal): Promise<ConversationCounts> {
   const params = new URLSearchParams({ view: options.view });
-  if (options.channelId) params.set("channel_id", String(options.channelId));
   setListFilters(params, options.filters);
 
   const response = await fetch(`/api/conversations/counts?${params.toString()}`, {
@@ -167,7 +183,8 @@ export async function getConversationCounts(options: {
   return {
     stages: new Map(Object.entries((data.stages ?? {}) as Record<string, number>)),
     ads: new Map(Object.entries((data.ads ?? {}) as Record<string, number>)),
-    views: { inbox: 0, unread: 0, waiting: 0, archived: 0, ...data.views },
+    views: { inbox: 0, unread: 0, waiting: 0, priority: 0, delayed: 0, archived: 0, ...data.views },
+    channels: new Map(Object.entries((data.channels ?? {}) as Record<string, number>).map(([id, count]) => [Number(id), count])),
   };
 }
 
@@ -208,10 +225,9 @@ export async function getConversations(): Promise<Conversation[]> {
  */
 export async function searchConversationsByContent(
   query: string,
-  options: { channelId?: number | null; view: string; filters?: ConversationListFilters },
+  options: { view: string; filters?: ConversationListFilters },
 ): Promise<Conversation[]> {
   const params = new URLSearchParams({ search: query, per_page: "50", view: options.view, exclude_term: query });
-  if (options.channelId) params.set("channel_id", String(options.channelId));
   setListFilters(params, { ...options.filters, term: undefined });
   const { data } = await fetchConversationsPage(params);
   return data;
@@ -277,13 +293,6 @@ export async function markConversationAsUnread(conversationId: number): Promise<
   return Number(payload.data?.marked ?? 0);
 }
 
-export async function getChannelConversations(channelId: number) {
-  const params = new URLSearchParams();
-  params.set("channel_id", String(channelId));
-
-  return getAllConversations(params);
-}
-
 export async function getUserConversations(userId: number) {
   const params = new URLSearchParams();
   params.set("user_id", String(userId));
@@ -324,10 +333,17 @@ export async function getConversationMessages(conversationId: number, page: numb
 }
 
 /** `value` es el monto de la oportunidad que se crea al mover el chat (p. ej. a Ganado). */
-export async function updateConversationStage(conversationId: number, stage: number | string, value?: number) {
+export async function updateConversationStage(
+  conversationId: number,
+  stage: number | string,
+  value?: number,
+  sale?: { currency?: "ARS" | "USD"; title?: string },
+) {
   const body = {
     pipeline_stage_id: Number(stage),
     ...(value !== undefined ? { value } : {}),
+    ...(sale?.currency ? { currency: sale.currency } : {}),
+    ...(sale?.title ? { title: sale.title } : {}),
   };
 
   const res = await fetch(`/api/conversations/${conversationId}/stage`, {
@@ -422,240 +438,105 @@ export async function setConversationTranslationLanguage(
   return payload.data;
 }
 
-export type BulkConversationTagAction = "add" | "remove" | "replace";
+/**
+ * Sobre qué chats corre una acción en lote: los tildados, o todos los que
+ * coinciden con la vista y sus filtros menos los destildados. El segundo lo
+ * resuelve el backend al ejecutar, así incluye chats que la lista no cargó.
+ */
+export type BulkConversationTarget =
+  | { ids: number[] }
+  | { matching: { view: ConversationView; filters: ConversationListFilters }; excludedIds: number[] };
 
-export interface BulkConversationTagsRequest {
-  ids: number[];
-  action: BulkConversationTagAction;
-  tag_ids: number[];
+export type ConversationBulkActionName =
+  | "tags" | "assign" | "archive" | "ai-autoreply" | "delete" | "read" | "stage" | "broadcast";
+
+/** Una acción sobre muchos chats que corre en segundo plano; su avance llega por el canal del usuario. */
+export interface ConversationBulkOperation {
+  id: number;
+  tenant_id: number;
+  action: ConversationBulkActionName;
+  params: Record<string, unknown>;
+  status: "queued" | "processing" | "completed" | "failed";
+  total: number;
+  processed: number;
+  result: BulkConversationResult | null;
+  error: string | null;
 }
 
-export interface BulkConversationTagsResponse {
-  updated: number;
+/** Lo que devuelve cualquier acción: éxitos (`updated`, `deleted` o `queued`), omitidos y datos propios. */
+export interface BulkConversationResult {
+  updated?: number;
+  deleted?: number;
+  queued?: number;
   failed: number;
-  action: BulkConversationTagAction;
+  /** Asignar: parte de `failed`, chats de canales que la persona elegida no ve. */
+  outside_channel_access?: number;
+  /** Etapa: por qué no se movieron algunos. */
+  failures?: Array<{ id: number; reason: string }>;
 }
 
-export async function bulkUpdateConversationTags(
-  req: BulkConversationTagsRequest,
-): Promise<BulkConversationTagsResponse> {
-  const response = await fetch("/api/conversations/bulk-tags", {
+/** Hasta cierto tamaño la acción se aplica en el pedido; más chats quedan en cola. */
+export type BulkConversationOutcome =
+  | { kind: "done"; result: BulkConversationResult }
+  | { kind: "queued"; operation: ConversationBulkOperation };
+
+/** Al eliminar "todos los que coinciden" ya no son los que el usuario confirmó. */
+export class BulkSelectionChangedError extends Error {
+  constructor(public readonly count: number, message: string) {
+    super(message);
+    this.name = "BulkSelectionChangedError";
+  }
+}
+
+function bulkTargetBody(target: BulkConversationTarget): Record<string, unknown> {
+  if ("ids" in target) return { ids: target.ids };
+
+  const params = new URLSearchParams({ view: target.matching.view });
+  setListFilters(params, target.matching.filters);
+  return { matching: Object.fromEntries(params), excluded_ids: target.excludedIds };
+}
+
+export async function runConversationBulkAction(
+  action: ConversationBulkActionName,
+  target: BulkConversationTarget,
+  params: Record<string, unknown>,
+): Promise<BulkConversationOutcome> {
+  const response = await fetch(`/api/conversations/bulk-${action}`, {
     method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ ...bulkTargetBody(target), ...params }),
   });
 
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al actualizar etiquetas en lote");
+  if (response.status === 409 && typeof payload.count === "number") {
+    throw new BulkSelectionChangedError(payload.count, payload.message ?? "");
   }
+  if (!response.ok) throwApiError(response.status, payload, "Error al aplicar la acción en lote");
 
-  return payload as BulkConversationTagsResponse;
+  return response.status === 202
+    ? { kind: "queued", operation: payload.operation as ConversationBulkOperation }
+    : { kind: "done", result: payload as BulkConversationResult };
 }
 
-export interface BulkAssignConversationsRequest {
-  ids: number[];
-  user_id: number;
-}
-
-export interface BulkAssignConversationsResponse {
-  updated: number;
-  failed: number;
-  assigned_to: number;
-}
-
-export async function bulkAssignConversations(
-  req: BulkAssignConversationsRequest,
-): Promise<BulkAssignConversationsResponse> {
-  const response = await fetch("/api/conversations/bulk-assign", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
+export async function getConversationBulkOperation(id: number): Promise<ConversationBulkOperation> {
+  const response = await fetch(`/api/conversations/bulk-operations/${id}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
   });
-
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al asignar conversaciones");
-  }
-
-  return payload as BulkAssignConversationsResponse;
+  if (!response.ok) throwApiError(response.status, payload, "Error al consultar la acción en lote");
+  return payload.data as ConversationBulkOperation;
 }
 
-export async function bulkUpdateConversationStage(req: BulkStageRequest): Promise<BulkStageResponse> {
-  const response = await fetch("/api/conversations/bulk-stage", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
+/** La acción en lote en curso del usuario, para seguir mostrando su avance tras recargar. */
+export async function getActiveConversationBulkOperation(): Promise<ConversationBulkOperation | null> {
+  const response = await fetch("/api/conversations/bulk-operations/active", {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
   });
-
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al cambiar la etapa en lote");
-  }
-
-  return payload as BulkStageResponse;
-}
-
-export interface BulkBroadcastRequest {
-  ids: number[];
-  template_id: number;
-  components: unknown[];
-}
-
-export interface BulkBroadcastResponse {
-  queued: number;
-  failed: number;
-}
-
-export async function bulkBroadcastConversations(
-  req: BulkBroadcastRequest,
-): Promise<BulkBroadcastResponse> {
-  const response = await fetch("/api/conversations/bulk-broadcast", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al enviar la difusión");
-  }
-
-  return payload as BulkBroadcastResponse;
-}
-
-export interface BulkArchiveConversationsRequest {
-  ids: number[];
-  archived: boolean;
-}
-
-export interface BulkArchiveConversationsResponse {
-  updated: number;
-  failed: number;
-  archived: boolean;
-}
-
-export async function bulkArchiveConversations(
-  req: BulkArchiveConversationsRequest,
-): Promise<BulkArchiveConversationsResponse> {
-  const response = await fetch("/api/conversations/bulk-archive", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al archivar conversaciones");
-  }
-
-  return payload as BulkArchiveConversationsResponse;
-}
-
-export interface BulkAiAutoreplyConversationsRequest {
-  ids: number[];
-  enabled: boolean;
-}
-
-export interface BulkAiAutoreplyConversationsResponse {
-  updated: number;
-  failed: number;
-  enabled: boolean;
-}
-
-export async function bulkAiAutoreplyConversations(
-  req: BulkAiAutoreplyConversationsRequest,
-): Promise<BulkAiAutoreplyConversationsResponse> {
-  const response = await fetch("/api/conversations/bulk-ai-autoreply", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al actualizar el asistente de IA");
-  }
-
-  return payload as BulkAiAutoreplyConversationsResponse;
-}
-
-export interface BulkDeleteConversationsRequest {
-  ids: number[];
-}
-
-export interface BulkDeleteConversationsResponse {
-  deleted: number;
-  failed: number;
-}
-
-export async function bulkDeleteConversations(
-  req: BulkDeleteConversationsRequest,
-): Promise<BulkDeleteConversationsResponse> {
-  const response = await fetch("/api/conversations/bulk-delete", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al eliminar conversaciones");
-  }
-
-  return payload as BulkDeleteConversationsResponse;
-}
-
-export interface BulkMarkReadConversationsRequest {
-  ids: number[];
-  read: boolean;
-}
-
-export interface BulkMarkReadConversationsResponse {
-  updated: number;
-  failed: number;
-  read: boolean;
-}
-
-export async function bulkMarkReadConversations(
-  req: BulkMarkReadConversationsRequest,
-): Promise<BulkMarkReadConversationsResponse> {
-  const response = await fetch("/api/conversations/bulk-read", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(req),
-  });
-
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throwApiError(response.status, payload, "Error al actualizar el estado de lectura");
-  }
-
-  return payload as BulkMarkReadConversationsResponse;
+  if (!response.ok) throwApiError(response.status, payload, "Error al consultar la acción en lote");
+  return (payload.data ?? null) as ConversationBulkOperation | null;
 }
 
 export async function assignConversationUser(conversationId: number, userId: number) {

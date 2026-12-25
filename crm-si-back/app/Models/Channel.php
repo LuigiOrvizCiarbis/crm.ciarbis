@@ -5,17 +5,20 @@ namespace App\Models;
 use App\Enums\ChannelType;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\HasBranch;
+use App\Services\Channels\ChannelAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
  * @property int $tenant_id
  * @property int $user_id
+ * @property int|null $responsible_user_id
  * @property int|null $whatsapp_config_id
  * @property int|null $instagram_config_id
  * @property int|null $messenger_config_id
@@ -37,7 +40,7 @@ class Channel extends Model
         'tenant_id',
         'branch_id',
         'user_id',
-        'handoff_responsible_user_id',
+        'responsible_user_id',
         'handoff_whatsapp_alert_enabled',
         'ai_enabled',
         'whatsapp_config_id',
@@ -61,6 +64,27 @@ class Channel extends Model
         'updated_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        // Sin responsable elegido al conectar, queda el owner de la cuenta
+        // hasta que se cambie desde Ajustes.
+        static::creating(function (Channel $channel) {
+            $channel->responsible_user_id ??= Tenant::query()->find($channel->tenant_id)?->ownerUserId() ?? $channel->user_id;
+        });
+
+        // Quien conecta el canal y su responsable lo ven desde el primer
+        // momento; a todos los que lo ven se les avisa para que su app se
+        // suscriba al canal en tiempo real.
+        static::created(function (Channel $channel) {
+            $channel->users()->syncWithoutDetaching(array_unique([$channel->user_id, $channel->responsible_user_id]));
+
+            $access = app(ChannelAccess::class);
+            foreach ($access->viewerIds($channel) as $userId) {
+                $access->announce($userId, $channel->tenant_id);
+            }
+        });
+    }
+
     /**
      * Relación con tenant
      */
@@ -77,9 +101,12 @@ class Channel extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function handoffResponsible(): BelongsTo
+    /**
+     * Recibe cada chat nuevo del canal y sus derivaciones de la IA.
+     */
+    public function responsible(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'handoff_responsible_user_id');
+        return $this->belongsTo(User::class, 'responsible_user_id');
     }
 
     /**
@@ -91,7 +118,8 @@ class Channel extends Model
     }
 
     /**
-     * Relación many-to-many con usuarios asignados al canal
+     * Usuarios que ven el canal (grilla de Ajustes > Equipo). Owner y Admin
+     * lo ven aunque no estén acá.
      */
     public function users(): BelongsToMany
     {
@@ -174,10 +202,22 @@ class Channel extends Model
             return $query;
         }
 
-        return $query->where(function (Builder $q) use ($user) {
-            $q->where('user_id', $user->id)
-                ->orWhereHas('users', fn (Builder $sub) => $sub->where('users.id', $user->id));
-        });
+        return $query->whereIn('channels.id', DB::table('channel_user')->select('channel_id')->where('user_id', $user->id));
+    }
+
+    /**
+     * Lo que el front necesita después de conectar para pedir el responsable.
+     *
+     * @return array{id: int, name: string, type: int, created: bool}
+     */
+    public function connectionPayload(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'type' => $this->type->value,
+            'created' => $this->wasRecentlyCreated,
+        ];
     }
 
     /**

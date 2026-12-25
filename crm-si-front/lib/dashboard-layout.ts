@@ -1,6 +1,6 @@
 import { arrayMove } from "@dnd-kit/sortable"
 
-export type DashboardModuleId = "kpis" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "ai" | "branches"
+export type DashboardModuleId = "kpis" | "funnel" | "stalled" | "trend" | "channels" | "revenue" | "efficiency" | "sellers" | "ai" | "branches" | "tags" | "ads" | "custom-fields" | "message-costs"
 export type DashboardModuleWidth = "full" | "half"
 
 /**
@@ -9,16 +9,50 @@ export type DashboardModuleWidth = "full" | "half"
  */
 export const DASHBOARD_MODULES: readonly { id: DashboardModuleId; width: DashboardModuleWidth; titleKey: string }[] = [
   { id: "kpis", width: "full", titleKey: "dashboard.kpis.title" },
+  { id: "funnel", width: "full", titleKey: "dashboard.funnel.title" },
   { id: "stalled", width: "full", titleKey: "dashboard.stalled.title" },
   { id: "trend", width: "half", titleKey: "dashboard.trend.title" },
   { id: "channels", width: "half", titleKey: "dashboard.channels.title" },
+  { id: "tags", width: "half", titleKey: "dashboard.tags.title" },
+  { id: "ads", width: "half", titleKey: "dashboard.ads.title" },
+  { id: "custom-fields", width: "full", titleKey: "dashboard.customFields.title" },
   { id: "revenue", width: "full", titleKey: "dashboard.revenue.title" },
   { id: "efficiency", width: "full", titleKey: "dashboard.efficiency.title" },
+  { id: "sellers", width: "full", titleKey: "dashboard.sellers.title" },
   { id: "ai", width: "full", titleKey: "dashboard.ai.title" },
   { id: "branches", width: "full", titleKey: "sucursales.dashboard.title" },
+  { id: "message-costs", width: "full", titleKey: "dashboard.messageCosts.title" },
 ]
 
 export const DEFAULT_DASHBOARD_ORDER: DashboardModuleId[] = DASHBOARD_MODULES.map((module) => module.id)
+
+export type DashboardSectionId = "summary" | "conversations" | "sales" | "team" | "costs" | "fields"
+
+/**
+ * Subsecciones del Panel, en orden fijo. Agrupan por pregunta de negocio; dentro de cada una manda el
+ * orden guardado del usuario (dashboard_order no cambia de formato: sólo se lee por grupo). Un módulo
+ * se arrastra dentro de su subsección, nunca a otra.
+ */
+export const DASHBOARD_SECTIONS: readonly { id: DashboardSectionId; titleKey: string; modules: readonly DashboardModuleId[] }[] = [
+  { id: "summary", titleKey: "dashboard.sections.summary", modules: ["kpis", "trend"] },
+  { id: "conversations", titleKey: "dashboard.sections.conversations", modules: ["channels", "ads", "ai"] },
+  { id: "sales", titleKey: "dashboard.sections.sales", modules: ["funnel", "stalled", "revenue"] },
+  { id: "team", titleKey: "dashboard.sections.team", modules: ["efficiency", "sellers", "branches"] },
+  { id: "costs", titleKey: "dashboard.sections.costs", modules: ["message-costs"] },
+  { id: "fields", titleKey: "dashboard.sections.fields", modules: ["tags", "custom-fields"] },
+]
+
+const SECTION_OF = new Map<DashboardModuleId, DashboardSectionId>(
+  DASHBOARD_SECTIONS.flatMap((section) => section.modules.map((id) => [id, section.id] as const))
+)
+
+export function sectionOf(id: DashboardModuleId): DashboardSectionId {
+  return SECTION_OF.get(id) ?? "summary"
+}
+
+export function isDashboardSectionId(value: unknown): value is DashboardSectionId {
+  return DASHBOARD_SECTIONS.some((section) => section.id === value)
+}
 
 const WIDTHS = new Map(DASHBOARD_MODULES.map((module) => [module.id, module.width]))
 
@@ -79,6 +113,6 @@ export function spanFor(visibleOrder: readonly DashboardModuleId[]): Partial<Rec
 export function moveModule(order: DashboardModuleId[], activeId: DashboardModuleId, overId: DashboardModuleId): DashboardModuleId[] {
   const from = order.indexOf(activeId)
   const to = order.indexOf(overId)
-  if (from === -1 || to === -1 || from === to) return order
+  if (from === -1 || to === -1 || from === to || sectionOf(activeId) !== sectionOf(overId)) return order
   return arrayMove(order, from, to)
 }

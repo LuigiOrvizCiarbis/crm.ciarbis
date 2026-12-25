@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenant;
-use Illuminate\Database\Eloquent\Builder;
+use App\Models\Concerns\FiltersByCustomData;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Product extends Model
 {
     use BelongsToTenant;
+    use FiltersByCustomData;
 
     // Límites de la API de productos; las integraciones recortan a lo mismo
     // para que un producto sincronizado se pueda reenviar sin cambios.
@@ -54,20 +55,5 @@ class Product extends Model
     public function variants(): HasMany
     {
         return $this->hasMany(ProductVariant::class)->orderBy('id');
-    }
-
-    public function scopeWhereCustomField(Builder $query, string $key, mixed $value): Builder
-    {
-        if (is_array($value)) {
-            return $query->whereJsonContains("custom_data->{$key}", $value);
-        }
-
-        if ($value === null) {
-            return $query->whereRaw('custom_data ->> ? IS NULL', [$key]);
-        }
-
-        $stringValue = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
-
-        return $query->whereRaw('custom_data ->> ? = ?', [$key, $stringValue]);
     }
 }

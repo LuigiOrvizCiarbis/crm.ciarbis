@@ -10,8 +10,10 @@ import { useToast } from "@/components/Toast"
 import { EmptyState } from "@/components/EmptyState"
 import { Button } from "@/components/ui/button"
 import { getPipelines, type Pipeline } from "@/lib/api/pipeline"
+import type { OpportunityValueBounds } from "@/lib/api/opportunities"
 import { NewOpportunityDialog } from "@/components/new-opportunity-dialog"
 import { NewPipelineDialog } from "@/components/new-pipeline-dialog"
+import { SuggestionReviewQueue } from "@/components/lead-qualifier/SuggestionReviewQueue"
 import { useTranslation } from "@/hooks/useTranslation"
 import { usePermission } from "@/hooks/usePermission"
 
@@ -27,6 +29,8 @@ export default function OportunidadesPage() {
   const [newPipelineOpen, setNewPipelineOpen] = useState(false)
   const [stagesDialogOpen, setStagesDialogOpen] = useState(false)
   const [filters, setFilters] = useState<PipelineFilters>(EMPTY_PIPELINE_FILTERS)
+  // Mínimo y máximo reales del valor por moneda: los trae el tablero y los usa el filtro de valor.
+  const [valueBounds, setValueBounds] = useState<OpportunityValueBounds | null>(null)
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -36,6 +40,7 @@ export default function OportunidadesPage() {
   const embudoParam = searchParams.get("embudo")
   const focusStageId = etapaParam && /^\d+$/.test(etapaParam) ? Number(etapaParam) : null
   const defaultPipelineId = pipelines.find((item) => item.is_default)?.id ?? 0
+  const selectedPipeline = pipelines.find((item) => item.id === selectedPipelineId)
   const linkedPipelineId = embudoParam && /^\d+$/.test(embudoParam) && pipelines.some((item) => item.id === Number(embudoParam))
     ? Number(embudoParam)
     : defaultPipelineId
@@ -97,11 +102,21 @@ export default function OportunidadesPage() {
         onNewPipeline={() => setNewPipelineOpen(true)}
         stagesDialogOpen={stagesDialogOpen}
         onStagesDialogOpenChange={setStagesDialogOpen}
+        valueBounds={valueBounds}
+        aiSuggestions={selectedPipeline && (
+          <SuggestionReviewQueue
+            key={selectedPipeline.id}
+            pipelineId={selectedPipeline.id}
+            pipelineName={selectedPipeline.name}
+            qualifierEnabled={Boolean(selectedPipeline.ai_qualifier_mode)}
+          />
+        )}
       />
 
-      {/* En teléfono el tablero ocupa el alto disponible y cada columna scrollea por dentro. */}
-      <div className="flex-1 overflow-y-auto max-md:flex max-md:min-h-0 max-md:flex-col">
-        <div className="px-4 md:px-6 lg:px-8 py-6 space-y-6 max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:py-4">
+      {/* El tablero ocupa el alto disponible y cada columna scrollea por dentro: los títulos de las
+          etapas y la barra horizontal quedan siempre a la vista. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 px-4 py-6 md:px-6 lg:px-8 max-md:py-4">
           {pipelinesStatus === "loading" ? (
             <div role="status" className="flex items-center justify-center py-12">
               <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" aria-hidden="true" />
@@ -122,6 +137,7 @@ export default function OportunidadesPage() {
               // Con otro embudo elegido la etapa no está en el tablero: no se intenta enfocar.
               focusStageId={selectedPipelineId === linkedPipelineId ? focusStageId : null}
               onStageFocusHandled={handleStageFocusHandled}
+              onValueBoundsChange={setValueBounds}
             />
           ) : (
             <EmptyState

@@ -22,7 +22,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * Cuenta de vendedor de Mercado Libre del tenant: conexión OAuth, ajustes de
- * publicación y sync del catálogo. Reusa los permisos del grupo ecommerce.
+ * publicación y sync del catálogo.
  */
 class MercadoLibreConnectionController extends Controller
 {
@@ -35,7 +35,7 @@ class MercadoLibreConnectionController extends Controller
     public function show(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! $user?->can('woocommerce.view') && ! $user?->can('woocommerce.manage')) {
+        if (! $user?->can('mercadolibre.view') && ! $user?->can('mercadolibre.manage')) {
             abort(403);
         }
 
@@ -215,7 +215,7 @@ class MercadoLibreConnectionController extends Controller
     private function authorizeManage(Request $request): User
     {
         $user = $request->user();
-        if (! $user?->can('woocommerce.manage')) {
+        if (! $user?->can('mercadolibre.manage')) {
             abort(403);
         }
 

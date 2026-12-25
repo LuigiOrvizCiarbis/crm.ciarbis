@@ -1,6 +1,7 @@
 import type { ScheduledMessage } from "@/data/types";
 import { throwApiError } from "./api-error";
 import { audioExtensionForMime } from "@/lib/audio";
+import { attachmentKind } from "@/lib/chat-attachments";
 import { ChannelType } from "@/data/enums";
 
 /** Espejo de OutboundMessageSender::SCHEDULABLE_CHANNELS: el back rechaza el resto con 422. */
@@ -55,10 +56,6 @@ function authHeaders(): Record<string, string> {
   return { Accept: "application/json" };
 }
 
-function isAudioFile(file: File): boolean {
-  return ["audio/", "video/webm", "video/mp4"].some((prefix) => file.type.startsWith(prefix));
-}
-
 /** Mismo criterio que sendMessage: el backend usa el nombre al subir a Meta. */
 function withAudioFilename(file: File): File {
   if (/\.[a-z0-9]+$/i.test(file.name)) return file;
@@ -71,13 +68,15 @@ function buildScheduleBody(input: ScheduleMessageInput): { body: BodyInit; json:
     return { body: JSON.stringify({ type: "text", content: input.content, scheduled_for: scheduledFor }), json: true };
   }
 
-  const type = isAudioFile(input.media) ? "audio" : "image";
+  const type = attachmentKind(input.media);
+  // Los programados no mandan video (el back no lo admite): se avisa antes de subirlo.
+  if (type === "video") throw new Error("Los videos no se pueden programar. Mandalo ahora.");
   const formData = new FormData();
   formData.append("type", type);
   formData.append(type, type === "audio" ? withAudioFilename(input.media) : input.media);
   formData.append("scheduled_for", scheduledFor);
   if (input.voice) formData.append("voice", "1");
-  if (input.content && type === "image") formData.append("content", input.content);
+  if (input.content && type !== "audio") formData.append("content", input.content);
   return { body: formData, json: false };
 }
 

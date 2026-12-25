@@ -28,6 +28,7 @@ use App\Services\Observability\Langfuse\LangfuseTracer;
 use App\Services\Observability\Langfuse\ObservationType;
 use App\Services\Observability\Langfuse\PromptVersion;
 use App\Services\Scheduling\AppointmentToolsetFactory;
+use App\Services\Shipping\ShippingQuoteToolsetFactory;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Log;
@@ -46,6 +47,7 @@ class AiReplyService
         private readonly CatalogProductSearch $catalogSearch,
         private readonly AppointmentToolsetFactory $appointmentToolsets,
         private readonly CommerceToolsetFactory $commerceToolsets,
+        private readonly ShippingQuoteToolsetFactory $shippingToolsets,
         private readonly LangfusePrompts $prompts,
         private readonly InboundAudioTranscriber $audioTranscriber,
         private readonly PhoneLocationResolver $phoneLocations,
@@ -207,7 +209,7 @@ class AiReplyService
             return null;
         }
 
-        $toolset = $this->toolsetFor($conversation);
+        $toolset = $this->toolsetFor($conversation, $config);
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation), contact: $conversation->contact);
@@ -222,12 +224,13 @@ class AiReplyService
         );
     }
 
-    /** Herramientas de agenda y de venta disponibles en la conversación, o null si no hay ninguna. */
-    private function toolsetFor(Conversation $conversation): ?AiToolsetGroup
+    /** Herramientas de agenda, venta y envíos disponibles en la conversación, o null si no hay ninguna. */
+    private function toolsetFor(Conversation $conversation, AiConfig $config): ?AiToolsetGroup
     {
         $toolsets = array_filter([
             $this->appointmentToolsets->forConversation($conversation),
             $this->commerceToolsets->forConversation($conversation),
+            $this->shippingToolsets->forConversation($conversation, $config->human_handoff_enabled !== false),
         ]);
 
         return $toolsets === [] ? null : new AiToolsetGroup(...$toolsets);
@@ -256,7 +259,7 @@ class AiReplyService
 
         // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
         $offerHandoff = $config->human_handoff_enabled !== false;
-        $toolset = $this->toolsetFor($conversation);
+        $toolset = $this->toolsetFor($conversation, $config);
         $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation), $conversation->contact);
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 

@@ -20,3 +20,24 @@ export class ChannelError extends Error {
     this.name = "ChannelError";
   }
 }
+
+/** Canal recién conectado, tal como lo devuelve el backend al conectar. */
+export interface ConnectedChannel {
+  id: number;
+  name: string;
+  type: number;
+  /** false si se reconectó un canal que ya existía. */
+  created: boolean;
+}
+
+/**
+ * Contrato del evento `channel-connected`: lleva el canal para que Chats pida
+ * elegir su responsable cuando es nuevo.
+ */
+export interface ChannelConnectedDetail {
+  channel?: ConnectedChannel;
+}
+
+export function dispatchChannelConnected(channel: ConnectedChannel | undefined): void {
+  window.dispatchEvent(new CustomEvent<ChannelConnectedDetail>("channel-connected", { detail: { channel } }));
+}

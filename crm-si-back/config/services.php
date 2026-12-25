@@ -289,4 +289,22 @@ return [
         'auth_url' => env('MERCADOLIBRE_AUTH_URL', 'https://auth.mercadolibre.com.ar'),
     ],
 
+    // GIFs del composer de Chats (V5.23). Sin key, el botón GIF no aparece.
+    'giphy' => [
+        'key' => env('GIPHY_API_KEY'),
+        'rating' => env('GIPHY_RATING', 'pg'),
+    ],
+
+    // Apify (cuenta de la plataforma, no del tenant): corre el actor que lee los
+    // avisos de ZonaProp. ZonaProp está detrás de Cloudflare, por eso no se
+    // scrapea directo. El mapeo de campos (ZonaPropCatalogWriter) sigue la
+    // salida de este actor: cambiarlo implica revisar ese mapeo.
+    'apify' => [
+        'token' => env('APIFY_TOKEN'),
+        'zonaprop_actor' => env('APIFY_ZONAPROP_ACTOR', 'solidcode~zonaprop-scraper'),
+        // Tope de avisos por corrida (se paga por aviso). Si una inmobiliaria lo
+        // alcanza, el sync no desactiva los faltantes porque la lista quedó cortada.
+        'zonaprop_max_results' => (int) env('APIFY_ZONAPROP_MAX_RESULTS', 1000),
+    ],
+
 ];

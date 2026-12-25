@@ -56,12 +56,26 @@ jobs:
             cd crm-si-back
             docker compose -f docker-compose.prod.yml build
             docker compose -f docker-compose.prod.yml up -d
-            # -u www-data: exec como root crea logs/caches en storage que apache
+            # Tareas de base de datos en un contenedor aparte (run --rm), no con
+            # exec dentro de app: ahí compartían el límite de memoria con Apache
+            # y una migración pesada hacía que el kernel matara procesos (OOM).
+            # memory_limit por debajo del límite del contenedor: si algo se pasa,
+            # PHP falla con un error legible en vez de un exit 137.
+            # -u www-data: como root crea logs en storage que apache
             # (www-data) después no puede escribir → "Permission denied" al loguear
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan migrate --force
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan db:seed --class=ProductionSeeder --force
+            artisan_task() {
+              docker compose -f docker-compose.prod.yml run --rm --no-deps -T -u www-data app php -d memory_limit=1G artisan "$@"
+            }
+            artisan_task migrate --force
+            artisan_task db:seed --class=ProductionSeeder --force
+            # La caché de permisos vive en Redis: si quedó la lista de antes del seeder,
+            # roles:resync-system no encuentra los permisos nuevos y corta el deploy
+            # (pasó el 24/12/26 con contacts.customize_columns).
+            artisan_task permission:cache-reset
             # provisiona permisos nuevos del PermissionCatalog en tenants existentes
-            docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan roles:resync-system --apply
+            artisan_task roles:resync-system --apply
+            # Las cachés (optimize:clear, view/config:cache) siguen con exec: se
+            # escriben dentro del contenedor app que atiende los requests.
             # optimize:clear ya incluye config:clear y cache:clear
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan optimize:clear
             docker compose -f docker-compose.prod.yml exec -T -u www-data app php artisan view:cache

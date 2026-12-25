@@ -391,19 +391,7 @@ class WhatsAppMessageService
         ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
             $this->resolveOutboundWhatsAppContext($conversation);
 
-        $uploadResponse = Http::withToken($businessToken)
-            ->timeout(30)
-            ->attach('file', Storage::disk('public')->get($localMediaPath), basename($localMediaPath), ['Content-Type' => $mimeType])
-            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/media", [
-                'messaging_product' => 'whatsapp',
-                'type' => $mimeType,
-            ]);
-
-        if (! $uploadResponse->successful()) {
-            throw new \RuntimeException('Error subiendo imagen a WhatsApp: '.$uploadResponse->body());
-        }
-
-        $whatsappMediaId = $uploadResponse->json('id');
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $mimeType, 'imagen');
 
         $messagePayload = [
             'messaging_product' => 'whatsapp',
@@ -465,6 +453,259 @@ class WhatsAppMessageService
         }
 
         return $message;
+    }
+
+    /**
+     * Sticker de la biblioteca (V5.23): webp, sin pie. Se sube a /media como la
+     * imagen y sale con type=sticker.
+     */
+    public function sendStickerMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, 'image/webp', 'sticker');
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(10)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'sticker',
+                'sticker' => ['id' => $whatsappMediaId],
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando sticker por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => '',
+            'message_type' => MessageType::Sticker,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => 'image/webp',
+            'media_filename' => basename($localMediaPath),
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '🏷️ Sticker',
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound sticker message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
+     * Video (MP4/3GP hasta 16 MB; OutboundVideo lo valida antes). Se sube a /media
+     * igual que la imagen y sale con su pie de foto si tiene.
+     */
+    public function sendVideoMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $mimeType, 'video');
+
+        $video = ['id' => $whatsappMediaId];
+        if ($caption) {
+            $video['caption'] = $caption;
+        }
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(15)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'video',
+                'video' => $video,
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando video por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => $caption ?? '',
+            'message_type' => MessageType::Video,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => basename($localMediaPath),
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '🎥 '.($caption ?: 'Video'),
+            // Handoff: si un humano responde, el bot se apaga en esta conversación.
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound video message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
+     * Documento (PDF, Excel, PowerPoint, CSV). El cliente lo recibe con el
+     * nombre del archivo: OutboundDocument lo guarda con su nombre original,
+     * así que basename() del path es ese nombre.
+     */
+    public function sendDocumentMessageFromCRM(
+        Conversation $conversation,
+        string $localMediaPath,
+        string $mediaUrl,
+        string $mimeType,
+        ?string $caption,
+        User $user,
+        ?Message $replyTo = null,
+    ): Message {
+        ['to' => $to, 'recipient_type' => $recipientType, 'business_phone_id' => $businessPhoneId, 'business_token' => $businessToken] =
+            $this->resolveOutboundWhatsAppContext($conversation);
+
+        $filename = basename($localMediaPath);
+        // Cloud API no lista text/csv entre los documentos admitidos: un CSV es
+        // texto plano, y el cliente lo ve igual como .csv por el filename.
+        $uploadMime = $mimeType === 'text/csv' ? 'text/plain' : $mimeType;
+        $whatsappMediaId = $this->uploadMedia($businessPhoneId, $businessToken, $localMediaPath, $uploadMime, 'documento');
+
+        $document = ['id' => $whatsappMediaId, 'filename' => $filename];
+        if ($caption) {
+            $document['caption'] = $caption;
+        }
+
+        $sendResponse = Http::withToken($businessToken)
+            ->timeout(10)
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/messages", [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => $recipientType,
+                'to' => $to,
+                'type' => 'document',
+                'document' => $document,
+                ...$this->replyContext($replyTo),
+            ]);
+
+        if (! $sendResponse->successful()) {
+            $this->throwIfWindowClosed($sendResponse);
+            $this->throwIfMediaRejected($sendResponse);
+            throw new \RuntimeException('Error enviando documento por WhatsApp: '.$sendResponse->body());
+        }
+
+        $message = Message::create([
+            'tenant_id' => $conversation->tenant_id,
+            'conversation_id' => $conversation->id,
+            'sender_type' => SenderType::USER,
+            'sender_id' => $user->getKey(),
+            'content' => $caption ?? '',
+            'message_type' => MessageType::Document,
+            'media_url' => $mediaUrl,
+            'media_mime_type' => $mimeType,
+            'media_filename' => $filename,
+            'direction' => MessageDirection::OUTBOUND,
+            'external_id' => $sendResponse->json('messages.0.id'),
+            'reply_to_message_id' => $replyTo?->id,
+        ]);
+
+        $conversation->update([
+            'last_message_at' => $message->created_at,
+            'last_message_content' => '📄 '.($caption ?: $filename),
+            // Handoff: si un humano responde, el bot se apaga en esta conversación.
+            'ai_autoreply_enabled' => false,
+        ]);
+        app(AiTypingIndicatorService::class)->stop($conversation->id);
+
+        try {
+            $this->prepareForBroadcast($message);
+            broadcast(new MessageSent($message));
+            broadcast(new TenantMessageReceived($message, $conversation->tenant_id));
+        } catch (\Exception $e) {
+            Log::error('Error broadcasting outbound document message: '.$e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
+     * Sube un archivo del disco `public` a /media y devuelve el media id.
+     * $label sólo nombra el tipo en el error ("imagen", "documento").
+     */
+    private function uploadMedia(string $businessPhoneId, string $businessToken, string $localMediaPath, string $mimeType, string $label): string
+    {
+        $uploadResponse = Http::withToken($businessToken)
+            ->timeout(30)
+            ->attach('file', Storage::disk('public')->get($localMediaPath), basename($localMediaPath), ['Content-Type' => $mimeType])
+            ->post('https://graph.facebook.com/'.$this->graphVersion()."/{$businessPhoneId}/media", [
+                'messaging_product' => 'whatsapp',
+                'type' => $mimeType,
+            ]);
+
+        if (! $uploadResponse->successful()) {
+            $this->throwIfMediaRejected($uploadResponse);
+            throw new \RuntimeException("Error subiendo {$label} a WhatsApp: ".$uploadResponse->body());
+        }
+
+        return (string) $uploadResponse->json('id');
+    }
+
+    /**
+     * Meta rechazó el archivo (formato o mime): se tipa para que el usuario lea
+     * que el problema es el adjunto y no la configuración del canal.
+     */
+    private function throwIfMediaRejected(Response $response): void
+    {
+        $error = MetaApiException::fromGraphResponse(ChannelType::WHATSAPP, $response->json());
+        if ($error->reason === MetaApiException::REASON_UNSUPPORTED_MEDIA) {
+            throw $error;
+        }
     }
 
     /**
@@ -1350,7 +1591,12 @@ class WhatsAppMessageService
         };
     }
 
-    private function createMessage(array $messageData): Message
+    /**
+     * @param  bool  $isHistory  Mensaje viejo importado: no se avisa en tiempo real (miles
+     *                           harían recargar cada bandeja) ni lo responde la IA. La
+     *                           ventana de 24 h no lo frena: created_at es el de la importación.
+     */
+    private function createMessage(array $messageData, bool $isHistory = false): Message
     {
         $message = Message::create($messageData);
 
@@ -1397,17 +1643,23 @@ class WhatsAppMessageService
             }
         }
 
+        if (! $isHistory) {
+            $this->broadcastNewMessage($message, $messageData['tenant_id']);
+            $this->maybeDispatchAiReply($message);
+        }
+
+        return $message;
+    }
+
+    private function broadcastNewMessage(Message $message, int $tenantId): void
+    {
         try {
             $this->prepareForBroadcast($message);
             broadcast(new MessageSent($message));
-            broadcast(new TenantMessageReceived($message, $messageData['tenant_id']));
+            broadcast(new TenantMessageReceived($message, $tenantId));
         } catch (\Exception $e) {
             Log::error('Error broadcasting message: '.$e->getMessage());
         }
-
-        $this->maybeDispatchAiReply($message);
-
-        return $message;
     }
 
     /**
@@ -1568,10 +1820,11 @@ class WhatsAppMessageService
      *
      * @see https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
      *
+     * @param  int|null  $channelId  Canal (número) de la agenda: queda como origen de los contactos sin origen.
      * @return int Contactos creados o actualizados en este lote. El caller lo usa
      *             para registrar que el sync realmente trajo datos.
      */
-    public function processSmbAppStateSync(array $changeValue, int $tenantId): int
+    public function processSmbAppStateSync(array $changeValue, int $tenantId, ?int $channelId = null): int
     {
         $upserted = 0;
         $stateSync = $changeValue['state_sync'] ?? [];
@@ -1625,10 +1878,11 @@ class WhatsAppMessageService
                         }
                     }
 
-                    Contact::updateOrCreate(
+                    $contact = Contact::updateOrCreate(
                         ['tenant_id' => $tenantId, 'phone' => $phoneNumber],
                         ['name' => $fullName, 'external_id' => $bsuid, 'source' => 'whatsapp']
                     );
+                    $this->stampAgendaOrigin($contact, $channelId);
                     $upserted++;
                 } else {
                     // Sin phone_number (username activado o sin mensajes recientes).
@@ -1645,10 +1899,11 @@ class WhatsAppMessageService
                         continue;
                     }
 
-                    Contact::updateOrCreate(
+                    $contact = Contact::updateOrCreate(
                         ['tenant_id' => $tenantId, 'external_id' => $bsuid],
                         ['name' => $fullName, 'source' => 'whatsapp']
                     );
+                    $this->stampAgendaOrigin($contact, $channelId);
                     $upserted++;
                 }
             } elseif (in_array($action, $removeActions, true)) {
@@ -1669,6 +1924,24 @@ class WhatsAppMessageService
         }
 
         return $upserted;
+    }
+
+    /**
+     * Un contacto que llega por la agenda de un número y todavía no tiene
+     * origen queda con ese número como origen. DB::table para no mover
+     * updated_at ("Últ. contacto").
+     */
+    private function stampAgendaOrigin(Contact $contact, ?int $channelId): void
+    {
+        if ($channelId === null || $contact->origin_channel_id !== null || $contact->contact_origin_id !== null) {
+            return;
+        }
+
+        DB::table('contacts')
+            ->where('id', $contact->id)
+            ->whereNull('origin_channel_id')
+            ->whereNull('contact_origin_id')
+            ->update(['origin_channel_id' => $channelId]);
     }
 
     /**
@@ -1769,6 +2042,10 @@ class WhatsAppMessageService
 
             $contact = $this->findOrCreateContact(null, $customerPhone, $channel);
             $conversation = $this->findOrCreateConversation($contact, $channel);
+            $sentAt = $this->parseWebhookTimestamp($echo['timestamp'] ?? null);
+
+            // Antes de crear el eco: su broadcast refresca los contadores de no leídos.
+            $conversation->markReadByNativeAppReply($sentAt);
 
             $extracted = $this->extractMessageData($echo);
             $mediaFields = [];
@@ -1797,7 +2074,7 @@ class WhatsAppMessageService
                 'direction' => MessageDirection::OUTBOUND,
                 'sent_from_native_app' => true,
                 'external_id' => $externalId,
-                'delivered_at' => $this->parseWebhookTimestamp($echo['timestamp'] ?? null),
+                'delivered_at' => $sentAt,
                 'reply_to_message_id' => Message::replyTargetIdByExternalId($conversation->id, $echo['context']['id'] ?? null),
             ]);
         }
@@ -1949,7 +2226,7 @@ class WhatsAppMessageService
                 'sent_from_native_app' => $isOutbound,
                 'external_id' => $externalId,
                 'delivered_at' => $this->parseWebhookTimestamp($historyMessage['timestamp'] ?? null),
-            ]);
+            ], isHistory: true);
 
             return 'created';
         }
@@ -1982,7 +2259,7 @@ class WhatsAppMessageService
             return 'updated';
         }
 
-        $this->createMessage($attributes);
+        $this->createMessage($attributes, isHistory: true);
 
         return 'created';
     }

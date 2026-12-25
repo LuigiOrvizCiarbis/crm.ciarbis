@@ -8,6 +8,7 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\WooCommerceConfig;
 use App\Services\MessagingWindowService;
+use App\Services\Observability\Langfuse\TraceReference;
 use App\Services\WhatsAppInteractiveSender;
 use InvalidArgumentException;
 use RuntimeException;
@@ -41,7 +42,7 @@ class WhatsAppProductMessageSender
     ) {}
 
     /** Sin portada que Meta acepte, el envío entero falla: se prueba con varias (ver CatalogThumbnails). */
-    public function sendCatalog(Conversation $conversation, string $body, ?User $sender): Message
+    public function sendCatalog(Conversation $conversation, string $body, ?User $sender, ?TraceReference $aiTrace = null): Message
     {
         $this->catalogId($conversation);
         $this->window->assertOpen($conversation);
@@ -53,7 +54,7 @@ class WhatsAppProductMessageSender
                     'type' => 'catalog_message',
                     'body' => ['text' => $body],
                     'action' => ['name' => 'catalog_message', ...($thumbnail !== null ? ['parameters' => ['thumbnail_product_retailer_id' => $thumbnail]] : [])],
-                ], $body, ['kind' => 'catalog', 'retailer_ids' => []], $sender);
+                ], $body, ['kind' => 'catalog', 'retailer_ids' => []], $sender, $aiTrace);
             } catch (WhatsAppMessageRejectedException $e) {
                 if ($thumbnail === null || $e->metaCode !== self::META_INVALID_PARAMETER) {
                     throw $this->catalogError($e);
@@ -89,7 +90,7 @@ class WhatsAppProductMessageSender
      * @throws CatalogItemsUnavailableException si ninguno de los productos está habilitado
      * @throws CatalogUnavailableException si Meta no encuentra el catálogo
      */
-    public function sendProducts(Conversation $conversation, string $body, array $groups, ?User $sender): Message
+    public function sendProducts(Conversation $conversation, string $body, array $groups, ?User $sender, ?TraceReference $aiTrace = null): Message
     {
         $catalogId = $this->catalogId($conversation);
         $groups = array_slice(array_values(array_filter($groups)), 0, self::MAX_PRODUCTS);
@@ -116,7 +117,7 @@ class WhatsAppProductMessageSender
                     'kind' => 'products',
                     'retailer_ids' => $ids,
                     'items' => array_map(fn (string $id) => ['retailer_id' => $id, ...$cards[$id]], $ids),
-                ], $sender);
+                ], $sender, $aiTrace);
             } catch (WhatsAppMessageRejectedException $e) {
                 $missing = $this->missingRetailerId($e);
                 if ($missing === null || ! in_array($missing, $ids, true) || $retries >= self::MAX_MISSING_RETRIES) {
@@ -155,9 +156,9 @@ class WhatsAppProductMessageSender
             ];
     }
 
-    private function deliver(Conversation $conversation, array $interactive, string $body, array $stored, ?User $sender): Message
+    private function deliver(Conversation $conversation, array $interactive, string $body, array $stored, ?User $sender, ?TraceReference $aiTrace): Message
     {
-        return $this->sender->deliver($conversation, ['type' => 'interactive', 'interactive' => $interactive], $body, $stored, null, $sender);
+        return $this->sender->deliver($conversation, ['type' => 'interactive', 'interactive' => $interactive], $body, $stored, null, $sender, $aiTrace);
     }
 
     /** Retailer id que Meta no encontró ("product not found for product_retailer_id, X, in catalog_id, …"). */

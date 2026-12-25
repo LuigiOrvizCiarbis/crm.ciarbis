@@ -33,7 +33,9 @@ function interpolate(template: string, params: Record<string, string | number>):
   })
 }
 
-export function getTranslator(lang: Language) {
+export type Translate = (key: string, params?: Record<string, string | number>) => string
+
+export function getTranslator(lang: Language): Translate {
   const data = resources[lang] as typeof es
   return function t(key: string, params?: Record<string, string | number>): string {
     const value = getNestedValue(data as Record<string, any>, key)

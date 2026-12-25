@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ChannelType;
 use App\Enums\ContactFieldType;
 use App\Enums\ContactType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ImportContactsRequest;
 use App\Http\Resources\ContactResource;
 use App\Models\BillingConfig;
+use App\Models\Channel;
 use App\Models\Contact;
 use App\Models\ContactField;
+use App\Models\ContactOrigin;
 use App\Models\Opportunity;
 use App\Models\PipelineStage;
 use App\Models\User;
@@ -19,10 +22,15 @@ use App\Services\ContactImportService;
 use App\Services\ContactTypeService;
 use App\Support\BranchRuleResolver;
 use App\Support\ContactCustomDataNormalizer;
+use App\Support\ContactOriginFilter;
+use App\Support\CustomFieldFilterQuery;
+use App\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -38,7 +46,9 @@ class ContactController extends Controller
         $q = $this->filteredContacts($request)
             ->with([
                 'tags',
-                'conversations' => fn ($c) => $c->latest('last_message_at')->limit(1),
+                'originChannel:id,name,type',
+                'contactOrigin:id,name,kind',
+                'conversations' => fn ($c) => $c->latest('last_message_at')->limit(1)->with('assignedUser:id,name'),
                 'opportunities' => fn ($o) => $o->listedFor($user)
                     ->with(['pipelineStage:id,name,color,outcome', 'pipeline:id,name'])
                     ->orderByDesc('updated_at')
@@ -47,35 +57,10 @@ class ContactController extends Controller
 
         $this->applyStageFilter($q, $request);
 
-        $sortBy = (string) $request->query('sort_by', 'updated_at');
-        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
-        $sortableColumns = ['name', 'phone', 'email', 'source', 'created_at', 'updated_at'];
+        $this->applySort($q, $request);
 
-        // Las columnas custom llegan como `custom:<key>`. La key se valida
-        // contra los campos del tenant antes de tocar el SQL: nunca se
-        // interpola, pero una key inexistente ordenaría por un JSON vacío y
-        // devolvería el listado en orden arbitrario en vez de fallar visible.
-        $customSortKey = str_starts_with($sortBy, 'custom:') ? substr($sortBy, 7) : null;
-        $customSortField = $customSortKey !== null
-            ? ContactField::forCurrentTenant()->firstWhere('key', $customSortKey)
-            : null;
-
-        if ($customSortField !== null) {
-            $q->orderByCustomField($customSortField->key, $customSortField->type, $sortDir);
-        } else {
-            if (! in_array($sortBy, $sortableColumns, true)) {
-                // Se descarta también la dirección pedida: era para otra columna,
-                // y conservarla dejaba el fallback en `updated_at asc`, o sea los
-                // contactos más viejos primero.
-                $sortBy = 'updated_at';
-                $sortDir = 'desc';
-            }
-            $q->orderBy($sortBy, $sortDir);
-        }
-
-        $contacts = $q->paginate(
-            (int) $request->query('per_page', 20)
-        );
+        $contacts = $q->paginate($this->perPage($request));
+        $this->loadChatChannels($contacts->getCollection());
 
         return response()->json([
             'data' => ContactResource::collection($contacts->getCollection()),
@@ -117,10 +102,97 @@ class ContactController extends Controller
     }
 
     /**
+     * Contactos por canal, tipo de canal y origen con los demás filtros
+     * aplicados (sin el de Origen), para los números del filtro. Un canal
+     * cuenta a los que entraron por él y a los que tienen algún chat en él, igual
+     * que el filtro; por eso los números de canales distintos pueden sumar más
+     * que el total.
+     */
+    public function originCounts(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Contact::class);
+
+        $ids = $this->filteredContacts($request, withOrigin: false)->select('contacts.id');
+
+        $pairs = DB::query()->fromSub(
+            DB::table('contacts')->whereIn('id', $ids)->whereNotNull('origin_channel_id')
+                ->select('id as contact_id', 'origin_channel_id as channel_id')
+                ->union(DB::table('conversations')->whereIn('contact_id', (clone $ids))->whereNotNull('channel_id')
+                    ->select('contact_id', 'channel_id')),
+            'pairs',
+        );
+
+        $channels = (clone $pairs)->groupBy('channel_id')
+            ->selectRaw('channel_id, COUNT(DISTINCT contact_id) AS total')
+            ->pluck('total', 'channel_id')
+            ->map(fn ($total) => (int) $total);
+
+        $agendaIds = DB::table('contact_origins')->where('tenant_id', $request->user()->tenant_id)
+            ->where('kind', ContactOrigin::KIND_WHATSAPP_AGENDA)->pluck('id');
+
+        $types = (clone $pairs)->join('channels', 'channels.id', '=', 'pairs.channel_id')
+            ->groupBy('channels.type')
+            ->selectRaw('channels.type AS type, COUNT(DISTINCT pairs.contact_id) AS total')
+            ->pluck('total', 'type')
+            ->mapWithKeys(fn ($total, $type) => [ContactOriginFilter::typeKey((int) $type) ?? (string) $type => (int) $total]);
+
+        if ($agendaIds->isNotEmpty()) {
+            // "Todos los WhatsApp" también trae la agenda sin número identificado.
+            $types['whatsapp'] = (clone $pairs)->join('channels', 'channels.id', '=', 'pairs.channel_id')
+                ->where('channels.type', ChannelType::WHATSAPP->value)->select('pairs.contact_id')
+                ->union(DB::table('contacts')->whereIn('id', (clone $ids))->whereIn('contact_origin_id', $agendaIds)->select('id'))
+                ->count();
+        }
+
+        $origins = DB::table('contacts')->whereIn('id', (clone $ids))->whereNotNull('contact_origin_id')
+            ->groupBy('contact_origin_id')
+            ->selectRaw('contact_origin_id, COUNT(*) AS total')
+            ->pluck('total', 'contact_origin_id')
+            ->map(fn ($total) => (int) $total);
+
+        return response()->json(['data' => [
+            'channels' => (object) $channels->all(),
+            'types' => (object) $types->all(),
+            'origins' => (object) $origins->all(),
+        ]]);
+    }
+
+    /**
+     * Canales en los que cada contacto tiene chat (para "también en"), como
+     * relación `chatChannels`: lista de canales sin repetir, en orden de id.
+     *
+     * @param  Collection<int, Contact>  $contacts
+     */
+    private function loadChatChannels(Collection $contacts): void
+    {
+        if ($contacts->isEmpty()) {
+            return;
+        }
+
+        $rows = DB::table('conversations')
+            ->join('channels', 'channels.id', '=', 'conversations.channel_id')
+            ->whereIn('conversations.contact_id', $contacts->pluck('id'))
+            ->select('conversations.contact_id', 'channels.id', 'channels.name', 'channels.type')
+            ->distinct()
+            ->orderBy('channels.id')
+            ->get()
+            ->groupBy('contact_id');
+
+        foreach ($contacts as $contact) {
+            $contact->setRelation('chatChannels', collect($rows->get($contact->id, []))->map(fn ($row) => [
+                'id' => (int) $row->id,
+                'name' => $row->name,
+                'channel_type' => (int) $row->type,
+            ])->values());
+        }
+    }
+
+    /**
      * Contactos visibles para el usuario con los filtros del listado aplicados
      * (todos salvo `stages` y el orden), compartido por index y stageCounts.
+     * originCounts los pide sin el filtro de Origen.
      */
-    private function filteredContacts(Request $request): Builder
+    private function filteredContacts(Request $request, bool $withOrigin = true): Builder
     {
         $user = $request->user();
         $search = trim($request->query('search', ''));
@@ -147,6 +219,10 @@ class ContactController extends Controller
             $q->whereIn('contact_type', $contactTypes);
         }
 
+        if ($withOrigin) {
+            ContactOriginFilter::apply($q, $request->query());
+        }
+
         if ($request->filled('branch_id') && ($user->isTenantOwner() || $user->can('branches.view_all'))) {
             $q->where('branch_id', (int) $request->query('branch_id'));
         }
@@ -155,7 +231,9 @@ class ContactController extends Controller
             $q->withTagSlugs($this->parseTagSlugs((string) $request->query('tags')));
         }
 
-        $this->applyCustomFieldFilters($q, $request);
+        CustomFieldFilterQuery::apply($q, $request, fn () => ContactField::forCurrentTenant());
+
+        $this->applyDateFilter($q, $request);
 
         // Un contacto cuenta como cliente con ciclo de cobranza activo cuando
         // tiene el campo de estado cargado con alguno de los valores que el
@@ -178,6 +256,178 @@ class ContactController extends Controller
         }
 
         return $q;
+    }
+
+    /** Sobre qué fecha corre el selector de Períodos: alta del contacto o su último mensaje. */
+    public const DATE_BASES = ['alta', 'mensaje'];
+
+    /**
+     * Selector estándar de Períodos (V5.28): `periodo` (+ `desde`/`hasta` en
+     * Personalizado) sobre `fecha=alta` (created_at, por defecto) o
+     * `fecha=mensaje` (el último mensaje de cualquiera de sus chats). Sin
+     * período o con Histórico no filtra. Lo comparten index, los conteos y
+     * "Saltar a", así todos ven el mismo universo.
+     */
+    private function applyDateFilter(Builder $q, Request $request): void
+    {
+        $request->validate([
+            ...ReportPeriod::listRules(),
+            'fecha' => ['sometimes', 'nullable', Rule::in(self::DATE_BASES)],
+        ]);
+
+        $range = ReportPeriod::listRange(
+            $request->query('periodo'),
+            $request->user()->tenant,
+            $request->query('desde'),
+            $request->query('hasta'),
+        );
+        if ($range === null) {
+            return;
+        }
+
+        $expression = $request->query('fecha') === 'mensaje'
+            ? '(SELECT MAX(conversations.last_message_at) FROM conversations WHERE conversations.contact_id = contacts.id)'
+            : 'contacts.created_at';
+
+        ReportPeriod::applyRange($q, $expression, $range);
+    }
+
+    private function perPage(Request $request): int
+    {
+        return max(1, min(200, (int) $request->query('per_page', 20)));
+    }
+
+    /**
+     * Orden pedido, ya validado: columna del contacto o `custom:<key>` de un
+     * campo existente. Lo inválido cae a `updated_at desc`.
+     *
+     * @return array{column: string, dir: 'asc'|'desc', field: ContactField|null}
+     */
+    private function sortSpec(Request $request): array
+    {
+        $sortBy = (string) $request->query('sort_by', 'updated_at');
+        $sortDir = strtolower((string) $request->query('sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $sortableColumns = ['name', 'phone', 'email', 'source', 'created_at', 'updated_at'];
+
+        // Las columnas custom llegan como `custom:<key>`. La key se valida
+        // contra los campos del tenant antes de tocar el SQL: nunca se
+        // interpola, pero una key inexistente ordenaría por un JSON vacío y
+        // devolvería el listado en orden arbitrario en vez de fallar visible.
+        $customSortKey = str_starts_with($sortBy, 'custom:') ? substr($sortBy, 7) : null;
+        $customSortField = $customSortKey !== null
+            ? ContactField::forCurrentTenant()->firstWhere('key', $customSortKey)
+            : null;
+
+        if ($customSortField !== null) {
+            return ['column' => $sortBy, 'dir' => $sortDir, 'field' => $customSortField];
+        }
+
+        if (! in_array($sortBy, $sortableColumns, true)) {
+            // Se descarta también la dirección pedida: era para otra columna,
+            // y conservarla dejaba el fallback en `updated_at asc`, o sea los
+            // contactos más viejos primero.
+            return ['column' => 'updated_at', 'dir' => 'desc', 'field' => null];
+        }
+
+        return ['column' => $sortBy, 'dir' => $sortDir, 'field' => null];
+    }
+
+    private function applySort(Builder $q, Request $request): void
+    {
+        $spec = $this->sortSpec($request);
+
+        if ($spec['field'] !== null) {
+            $q->orderByCustomField($spec['field']->key, $spec['field']->type, $spec['dir']);
+        } else {
+            $q->orderBy($spec['column'], $spec['dir']);
+        }
+
+        // Desempate estable: sin él, una página puede repetir o saltear filas
+        // con el mismo valor, y "saltar a" no podría calcular la página.
+        $q->orderBy('contacts.id', $spec['dir']);
+    }
+
+    /**
+     * "Saltar a" del listado (todavía sin UI: Luigi elige entre dos diseños).
+     * Con los mismos filtros, orden y per_page que index, dice en qué página
+     * cae el primer contacto que empieza con `letter` (orden por texto) o el
+     * primero de la fecha `date` (orden por fecha). Si no hay ninguno exacto,
+     * devuelve la página donde estaría (`exact: false`).
+     */
+    public function locate(Request $request): JsonResponse
+    {
+        $this->authorize('viewAny', Contact::class);
+
+        $validated = $request->validate([
+            'letter' => ['required_without:date', 'nullable', 'string', 'size:1'],
+            'date' => ['required_without:letter', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $spec = $this->sortSpec($request);
+        $field = $spec['field'];
+        $dateColumns = ['created_at', 'updated_at'];
+        $isDateSort = in_array($spec['column'], $dateColumns, true)
+            || ($field !== null && $field->type === ContactFieldType::Date);
+        $isTextSort = in_array($spec['column'], ['name', 'phone', 'email', 'source'], true)
+            || ($field !== null && in_array($field->type, [ContactFieldType::Text, ContactFieldType::Email, ContactFieldType::Phone, ContactFieldType::Select, ContactFieldType::Url], true));
+
+        if (($validated['letter'] ?? null) !== null && ! $isTextSort) {
+            throw ValidationException::withMessages(['letter' => ['El orden actual no es por un texto.']]);
+        }
+        if (($validated['date'] ?? null) !== null && ! $isDateSort) {
+            throw ValidationException::withMessages(['date' => ['El orden actual no es por una fecha.']]);
+        }
+
+        // Expresión del valor de orden; la key custom ya se validó contra el tenant.
+        $expression = $field !== null ? 'custom_data ->> ?' : $spec['column'];
+        $bindings = $field !== null ? [$field->key] : [];
+        $asc = $spec['dir'] === 'asc';
+
+        if (($validated['letter'] ?? null) !== null) {
+            $letter = mb_strtolower($validated['letter']);
+            $next = mb_chr(mb_ord($letter) + 1);
+            $lower = "LOWER({$expression})";
+            // Asc: van antes los menores a la letra. Desc: los que empiezan con una letra posterior.
+            [$beforeSql, $beforeBindings] = $asc
+                ? ["{$lower} < ?", [...$bindings, $letter]]
+                : ["{$lower} >= ?", [...$bindings, $next]];
+            [$matchSql, $matchBindings] = ["{$lower} >= ? AND {$lower} < ?", [...$bindings, $letter, ...$bindings, $next]];
+        } else {
+            $day = (string) $validated['date'];
+            $value = $field !== null ? $expression : "CAST({$expression} AS DATE)";
+            if ($field === null) {
+                // Fechas con hora: se compara contra el inicio/fin del día.
+                [$beforeSql, $beforeBindings] = $asc
+                    ? ["{$expression} < ?", [$day.' 00:00:00']]
+                    : ["{$expression} > ?", [$day.' 23:59:59']];
+                [$matchSql, $matchBindings] = ["{$expression} >= ? AND {$expression} <= ?", [$day.' 00:00:00', $day.' 23:59:59']];
+            } else {
+                [$beforeSql, $beforeBindings] = $asc
+                    ? ["{$value} < ?", [...$bindings, $day]]
+                    : ["{$value} > ?", [...$bindings, $day]];
+                [$matchSql, $matchBindings] = ["{$value} = ?", [...$bindings, $day]];
+            }
+        }
+
+        $base = fn (): Builder => tap($this->filteredContacts($request), fn (Builder $q) => $this->applyStageFilter($q, $request));
+        $before = $base()->whereRaw($beforeSql, $beforeBindings);
+        // En desc los vacíos (NULL) van primero en Postgres: cuentan como "antes".
+        if (! $asc && $field !== null) {
+            $before = $base()->where(fn (Builder $w) => $w->whereRaw($beforeSql, $beforeBindings)->orWhereRaw("{$expression} IS NULL", $bindings));
+        }
+
+        $offset = $before->count();
+        $perPage = $this->perPage($request);
+        $total = $base()->count();
+
+        return response()->json([
+            'data' => [
+                'page' => max(1, min((int) ceil(max($total, 1) / $perPage), intdiv($offset, $perPage) + 1)),
+                'position' => $offset + 1,
+                'exact' => $base()->whereRaw($matchSql, $matchBindings)->exists(),
+                'total' => $total,
+            ],
+        ]);
     }
 
     /**
@@ -322,6 +572,12 @@ class ContactController extends Controller
         $validated = $request->validate($this->contactRules());
         $typeChange = $this->pullTypeChange($validated);
 
+        $validated = $this->resolveOrigin($validated, $tenantId);
+        if (! array_key_exists('origin_channel_id', $validated) && ! array_key_exists('contact_origin_id', $validated)
+            && ($validated['source'] ?? 'manual') === 'manual') {
+            $validated['contact_origin_id'] = ContactOrigin::manualIdFor($tenantId);
+        }
+
         $contact = Contact::create([
             'tenant_id' => $request->user()->tenant_id,
             ...$validated,
@@ -329,6 +585,7 @@ class ContactController extends Controller
             'custom_data' => $validated['custom_data'] ?? [],
         ]);
         $this->applyTypeChange($contactTypes, $contact, $typeChange);
+        $contact->load(['originChannel:id,name,type', 'contactOrigin:id,name,kind']);
 
         $contact->load('tags');
 
@@ -343,6 +600,9 @@ class ContactController extends Controller
 
         $contact->load([
             'tags',
+            'priority',
+            'originChannel:id,name,type',
+            'contactOrigin:id,name,kind',
             'conversations' => fn ($c) => $c->latest('last_message_at')
                 ->with(['pipelineStage:id,name', 'assignedUser:id,name,email'])
                 ->limit(5),
@@ -356,6 +616,7 @@ class ContactController extends Controller
                 ->orderByDesc('referred_at')->orderByDesc('id')
                 ->limit(10),
         ]);
+        $this->loadChatChannels(collect([$contact]));
 
         return response()->json(['data' => new ContactResource($contact)]);
     }
@@ -381,8 +642,9 @@ class ContactController extends Controller
         ));
         $typeChange = $this->pullTypeChange($validated);
 
-        $contact->update($validated);
+        $contact->update($this->resolveOrigin($validated, $contact->tenant_id));
         $this->applyTypeChange($contactTypes, $contact, $typeChange);
+        $contact->load(['originChannel:id,name,type', 'contactOrigin:id,name,kind']);
         $contact->load('tags');
 
         return response()->json(['data' => new ContactResource($contact)]);
@@ -639,7 +901,9 @@ class ContactController extends Controller
             'name' => $nameRule,
             'phone' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:255',
-            'source' => 'nullable|string|in:whatsapp,instagram,facebook,manual',
+            'source' => 'nullable|string|in:whatsapp,instagram,facebook,mail,manual',
+            'origin_channel_id' => ['sometimes', 'nullable', 'integer', Rule::exists('channels', 'id')->where('tenant_id', $user?->tenant_id)],
+            'contact_origin_id' => ['sometimes', 'nullable', 'integer', Rule::exists('contact_origins', 'id')->where('tenant_id', $user?->tenant_id)],
             'custom_data' => ['nullable', 'array', new ValidContactCustomData($contactId, $providedCustomKeys)],
             'branch_id' => BranchRuleResolver::rulesFor(
                 $user,
@@ -682,104 +946,30 @@ class ContactController extends Controller
     }
 
     /**
-     * Filtros sobre `custom_data`, uno por operador:
-     * - `custom[key]`: igualdad (en Boolean, "false" incluye a quien no lo cargó).
-     * - `custom_any[key][]`: Select es alguno de / Multi-select contiene alguno de.
-     * - `custom_contains[key]`: Text, Email, URL y Teléfono contienen el texto.
-     * - `custom_range[key][from|to]`: Date, Number y Currency dentro del rango.
+     * Un contacto tiene un solo origen: un canal o un origen manual. Elegir uno
+     * borra el otro y deja `source` (el tipo, que usan filtros viejos) al día.
      *
-     * Cada key se valida contra los campos del tenant y cada operador solo
-     * aplica a los tipos que lo admiten: lo que no encaja se descarta en vez de
-     * fallar, igual que el resto de los filtros del listado.
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
      */
-    private function applyCustomFieldFilters(Builder $q, Request $request): void
+    private function resolveOrigin(array $validated, int $tenantId): array
     {
-        $filters = array_filter([
-            'custom' => $request->query('custom'),
-            'custom_any' => $request->query('custom_any'),
-            'custom_contains' => $request->query('custom_contains'),
-            'custom_range' => $request->query('custom_range'),
-        ], fn ($values) => is_array($values) && $values !== []);
-
-        if ($filters === []) {
-            return;
+        if (! empty($validated['origin_channel_id'])) {
+            $type = Channel::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereKey($validated['origin_channel_id'])->value('type');
+            $validated['contact_origin_id'] = null;
+            $validated['source'] = match ($type instanceof ChannelType ? $type : ChannelType::tryFrom((int) $type)) {
+                ChannelType::WHATSAPP => 'whatsapp',
+                ChannelType::INSTAGRAM => 'instagram',
+                ChannelType::FACEBOOK => 'facebook',
+                ChannelType::MAIL => 'mail',
+                default => 'manual',
+            };
+        } elseif (! empty($validated['contact_origin_id'])) {
+            $validated['origin_channel_id'] = null;
+            $validated['source'] = 'manual';
         }
 
-        $fieldsByKey = ContactField::forCurrentTenant()->keyBy('key');
-
-        foreach ($filters as $param => $values) {
-            foreach ($values as $key => $value) {
-                $field = is_string($key) ? $fieldsByKey->get($key) : null;
-                if ($field === null) {
-                    continue;
-                }
-
-                match ($param) {
-                    'custom' => $this->applyCustomEquals($q, $field, $value),
-                    'custom_any' => $this->applyCustomAny($q, $field, $value),
-                    'custom_contains' => $this->applyCustomContains($q, $field, $value),
-                    'custom_range' => $this->applyCustomRange($q, $field, $value),
-                };
-            }
-        }
-    }
-
-    private function applyCustomEquals(Builder $q, ContactField $field, mixed $value): void
-    {
-        if ($value === null || $value === '') {
-            return;
-        }
-
-        if ($field->type !== ContactFieldType::Boolean) {
-            $q->whereCustomField($field->key, $value);
-
-            return;
-        }
-
-        $boolean = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($boolean !== null) {
-            $q->whereCustomBoolean($field->key, $boolean);
-        }
-    }
-
-    private function applyCustomAny(Builder $q, ContactField $field, mixed $value): void
-    {
-        if (! in_array($field->type, [ContactFieldType::Select, ContactFieldType::MultiSelect], true)) {
-            return;
-        }
-
-        $choices = array_values(array_filter(
-            is_array($value) ? $value : [$value],
-            fn ($choice) => is_string($choice) && $choice !== '',
-        ));
-        if ($choices === []) {
-            return;
-        }
-
-        $q->whereCustomFieldAny($field->key, $field->type, $choices);
-    }
-
-    private function applyCustomContains(Builder $q, ContactField $field, mixed $value): void
-    {
-        $textTypes = [ContactFieldType::Text, ContactFieldType::Email, ContactFieldType::Url, ContactFieldType::Phone];
-        if (! in_array($field->type, $textTypes, true) || ! is_string($value) || trim($value) === '') {
-            return;
-        }
-
-        $q->whereLike("custom_data->{$field->key}", '%'.trim($value).'%', caseSensitive: false);
-    }
-
-    private function applyCustomRange(Builder $q, ContactField $field, mixed $range): void
-    {
-        $rangeTypes = [ContactFieldType::Date, ContactFieldType::Number, ContactFieldType::Currency];
-        if (! is_array($range) || ! in_array($field->type, $rangeTypes, true)) {
-            return;
-        }
-
-        $from = isset($range['from']) && $range['from'] !== '' ? (string) $range['from'] : null;
-        $to = isset($range['to']) && $range['to'] !== '' ? (string) $range['to'] : null;
-
-        $q->whereCustomFieldRange($field->key, $field->type, $from, $to);
+        return $validated;
     }
 
     private function parseTagSlugs(string $tags): array

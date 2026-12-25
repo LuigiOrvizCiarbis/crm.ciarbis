@@ -187,6 +187,8 @@ class WhatsAppContactSyncTest extends TestCase
         ]))->assertOk();
 
         $this->assertSame(2, Contact::where('tenant_id', $tenant->id)->count());
+        $channelId = Channel::where('whatsapp_config_id', $config->id)->value('id');
+        $this->assertSame(2, Contact::where('tenant_id', $tenant->id)->where('origin_channel_id', $channelId)->count(), 'el número de la agenda queda como origen');
 
         $fresh = $config->fresh();
         $this->assertSame(WhatsAppConfig::SYNC_COMPLETED, $fresh->contact_sync_status);
