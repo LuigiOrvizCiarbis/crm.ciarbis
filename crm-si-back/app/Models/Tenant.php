@@ -61,6 +61,7 @@ class Tenant extends Model
                 'tenant_id' => $tenant->id,
                 'name' => 'Ventas',
                 'is_default' => true,
+                'converts_to_customer' => true,
             ]);
 
             PipelineStage::insert(array_map(fn (array $stage) => [

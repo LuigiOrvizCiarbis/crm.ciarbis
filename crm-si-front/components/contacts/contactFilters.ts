@@ -6,6 +6,7 @@ import {
   type CustomFieldFilters,
 } from "@/components/filters/customFieldFilters"
 import { SCOPE_CHANNEL_TYPES, type ChannelScope, type ScopeChannelType } from "@/lib/chats/channel-scope"
+import { isContactType, type ContactType } from "@/lib/api/contacts"
 import { appendListPeriod, HISTORIC_PERIOD, isListPeriodActive, listPeriodFromParams, type ListPeriod } from "@/lib/report-periods"
 
 export type ContactsAudience = "all" | "clients"
@@ -29,6 +30,8 @@ export interface ContactFilters {
   tags: string[]
   /** Ids de etapa como string, más "none" para los contactos sin oportunidades. */
   stages: string[]
+  /** Vacío = todos los tipos. */
+  contactTypes: ContactType[]
   audience: ContactsAudience
   custom: CustomFieldFilters
   /** Selector estándar de Períodos (V5.28); Histórico = sin filtro. */
@@ -42,6 +45,7 @@ export const EMPTY_CONTACT_FILTERS: ContactFilters = {
   origins: [],
   tags: [],
   stages: [],
+  contactTypes: [],
   audience: "all",
   custom: {},
   period: HISTORIC_PERIOD,
@@ -58,6 +62,7 @@ export function hasActiveContactFilters(filters: ContactFilters): boolean {
     hasOriginFilter(filters) ||
     filters.tags.length > 0 ||
     filters.stages.length > 0 ||
+    filters.contactTypes.length > 0 ||
     filters.audience === "clients" ||
     Object.values(filters.custom).some(isCustomFilterActive) ||
     isListPeriodActive(filters.period)
@@ -72,6 +77,7 @@ const FILTER_PARAM_NAMES: Record<string, true> = {
   origins: true,
   tags: true,
   stages: true,
+  contact_types: true,
   billing: true,
   periodo: true,
   desde: true,
@@ -96,6 +102,7 @@ export function contactFiltersToParams(filters: ContactFilters): URLSearchParams
   if (filters.origins.length > 0) params.set("origins", filters.origins.join(","))
   if (filters.tags.length > 0) params.set("tags", filters.tags.join(","))
   if (filters.stages.length > 0) params.set("stages", filters.stages.join(","))
+  if (filters.contactTypes.length > 0) params.set("contact_types", filters.contactTypes.join(","))
   if (filters.audience === "clients") params.set("billing", "clients")
   appendCustomFilterParams(params, filters.custom)
   appendListPeriod(params, filters.period)
@@ -123,6 +130,7 @@ export function contactFiltersFromParams(params: Pick<URLSearchParams, "get" | "
     origins: ids(params.get("origins")),
     tags: (params.get("tags") ?? "").split(",").map((slug) => slug.trim()).filter(Boolean),
     stages: (params.get("stages") ?? "").split(",").map((key) => key.trim()).filter(Boolean),
+    contactTypes: (params.get("contact_types") ?? "").split(",").map((type) => type.trim()).filter(isContactType),
     audience: params.get("billing") === "clients" ? "clients" : "all",
     custom: customFiltersFromParams(params),
     period: listPeriodFromParams(params),

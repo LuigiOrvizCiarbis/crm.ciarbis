@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\ContactType;
 use App\Rules\TemplateHeaderMediaLinks;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -56,6 +57,8 @@ class StoreBroadcastRequest extends FormRequest
                 'integer',
                 Rule::exists('tags', 'id')->where(fn ($query) => $query->where('tenant_id', $tenantId)),
             ],
+            'filters.contact_types' => ['nullable', 'array'],
+            'filters.contact_types.*' => ['distinct', Rule::enum(ContactType::class)],
             'filters.custom_filters' => ['nullable', 'array', 'max:10'],
             'filters.custom_filters.*.field' => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z0-9_]+$/'],
             'filters.custom_filters.*.operator' => ['required', Rule::in(['equals', 'not_equals', 'contains', 'between', 'greater_or_equal', 'less_or_equal'])],

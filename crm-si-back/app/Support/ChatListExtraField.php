@@ -25,7 +25,7 @@ final class ChatListExtraField
     public const VALIDATION = ['string', 'max:64', 'regex:/^[a-z0-9_]+$/'];
 
     /** Columnas que ya viajan siempre con el contacto de la bandeja. */
-    private const BASE_COLUMNS = ['id', 'name', 'phone', 'email', 'avatar_path', 'blocked_at', 'priority_id'];
+    private const BASE_COLUMNS = ['id', 'name', 'phone', 'email', 'avatar_path', 'blocked_at', 'priority_id', 'contact_type'];
 
     /** @var array<string, bool> */
     private static array $columnCache = [];

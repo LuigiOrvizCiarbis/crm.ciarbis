@@ -11,6 +11,7 @@ import { usePeriodLabel } from "@/components/reports/PeriodPicker"
 import { HISTORIC_PERIOD, isListPeriodActive } from "@/lib/report-periods"
 import { ActiveFilterChips, type StaticFilterChip } from "@/components/filters/ActiveFilterChips"
 import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, EMPTY_CONTACT_FILTERS, type ContactFilters } from "./contactFilters"
+import { useContactTypeLabel } from "./ContactType"
 
 /** Los chips de etiquetas muestran nombres, pero el filtro guarda slugs: se resuelven una vez. */
 function useTagNames(slugs: string[]): Record<string, string> {
@@ -49,6 +50,7 @@ interface ActiveFiltersBarProps {
 export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: ActiveFiltersBarProps) {
   const { t } = useTranslation()
   const tagNames = useTagNames(filters.tags)
+  const contactTypeLabel = useContactTypeLabel()
   const { origins: manualOrigins, channels: originChannels } = useContactOrigins()
   const stageNames = useStageNames(filters.stages, t("contactsPage.stage.filterNone"))
   const periodLabel = usePeriodLabel()
@@ -96,6 +98,15 @@ export function ActiveFiltersBar({ filters, onChange, fields, total, loading }: 
       label: t("contactsPage.filters.active.tags"),
       summary: summarizeList(filters.tags.map((slug) => tagNames[slug] ?? slug)),
       onRemove: () => onChange({ ...filters, tags: [] }),
+    })
+  }
+
+  if (filters.contactTypes.length > 0) {
+    staticChips.push({
+      id: "contactTypes",
+      label: t("contactType.label"),
+      summary: summarizeList(filters.contactTypes.map(contactTypeLabel)),
+      onRemove: () => onChange({ ...filters, contactTypes: [] }),
     })
   }
 

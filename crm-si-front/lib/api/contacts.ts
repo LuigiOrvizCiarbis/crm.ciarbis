@@ -1,4 +1,5 @@
 import type { AdReferral } from "@/data/types";
+import { applyInBatches, type BulkProgress } from "@/lib/bulk-batches";
 import { workspaceHeaders } from "./auth-token";
 import { throwApiError } from "./api-error";
 import type { BulkStageRequest, BulkStageResponse } from "./pipeline";
@@ -9,7 +10,9 @@ export interface ContactsSummary {
   new_this_month: number
   active_leads: number
   qualified: number
-  won: number
+  customers: number
+  new_customers_this_month: number
+  /** customers / (lead + customer); los "other" no cuentan. */
   conversion_rate: number
   // Cobranzas: el backend emite estas tres claves SOLO si el tenant tiene el
   // módulo habilitado (billing_configs.enabled). Su ausencia es la señal de
@@ -29,6 +32,17 @@ export interface ContactUpdate {
   origin_channel_id?: number | null
   contact_origin_id?: number | null
   custom_data?: Record<string, unknown>
+  contact_type?: ContactType
+  /** YYYY-MM-DD; sólo tiene sentido con `contact_type` customer. */
+  customer_since?: string | null
+}
+
+export const CONTACT_TYPES = ["lead", "customer", "other"] as const;
+export type ContactType = (typeof CONTACT_TYPES)[number];
+export type ContactTypeSetBy = "system" | "manual";
+
+export function isContactType(value: unknown): value is ContactType {
+  return typeof value === "string" && (CONTACT_TYPES as readonly string[]).includes(value);
 }
 
 export interface ContactPipelineStage {
@@ -82,6 +96,10 @@ export interface Contact {
   email: string | null
   phone: string | null
   source: string
+  contact_type: ContactType
+  contact_type_set_by: ContactTypeSetBy | null
+  /** YYYY-MM-DD; null si no es cliente o no se sabe desde cuándo. */
+  customer_since: string | null
   /** Absoluta; null cuando no hay foto (WhatsApp sólo admite foto manual). */
   avatar_url: string | null
   avatar_source: ContactAvatarSource | null
@@ -107,6 +125,7 @@ export interface GetContactsParams {
   search?: string
   source?: string
   tags?: string
+  contact_types?: ContactType[]
   custom?: Record<string, string>
   per_page?: number
 }
@@ -117,6 +136,7 @@ export async function getContacts(params: GetContactsParams = {}): Promise<Conta
   if (params.search) query.set("search", params.search);
   if (params.source) query.set("source", params.source);
   if (params.tags) query.set("tags", params.tags);
+  if (params.contact_types?.length) query.set("contact_types", params.contact_types.join(","));
   if (params.custom) {
     for (const [key, value] of Object.entries(params.custom)) {
       if (value !== undefined && value !== "") query.set(`custom[${key}]`, value);
@@ -301,6 +321,42 @@ export async function bulkUpdateContactFields(req: BulkFieldsRequest): Promise<B
   }
 
   return payload as BulkFieldsResponse;
+}
+
+export interface BulkTypeRequest {
+  ids: number[];
+  contact_type: ContactType;
+  customer_since?: string | null;
+}
+
+export interface BulkTypeResponse {
+  updated: number;
+  failed: number;
+  failures: Array<{ id: number; reason: string }>;
+}
+
+async function postBulkType(req: BulkTypeRequest): Promise<BulkTypeResponse> {
+  const response = await fetch("/api/contacts/bulk-type", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...workspaceHeaders(),
+    },
+    body: JSON.stringify(req),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throwApiError(response.status, payload, "Error al cambiar el tipo de contacto en lote");
+  }
+
+  return payload as BulkTypeResponse;
+}
+
+/** Parte `ids` en tramos de 500 (tope del endpoint) y suma los resultados. */
+export function bulkUpdateContactType(req: BulkTypeRequest, onProgress?: BulkProgress): Promise<BulkTypeResponse> {
+  return applyInBatches(req.ids, (batch) => postBulkType({ ...req, ids: batch }), onProgress);
 }
 
 export async function bulkUpdateContactStage(req: BulkStageRequest): Promise<BulkStageResponse> {

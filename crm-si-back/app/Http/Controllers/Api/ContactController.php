@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ChannelType;
 use App\Enums\ContactFieldType;
+use App\Enums\ContactType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ImportContactsRequest;
 use App\Http\Resources\ContactResource;
@@ -18,6 +19,7 @@ use App\Models\User;
 use App\Rules\ValidContactCustomData;
 use App\Services\BulkContactStageService;
 use App\Services\ContactImportService;
+use App\Services\ContactTypeService;
 use App\Support\BranchRuleResolver;
 use App\Support\ContactCustomDataNormalizer;
 use App\Support\ContactOriginFilter;
@@ -26,6 +28,7 @@ use App\Support\ReportPeriod;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -205,6 +208,15 @@ class ContactController extends Controller
 
         if ($request->filled('source')) {
             $q->where('source', $request->query('source'));
+        }
+
+        // `contact_types=lead,customer`: valores desconocidos se descartan.
+        $contactTypes = array_values(array_filter(array_map(
+            fn (string $token) => ContactType::tryFrom(trim($token))?->value,
+            explode(',', (string) $request->query('contact_types', '')),
+        )));
+        if ($contactTypes !== []) {
+            $q->whereIn('contact_type', $contactTypes);
         }
 
         if ($withOrigin) {
@@ -470,18 +482,25 @@ class ContactController extends Controller
             ->whereHas('opportunities', fn ($q) => $q->whereIn('status', ['won', 'open'])->whereNotNull('pipeline_stage_id'))
             ->count();
 
-        $won = $base()
-            ->whereHas('opportunities', fn ($q) => $q->where('status', 'won'))
+        $customers = $base()->where('contact_type', ContactType::Customer)->count();
+
+        // Misma ventana de 30 días que new_this_month. Sin "Cliente desde" no cuenta.
+        $newCustomers = $base()
+            ->where('contact_type', ContactType::Customer)
+            ->where('customer_since', '>=', $monthAgo->toDateString())
             ->count();
 
-        $conversionRate = $total > 0 ? round(($won / $total) * 100, 1) : 0.0;
+        // "Otro" (proveedores, colegas) no es un cliente potencial: no entra en la base de la conversión.
+        $prospects = $base()->whereIn('contact_type', [ContactType::Lead, ContactType::Customer])->count();
+        $conversionRate = $prospects > 0 ? round(($customers / $prospects) * 100, 1) : 0.0;
 
         return response()->json([
             'total_contacts' => $total,
             'new_this_month' => $newThisMonth,
             'active_leads' => $activeLeads,
             'qualified' => $qualified,
-            'won' => $won,
+            'customers' => $customers,
+            'new_customers_this_month' => $newCustomers,
             'conversion_rate' => $conversionRate,
             ...$this->billingSummary($user),
         ]);
@@ -544,13 +563,14 @@ class ContactController extends Controller
         ];
     }
 
-    public function store(Request $request)
+    public function store(Request $request, ContactTypeService $contactTypes)
     {
         $this->authorize('create', Contact::class);
         $tenantId = $request->user()->tenant_id;
         $customData = ContactCustomDataNormalizer::normalize((array) $request->input('custom_data', []), $tenantId);
         $request->merge(['custom_data' => $customData]);
         $validated = $request->validate($this->contactRules());
+        $typeChange = $this->pullTypeChange($validated);
 
         $validated = $this->resolveOrigin($validated, $tenantId);
         if (! array_key_exists('origin_channel_id', $validated) && ! array_key_exists('contact_origin_id', $validated)
@@ -564,6 +584,7 @@ class ContactController extends Controller
             'source' => $validated['source'] ?? 'manual',
             'custom_data' => $validated['custom_data'] ?? [],
         ]);
+        $this->applyTypeChange($contactTypes, $contact, $typeChange);
         $contact->load(['originChannel:id,name,type', 'contactOrigin:id,name,kind']);
 
         $contact->load('tags');
@@ -600,7 +621,7 @@ class ContactController extends Controller
         return response()->json(['data' => new ContactResource($contact)]);
     }
 
-    public function update(Request $request, Contact $contact)
+    public function update(Request $request, Contact $contact, ContactTypeService $contactTypes)
     {
         $this->authorize('update', $contact);
 
@@ -619,8 +640,10 @@ class ContactController extends Controller
             contactId: $contact->id,
             providedCustomKeys: $providedCustomKeys,
         ));
+        $typeChange = $this->pullTypeChange($validated);
 
         $contact->update($this->resolveOrigin($validated, $contact->tenant_id));
+        $this->applyTypeChange($contactTypes, $contact, $typeChange);
         $contact->load(['originChannel:id,name,type', 'contactOrigin:id,name,kind']);
         $contact->load('tags');
 
@@ -795,6 +818,47 @@ class ContactController extends Controller
     }
 
     /**
+     * Cambia el tipo de contacto de una selección. Cuenta como cambio manual:
+     * ningún proceso automático lo revierte. Igual que bulkFields, lo
+     * permitido se aplica aunque otro contacto falle.
+     */
+    public function bulkType(Request $request, ContactTypeService $contactTypes): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['integer', 'distinct'],
+            'contact_type' => ['required', Rule::enum(ContactType::class)],
+            'customer_since' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ]);
+
+        $type = ContactType::from($validated['contact_type']);
+        $sinceGiven = array_key_exists('customer_since', $validated);
+        $contacts = Contact::query()->whereIn('id', $validated['ids'])->get()->keyBy('id');
+        $updated = 0;
+        $failures = [];
+
+        foreach ($validated['ids'] as $id) {
+            /** @var Contact|null $contact */
+            $contact = $contacts->get($id);
+            if ($contact === null || ! $user->can('update', $contact)) {
+                $failures[] = ['id' => $id, 'reason' => 'No tienes permiso para actualizar este contacto.'];
+
+                continue;
+            }
+
+            $contactTypes->setManually($contact, $type, $validated['customer_since'] ?? null, $sinceGiven, explicitChoice: true);
+            $updated++;
+        }
+
+        return response()->json([
+            'updated' => $updated,
+            'failed' => count($failures),
+            'failures' => $failures,
+        ]);
+    }
+
+    /**
      * Lleva a los contactos seleccionados a una etapa: cada uno mueve su
      * oportunidad en ese embudo o, si no tiene, suma una nueva. Igual que
      * bulkFields, lo permitido se aplica aunque otro contacto falle.
@@ -845,7 +909,40 @@ class ContactController extends Controller
                 $user,
                 __('No tienes permiso para asignar contactos a esa sucursal.')
             ),
+            'contact_type' => ['sometimes', Rule::enum(ContactType::class)],
+            'customer_since' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
         ];
+    }
+
+    /**
+     * Saca del payload validado el cambio de tipo: no es fillable y lo escribe
+     * ContactTypeService como cambio manual.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{type: ?ContactType, since: ?string, since_given: bool}|null
+     */
+    private function pullTypeChange(array &$validated): ?array
+    {
+        $typeGiven = array_key_exists('contact_type', $validated);
+        $sinceGiven = array_key_exists('customer_since', $validated);
+        $type = Arr::pull($validated, 'contact_type');
+        $since = Arr::pull($validated, 'customer_since');
+
+        if (! $typeGiven && ! $sinceGiven) {
+            return null;
+        }
+
+        return ['type' => $type !== null ? ContactType::from($type) : null, 'since' => $since, 'since_given' => $sinceGiven];
+    }
+
+    /** @param  array{type: ?ContactType, since: ?string, since_given: bool}|null  $change */
+    private function applyTypeChange(ContactTypeService $contactTypes, Contact $contact, ?array $change): void
+    {
+        if ($change === null) {
+            return;
+        }
+
+        $contactTypes->setManually($contact, $change['type'] ?? $contact->contact_type, $change['since'], $change['since_given']);
     }
 
     /**

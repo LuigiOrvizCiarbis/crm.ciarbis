@@ -183,7 +183,8 @@ export function PipelineCompactHeader({
 }: PipelineCompactHeaderProps) {
   const { t } = useTranslation()
   const canManageStages = usePermission("pipeline_stages.manage")
-  const qualifierEnabled = Boolean(pipelines.find((pipeline) => pipeline.id === selectedPipelineId)?.ai_qualifier_mode)
+  const selectedPipeline = pipelines.find((pipeline) => pipeline.id === selectedPipelineId)
+  const qualifierEnabled = Boolean(selectedPipeline?.ai_qualifier_mode)
   const isMobile = useIsMobile()
   // Sin lista de usuarios (p. ej. sin permiso) no se ofrece el filtro por vendedor.
   const [salespeople, setSalespeople] = useState<SystemUser[]>([])
@@ -382,7 +383,12 @@ export function PipelineCompactHeader({
                 <DialogTitle>{t("pipeline.stages.manage")}</DialogTitle>
                 <DialogDescription>{t("pipeline.stages.manageDesc")}</DialogDescription>
               </DialogHeader>
-              <PipelineStagesManager pipelineId={selectedPipelineId} qualifierEnabled={qualifierEnabled} onStagesChanged={onStagesChanged} />
+              <PipelineStagesManager
+                pipelineId={selectedPipelineId}
+                qualifierEnabled={qualifierEnabled}
+                convertsToCustomer={selectedPipeline?.converts_to_customer ?? false}
+                onStagesChanged={onStagesChanged}
+              />
             </DialogContent>
           </Dialog>
   )

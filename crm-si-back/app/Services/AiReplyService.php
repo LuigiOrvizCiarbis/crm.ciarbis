@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\ContactType;
 use App\Enums\MessageDirection;
 use App\Enums\MessageType;
 use App\Models\AdReferral;
 use App\Models\AiConfig;
+use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\HumanHandoff;
 use App\Models\Message;
@@ -162,6 +164,13 @@ class AiReplyService
     private const LOCATION_PLACEHOLDER = '{{location}}';
 
     /**
+     * Tipo de contacto del CRM (Lead / Cliente / Otro). Es un dato, no una
+     * regla: cómo tratar a cada tipo lo deciden las instrucciones del tenant.
+     */
+    public const CONTACT_TYPE_HEADER = "## Tipo de contacto en el CRM\n"
+        .'Si las instrucciones de arriba dicen cómo tratar a cada tipo de contacto, seguilas.';
+
+    /**
      * Traduce el "derivá" de cualquier prompt de tenant a la herramienta: el
      * texto del modelo no deriva nada. Sin esto, un prompt como "si falta una
      * tarifa, derivá al equipo" hace que el modelo lo prometa sólo en texto y
@@ -203,7 +212,7 @@ class AiReplyService
         $toolset = $this->toolsetFor($conversation, $config);
         $toolset = $toolset ? new ReadOnlyAiToolset($toolset) : null;
 
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, ad: $this->latestAd($conversation), location: $this->leadLocation($conversation), contact: $conversation->contact);
         // Input del raíz del trace (si hay uno activo) = el mensaje del cliente; el prompt completo queda en cada generación.
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
@@ -251,7 +260,7 @@ class AiReplyService
         // Con la derivación apagada para el tenant, ni la herramienta ni su regla se ofrecen.
         $offerHandoff = $config->human_handoff_enabled !== false;
         $toolset = $this->toolsetFor($conversation, $config);
-        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation));
+        $systemPrompt = $this->systemPrompt($config, $conversation->tenant_id, (string) $conversation->tenant?->name, $messages, $toolset, $offerHandoff, $this->latestAd($conversation), $this->leadLocation($conversation), $conversation->contact);
         $this->tracer()->current()->input($this->lastCustomerText($messages));
 
         if (! $toolset) {
@@ -632,7 +641,7 @@ class AiReplyService
     }
 
     /** @param  string  $tenantName  Reemplaza {{tenant_name}}; viene de la relación ya cargada de la conversación. */
-    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null): string
+    private function systemPrompt(AiConfig $config, int $tenantId, string $tenantName, array $messages, ?AiToolset $toolset = null, bool $offersHandoff = false, ?AdReferral $ad = null, ?string $location = null, ?Contact $contact = null): string
     {
         $base = $this->basePrompt($config, $tenantId);
         $voiceNoteRule = $this->hasCustomerAudio($messages) ? $this->prompts->resolve(BotPrompt::VoiceNoteRule) : null;
@@ -646,6 +655,7 @@ class AiReplyService
             $this->websiteSection($config),
             $this->adSection($ad),
             $locationRule === null ? '' : str_replace(self::LOCATION_PLACEHOLDER, $location, $locationRule->text),
+            $this->contactTypeSection($contact),
             $this->catalogSection($tenantId, $messages, $ad),
             $toolset?->promptSection() ?? '',
             $voiceNoteRule?->text ?? '',
@@ -754,6 +764,25 @@ class AiReplyService
         }
 
         return $location;
+    }
+
+    private function contactTypeSection(?Contact $contact): string
+    {
+        $type = $contact?->contact_type;
+        if ($type === null) {
+            return '';
+        }
+
+        $this->tracer()->current()->metadata(['contact_type' => $type->value]);
+
+        $line = match ($type) {
+            ContactType::Lead => 'Lead: no figura como cliente en el CRM.',
+            ContactType::Customer => 'Cliente: ya compró o contrató antes'
+                .($contact->customer_since !== null ? ' (cliente desde el '.$contact->customer_since->format('d/m/Y').')' : '').'.',
+            ContactType::Other => 'Otro: no es un cliente potencial (proveedor, colega u otro vínculo con la empresa).',
+        };
+
+        return self::CONTACT_TYPE_HEADER."\n".$line;
     }
 
     private function adSection(?AdReferral $ad): string
