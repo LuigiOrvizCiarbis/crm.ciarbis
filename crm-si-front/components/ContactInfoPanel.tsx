@@ -11,6 +11,7 @@ import { ContactAvatarActions } from "@/components/contact-avatar-actions"
 import { PlatformIcon } from "@/components/chat/PlatformIcon"
 import { useTranslation } from "@/hooks/useTranslation"
 import { useBlockContact } from "@/components/contacts/BlockContactDialog"
+import { ContactTypeBadge } from "@/components/contacts/ContactType"
 
 interface ContactInfoPanelProps {
   contactId: number
@@ -155,6 +156,10 @@ export function ContactInfoPanel({ contactId, isOpen, onClose, onAvatarChange, b
             </div>
 
             <div className="space-y-4">
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">{t("contactType.label")}</p>
+                <ContactTypeBadge type={contact.contact_type} />
+              </div>
               <Field label={t("contactPanel.email")} value={formatValue(contact.email)} />
               <Field label={t("contactPanel.phone")} value={formatValue(contact.phone)} />
               <Field

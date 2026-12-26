@@ -1,5 +1,6 @@
 import { ChannelType } from "./enums"
 import type { FlowDefinition } from "@/lib/flow-builder/types"
+import type { ContactType } from "@/lib/api/contacts"
 
 export type TranslationLanguage = "es" | "en" | "pt" | "fr" | "it" | "de" | "zh"
 
@@ -126,6 +127,7 @@ export interface Conversation {
     email?: string | null
     avatar_url?: string | null
     blocked_at?: string | null
+    contact_type?: ContactType
     /** Prioridad del cliente: vale para todos sus chats. Null cuenta como baja. */
     priority_id?: number | null
     priority?: ContactPriority | null

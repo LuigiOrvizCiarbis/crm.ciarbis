@@ -11,6 +11,8 @@ import type { CustomFieldFilters } from "@/components/filters/customFieldFilters
 import { CONTACTS_CUSTOM_FILTER_TRIGGER_ID, type ContactDateBasis, type ContactsAudience } from "@/components/contacts/contactFilters"
 import { ContactDateFilter } from "@/components/contacts/ContactDateFilter"
 import { HISTORIC_PERIOD, type ListPeriod } from "@/lib/report-periods"
+import { ContactTypeFilterMenu } from "@/components/contacts/ContactType"
+import type { ContactType } from "@/lib/api/contacts"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ContactOriginFilter } from "@/components/contacts/ContactOriginFilter"
 import type { ChannelScope } from "@/lib/chats/channel-scope"
@@ -40,6 +42,8 @@ interface ContactsCompactHeaderProps {
   onOriginChange?: (next: { originScope: ChannelScope; origins: number[] }) => void
   tagFilterSlugs?: string[]
   onTagFilter?: (slugs: string[]) => void
+  contactTypeFilter?: ContactType[]
+  onContactTypeFilter?: (types: ContactType[]) => void
   stageFilterKeys?: string[]
   onStageFilter?: (keys: string[]) => void
   stageCounts?: Map<string, number>
@@ -70,6 +74,8 @@ export function ContactsCompactHeader({
   onOriginChange,
   tagFilterSlugs = [],
   onTagFilter,
+  contactTypeFilter = [],
+  onContactTypeFilter,
   stageFilterKeys = [],
   onStageFilter,
   stageCounts,
@@ -272,6 +278,12 @@ export function ContactsCompactHeader({
             className="max-w-[11rem] shrink-0 [&_button]:h-8"
           />
           <TagFilterMenu selectedSlugs={tagFilterSlugs} onChange={(slugs) => onTagFilter?.(slugs)} />
+          {/* En teléfono, el tipo va en la hoja de filtros de la fila del buscador (ContactsMobileFilters). */}
+          <ContactTypeFilterMenu
+            selected={contactTypeFilter}
+            onChange={(types) => onContactTypeFilter?.(types)}
+            triggerClassName="h-8"
+          />
           <StageFilterMenu
             selected={stageFilterKeys}
             onChange={(keys) => onStageFilter?.(keys)}

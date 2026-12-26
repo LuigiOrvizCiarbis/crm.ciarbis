@@ -26,12 +26,14 @@ class Pipeline extends Model
         'ai_qualifier_auto_enabled_by',
         'ai_qualifier_auto_enabled_at',
         'ai_qualifier_auto_validated',
+        'converts_to_customer',
     ];
 
     protected function casts(): array
     {
         return [
             'is_default' => 'boolean',
+            'converts_to_customer' => 'boolean',
             'post_sale_days' => 'integer',
             'ai_qualifier_auto_enabled_at' => 'datetime',
             'ai_qualifier_auto_validated' => 'boolean',
@@ -49,14 +51,20 @@ class Pipeline extends Model
      */
     public static function defaultFor(int $tenantId): self
     {
-        return static::withoutGlobalScopes()
+        $default = static::withoutGlobalScopes()
             ->where('tenant_id', $tenantId)
             ->where('is_default', true)
-            ->first()
-            ?? static::withoutGlobalScopes()->firstOrCreate(
-                ['tenant_id' => $tenantId, 'name' => 'Ventas'],
-                ['is_default' => ! static::withoutGlobalScopes()->where('tenant_id', $tenantId)->exists()],
-            );
+            ->first();
+        if ($default !== null) {
+            return $default;
+        }
+
+        $first = ! static::withoutGlobalScopes()->where('tenant_id', $tenantId)->exists();
+
+        return static::withoutGlobalScopes()->firstOrCreate(
+            ['tenant_id' => $tenantId, 'name' => 'Ventas'],
+            ['is_default' => $first, 'converts_to_customer' => $first],
+        );
     }
 
     /**

@@ -762,7 +762,9 @@
       "billingPorVencer": "Due soon",
       "billingVencido": "Overdue",
       "loadError": "Couldn't load the metrics.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "customers": "Customers",
+      "newCustomersThisMonth": "New customers this month"
     },
     "table": {
       "contact": "Contact",
@@ -793,6 +795,7 @@
       "editFields": "Edit fields",
       "editTags": "Edit tags",
       "editStage": "Change stage",
+      "editType": "Change type",
       "progress": "Applying {{done}} of {{total}}",
       "keepOpen": "Keep this page open until it finishes.",
       "dialog": {
@@ -843,6 +846,10 @@
       "stage": {
         "subtitle": "{{count}} selected contacts",
         "hint": "Contacts that already have an opportunity in the pipeline move it to this stage; the rest get a new opportunity."
+      },
+      "type": {
+        "title": "Change contact type",
+        "error": "Could not change the contacts type"
       },
       "delete": {
         "action": "Delete",
@@ -1019,6 +1026,10 @@
       "deletedTitle": "Stage deleted",
       "deleteTitle": "Delete stage",
       "deleteConfirm": "Are you sure you want to delete the stage \"{{name}}\"? Opportunities in this stage will become unassigned.",
+      "lastWonTitle": "The pipeline will have no Won stage",
+      "lastWonBody": "\"{{name}}\" is the only stage with the Won result in this pipeline.",
+      "lastWonWarning": "Without a Won stage, no opportunity in this pipeline closes as won and nobody becomes a Customer automatically.",
+      "lastWonConfirm": "Change anyway",
       "errorTitle": "Error",
       "errorCreate": "Could not create the stage.",
       "errorUpdate": "Could not update the stage.",
@@ -5319,6 +5330,31 @@
       "cancel": "Cancel",
       "close": "Close",
       "saved": "Changes saved. They'll sync with Mercado Libre in a few moments."
+    }
+  },
+  "contactType": {
+    "label": "Contact type",
+    "values": {
+      "lead": "Lead",
+      "customer": "Customer",
+      "other": "Other"
+    },
+    "filterTitle": "Filter by contact type",
+    "clearFilter": "Clear contact type filter",
+    "saved": "Contact type updated",
+    "saveError": "Could not update the contact type",
+    "refreshError": "The contact type may be out of date. Reload the page.",
+    "setBySystem": "Set by the system when an opportunity was won.",
+    "customerSince": "Customer since",
+    "customerSinceOptional": "Customer since (optional)",
+    "customerSinceHint": "Without a date it won't count as a new customer of the month.",
+    "broadcastHint": "With nothing selected, all types are included."
+  },
+  "pipelineSettings": {
+    "convertsToCustomer": {
+      "label": "Winning in this pipeline makes the contact a customer",
+      "hint": "When an opportunity reaches a stage with the Won result in this pipeline, the contact becomes a Customer. Changing this does not modify contacts that were already won.",
+      "noWonStage": "This pipeline has no stage with the Won result: no opportunity closes as won and nobody becomes a Customer automatically. Set the closing stage's result to Won."
     }
   },
   "leadQualifier": {

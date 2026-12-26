@@ -39,7 +39,7 @@ class BroadcastAudienceService
      * es true, el cap se aplica sobre la suma de ambos, porque ambos van a
      * crearse como recipients.
      *
-     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
+     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, contact_types?: list<string>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
      * @return array{
      *   consented: Collection<int, Contact>,
      *   without_consent: Collection<int, Contact>,
@@ -143,7 +143,7 @@ class BroadcastAudienceService
     }
 
     /**
-     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
+     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, contact_types?: list<string>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
      * @return Collection<int, Contact>
      */
     public function resolve(User $user, int $channelId, array $filters): Collection
@@ -160,7 +160,7 @@ class BroadcastAudienceService
      * igual porque queda reservado para el filtro de canal emisor en el
      * llamador (estimate/store) y para mantener la firma estable.
      *
-     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
+     * @param  array{pipeline_stage_id?: int|null, tag_ids?: list<int>, excluded_tag_ids?: list<int>, contact_types?: list<string>, custom_filters?: list<array{field: string, operator: string, value: mixed}>}  $filters
      * @return Builder<Contact>
      */
     private function buildQuery(User $user, int $channelId, array $filters): Builder
@@ -204,6 +204,10 @@ class BroadcastAudienceService
             $query
                 ->whereDoesntHave('tags', fn (Builder $tags): Builder => $tags->whereIn('tags.id', $excludedTagIds))
                 ->whereDoesntHave('conversations.tags', fn (Builder $tags): Builder => $tags->whereIn('tags.id', $excludedTagIds));
+        }
+
+        if (! empty($filters['contact_types'])) {
+            $query->whereIn('contact_type', array_values($filters['contact_types']));
         }
 
         foreach ($filters['custom_filters'] ?? [] as $filter) {

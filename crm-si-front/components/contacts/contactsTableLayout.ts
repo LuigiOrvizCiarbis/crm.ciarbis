@@ -7,13 +7,13 @@
  * entran en el medio, cada una detrás de su vecina del orden por defecto.
  */
 
-export type BuiltinColumnId = "name" | "phone" | "email" | "origin" | "tags" | "stage" | "agent" | "lastContact" | "actions"
+export type BuiltinColumnId = "name" | "phone" | "email" | "origin" | "contactType" | "tags" | "stage" | "agent" | "lastContact" | "actions"
 export type ColumnId = BuiltinColumnId | `custom:${string}`
 
 /** Campos fijos del contacto (viven en custom_data con estas claves; ver ContactFieldRegistry::fixed). */
 export const FIXED_FIELD_KEYS = ["apellido", "empresa", "rol", "cumpleanos", "direccion", "ciudad", "tipo_cliente"] as const
 
-/** nombre | apellido | empresa | rol | tel | etapa | etiqueta | agente | email | cumpleaños | dirección | ciudad | origen | tipo cliente | últ. contacto | acciones */
+/** nombre | apellido | empresa | rol | tel | etapa | etiqueta | agente | email | cumpleaños | dirección | ciudad | origen | tipo de contacto | tipo cliente | últ. contacto | acciones */
 export const DEFAULT_COLUMN_ORDER: ColumnId[] = [
   "name",
   "custom:apellido",
@@ -28,6 +28,7 @@ export const DEFAULT_COLUMN_ORDER: ColumnId[] = [
   "custom:direccion",
   "custom:ciudad",
   "origin",
+  "contactType",
   "custom:tipo_cliente",
   "lastContact",
   "actions",
@@ -38,7 +39,7 @@ export const LEGACY_COLUMN_ORDER: ColumnId[] = ["name", "phone", "email", "origi
 
 const LEGACY_IDS: Record<string, ColumnId> = { contact: "name", source: "origin" }
 
-const BUILTIN_IDS = new Set<string>(["name", "phone", "email", "origin", "tags", "stage", "agent", "lastContact", "actions"])
+const BUILTIN_IDS = new Set<string>(["name", "phone", "email", "origin", "contactType", "tags", "stage", "agent", "lastContact", "actions"])
 
 export function isKnownColumnId(id: string): id is ColumnId {
   return BUILTIN_IDS.has(id) || /^custom:[a-z0-9_]+$/.test(id)

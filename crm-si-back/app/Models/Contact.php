@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ContactFieldType;
+use App\Enums\ContactType;
 use App\Enums\MarketingConsentStatus;
 use App\Models\Concerns\BelongsToTenant;
 use App\Models\Concerns\FiltersByCustomData;
@@ -29,6 +30,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $avatar_path
  * @property string|null $avatar_source
  * @property Carbon|null $avatar_checked_at
+ * @property ContactType $contact_type
+ * @property string|null $contact_type_set_by
+ * @property Carbon|null $customer_since
+ * @property ContactType|null $contact_type_before_customer
  * @property int|null $priority_id
  * @property-read string|null $avatar_url
  */
@@ -39,6 +44,15 @@ class Contact extends Model
     use HasBranch;
     use HasTags;
 
+    /** El tipo lo fijó un hecho (oportunidad ganada); se puede deshacer si el hecho se pierde. */
+    public const TYPE_SET_BY_SYSTEM = 'system';
+
+    /** El tipo lo fijó una persona; ningún proceso automático lo pisa hacia atrás. */
+    public const TYPE_SET_BY_MANUAL = 'manual';
+
+    // contact_type, contact_type_set_by, customer_since y
+    // contact_type_before_customer NO son fillable: solo los escribe
+    // ContactTypeService, que lleva quién lo decidió.
     protected $fillable = [
         'tenant_id',
         'branch_id',
@@ -59,6 +73,7 @@ class Contact extends Model
 
     protected $attributes = [
         'custom_data' => '{}',
+        'contact_type' => 'lead',
     ];
 
     protected $hidden = [
@@ -88,6 +103,9 @@ class Contact extends Model
             'avatar_checked_at' => 'datetime',
             'blocked_at' => 'datetime',
             'whatsapp_blocks' => 'array',
+            'contact_type' => ContactType::class,
+            'customer_since' => 'date:Y-m-d',
+            'contact_type_before_customer' => ContactType::class,
         ];
     }
 

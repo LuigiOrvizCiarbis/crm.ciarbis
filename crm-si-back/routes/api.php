@@ -601,6 +601,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('contacts/import/{productImport}/errors', [ContactImportController::class, 'errors']);
     Route::post('contacts/bulk-tags', [ContactController::class, 'bulkTags']);
     Route::post('contacts/bulk-fields', [ContactController::class, 'bulkFields']);
+    Route::post('contacts/bulk-type', [ContactController::class, 'bulkType']);
     Route::post('contacts/bulk-stage', [ContactController::class, 'bulkStage']);
     Route::get('contacts/{contact}', [ContactController::class, 'show']);
     Route::put('contacts/{contact}', [ContactController::class, 'update']);
