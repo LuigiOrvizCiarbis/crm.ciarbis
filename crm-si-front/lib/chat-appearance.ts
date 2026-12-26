@@ -118,7 +118,7 @@ export const TG_TEMPLATE: Record<AppearanceTheme, ChatAppearance> = {
   dark: {
     incoming_bubble: "#182633",
     outgoing_bubble: "#2b5279",
-    background_color: "#0e1621",
+    background_color: "#0b141a",
     background: { kind: "preset", preset: "doodles" },
   },
 }
