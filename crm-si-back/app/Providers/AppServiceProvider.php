@@ -25,6 +25,7 @@ use App\Models\ProductVariant;
 use App\Models\ScheduledMessage;
 use App\Models\Tag;
 use App\Models\Task;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WhatsAppFlow;
 use App\Models\WhatsAppGroup;
@@ -35,6 +36,7 @@ use App\Observers\MercadoLibreCatalogObserver;
 use App\Observers\MessageObserver;
 use App\Observers\OpportunityAiOutcomeObserver;
 use App\Observers\OpportunityConversionObserver;
+use App\Observers\PlatformTenantObserver;
 use App\Policies\BranchPolicy;
 use App\Policies\ChannelPolicy;
 use App\Policies\ContactPolicy;
@@ -113,6 +115,7 @@ class AppServiceProvider extends ServiceProvider
 
         Message::observe(MessageObserver::class);
         Contact::observe(ContactAutomationObserver::class);
+        Tenant::observe(PlatformTenantObserver::class);
         Conversation::observe(ConversationAutomationObserver::class);
         Opportunity::observe(OpportunityConversionObserver::class);
         Opportunity::observe(OpportunityAiOutcomeObserver::class);

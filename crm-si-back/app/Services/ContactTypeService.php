@@ -50,6 +50,24 @@ class ContactTypeService
     }
 
     /**
+     * El workspace que representa el contacto tiene un plan pago. Solo asigna:
+     * guarda quien llama. Volver a free no lo deshace, porque ya fue cliente.
+     */
+    public function applyPaidPlan(Contact $contact, ?string $customerSince): void
+    {
+        if (in_array($contact->contact_type_set_by, [Contact::TYPE_SET_BY_MANUAL, Contact::TYPE_SET_BY_PLAN], true)) {
+            return;
+        }
+
+        $contact->forceFill([
+            'contact_type' => ContactType::Customer,
+            'contact_type_set_by' => Contact::TYPE_SET_BY_PLAN,
+            'customer_since' => $contact->customer_since?->toDateString() ?? $customerSince,
+            'contact_type_before_customer' => null,
+        ]);
+    }
+
+    /**
      * Recalcula el tipo a partir de las oportunidades ganadas del contacto que
      * convirtieron en cliente (converts_customer se fija al ganarlas, así que
      * cambiar la opción del embudo no reescribe ventas pasadas). Corre sin
@@ -68,7 +86,8 @@ class ContactTypeService
             ->where('converts_customer', true);
 
         if ($wins->exists()) {
-            if ($contact->contact_type === ContactType::Customer && $contact->contact_type_set_by === Contact::TYPE_SET_BY_MANUAL) {
+            if ($contact->contact_type === ContactType::Customer
+                && in_array($contact->contact_type_set_by, [Contact::TYPE_SET_BY_MANUAL, Contact::TYPE_SET_BY_PLAN], true)) {
                 return;
             }
 
