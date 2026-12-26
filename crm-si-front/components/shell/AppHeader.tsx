@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { NotificationsBell } from "@/components/notifications-bell"
 import { FullscreenButton } from "@/components/shell/FullscreenButton"
-import { InstallAppButton } from "@/components/shell/InstallAppButton"
 import { MyDayButton } from "@/components/shell/MyDayButton"
 import { PageHeaderSlot } from "@/components/shell/PageHeader"
 import { RefreshButton, cleanRefreshParam } from "@/components/shell/RefreshButton"
@@ -56,7 +55,7 @@ export function AppHeader() {
       <PageHeaderSlot />
 
       <div className="flex shrink-0 items-center gap-1">
-        <InstallAppButton />
+        {/* "Instalar app" oculto por ahora (pedido de Luigi 26/12); el componente queda en components/shell/InstallAppButton.tsx. */}
         <MyDayButton />
         <NotificationsBell side="bottom" align="end" className="hover:bg-accent" />
         <FullscreenButton />

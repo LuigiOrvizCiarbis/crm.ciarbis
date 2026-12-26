@@ -17,8 +17,6 @@ import { isRouteMatch, routesWithoutAppShell } from "@/lib/routes"
 import { SectionAccessGuard } from "@/components/auth/SectionAccessGuard"
 import "./globals.css"
 
-const INSTALL_PROMPT_CAPTURE = `window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__bimsInstallPrompt=e;window.dispatchEvent(new Event("bims:install-prompt"))});window.addEventListener("appinstalled",function(){window.__bimsInstallPrompt=null;window.dispatchEvent(new Event("bims:install-prompt"))});`
-
 // Tipografía de la identidad BIMS. Se carga siempre (una variable, swap) y sólo se aplica donde
 // el piloto la activa; ver --font-app-sans en globals.css.
 const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope", display: "swap" })
@@ -35,10 +33,6 @@ export default function ClientLayout({
     <html lang="es" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable} ${manrope.variable}`}>
       <head>
         <link rel="manifest" href="/manifest.json" />
-        {/* Chrome avisa que la app se puede instalar (beforeinstallprompt) una sola vez y al
-            principio de la carga, muchas veces antes de que exista el botón "Instalar app" (que
-            vive en el header y se monta después del login). Se guarda acá y el botón lo levanta. */}
-        <script dangerouslySetInnerHTML={{ __html: INSTALL_PROMPT_CAPTURE }} />
         <meta name="theme-color" content="#0F1117" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       </head>
