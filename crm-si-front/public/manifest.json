@@ -2,9 +2,7 @@
   "name": "BIMS",
   "short_name": "BIMS",
   "description": "CRM Conversacional con IA para WhatsApp, Instagram y más canales",
-  "id": "/dashboard",
   "start_url": "/dashboard",
-  "scope": "/",
   "display": "standalone",
   "background_color": "#0F1117",
   "theme_color": "#0F1117",
@@ -23,10 +21,7 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": [
-    "business",
-    "productivity"
-  ],
+  "categories": ["business", "productivity"],
   "lang": "es",
   "dir": "ltr"
 }
