@@ -12,6 +12,13 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
 }
 
+declare global {
+  interface Window {
+    /** Lo guarda el script del <head> de client-layout al recibir beforeinstallprompt. */
+    __bimsInstallPrompt?: InstallPromptEvent | null
+  }
+}
+
 function isIos() {
   return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 }
@@ -32,29 +39,22 @@ export function InstallAppButton() {
   const [iosHint, setIosHint] = useState(false)
 
   useEffect(() => {
-    const onPrompt = (event: Event) => {
-      event.preventDefault()
-      setPromptEvent(event as InstallPromptEvent)
-    }
-    const onInstalled = () => {
-      setPromptEvent(null)
-      setIosHint(false)
-    }
-    window.addEventListener("beforeinstallprompt", onPrompt)
-    window.addEventListener("appinstalled", onInstalled)
-    // Se detecta en el cliente: en el render del server no hay navigator.
+    // El evento lo guarda el script del <head> (client-layout): suele llegar antes que este botón.
+    const sync = () => setPromptEvent(window.__bimsInstallPrompt ?? null)
+    window.addEventListener("bims:install-prompt", sync)
+    // Se detecta en el cliente: en el render del server no hay navigator ni el evento guardado.
+    sync()
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIosHint(isIos() && !isStandalone())
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onPrompt)
-      window.removeEventListener("appinstalled", onInstalled)
-    }
+    return () => window.removeEventListener("bims:install-prompt", sync)
   }, [])
 
   if (promptEvent) {
     const install = async () => {
       await promptEvent.prompt()
       await promptEvent.userChoice
+      // Chrome no deja usar el mismo aviso dos veces.
+      window.__bimsInstallPrompt = null
       setPromptEvent(null)
     }
     return (
