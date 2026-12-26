@@ -364,6 +364,6 @@ export const BUBBLE_SWATCHES = [
   "#102f5c", "#076e47", "#2563eb", "#0d9488", "#7c3aed", "#db2777", "#1f2937",
 ]
 export const BACKGROUND_SWATCHES = [
-  "#eee7dd", "#efeae2", "#f0f9ff", "#f1f5f9", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
+  "#eee7dd", "#f0f9ff", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
   "#0b141a", "#0e1621", "#111827", "#172554", "#022c22", "#3b0764", "#1c1917",
 ]
