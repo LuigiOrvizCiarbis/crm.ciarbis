@@ -52,10 +52,13 @@ class ContactTypeService
     /**
      * El workspace que representa el contacto tiene un plan pago. Solo asigna:
      * guarda quien llama. Volver a free no lo deshace, porque ya fue cliente.
+     * Una fecha que llega después completa "Cliente desde" si estaba vacía.
      */
     public function applyPaidPlan(Contact $contact, ?string $customerSince): void
     {
-        if (in_array($contact->contact_type_set_by, [Contact::TYPE_SET_BY_MANUAL, Contact::TYPE_SET_BY_PLAN], true)) {
+        // Lo que eligió una persona le gana al plan, también si una venta lo pisó
+        // y está guardado para devolvérselo si la venta se deshace.
+        if ($contact->contact_type_set_by === Contact::TYPE_SET_BY_MANUAL || $contact->contact_type_before_customer !== null) {
             return;
         }
 
@@ -63,7 +66,6 @@ class ContactTypeService
             'contact_type' => ContactType::Customer,
             'contact_type_set_by' => Contact::TYPE_SET_BY_PLAN,
             'customer_since' => $contact->customer_since?->toDateString() ?? $customerSince,
-            'contact_type_before_customer' => null,
         ]);
     }
 

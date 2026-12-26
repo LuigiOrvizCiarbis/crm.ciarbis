@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Jobs\SyncPlatformTenantJob;
+use App\Models\Plan;
 use App\Models\Tenant;
 use App\Services\PlatformTenantSyncService;
 
@@ -21,7 +22,7 @@ class PlatformTenantObserver
     public function updated(Tenant $tenant): void
     {
         if ($tenant->wasChanged(self::SYNCED_COLUMNS)) {
-            $this->dispatch($tenant, $tenant->wasChanged('plan_id'));
+            $this->dispatch($tenant, $this->startedPaying($tenant) ? now()->toDateString() : null);
         }
     }
 
@@ -30,11 +31,25 @@ class PlatformTenantObserver
         $this->dispatch($tenant);
     }
 
-    private function dispatch(Tenant $tenant, bool $planJustChanged = false): void
+    /** Pasó de free a pago; cambiar entre planes pagos no lo hace cliente nuevo. */
+    private function startedPaying(Tenant $tenant): bool
+    {
+        if (! $tenant->wasChanged('plan_id')) {
+            return false;
+        }
+
+        // Por id y no por la relación `plan`, que puede estar cargada con el plan anterior.
+        $freePlanId = Plan::where('key', 'free')->value('id');
+        $isFree = fn (?int $planId): bool => $planId === null || $planId === $freePlanId;
+
+        return $isFree($tenant->getOriginal('plan_id')) && ! $isFree($tenant->plan_id);
+    }
+
+    private function dispatch(Tenant $tenant, ?string $paidSince = null): void
     {
         if ($this->service->handles($tenant->id)) {
             // Tras el commit: el owner se asigna después de crear el workspace, en la misma transacción.
-            SyncPlatformTenantJob::dispatch($tenant->id, $planJustChanged)->afterCommit();
+            SyncPlatformTenantJob::dispatch($tenant->id, $paidSince)->afterCommit();
         }
     }
 }

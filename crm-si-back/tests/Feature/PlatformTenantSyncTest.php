@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\EvaluateAutomationEventJob;
+use App\Jobs\SyncPlatformTenantJob;
 use App\Models\AutomationRule;
 use App\Models\Contact;
 use App\Models\ContactField;
@@ -12,9 +13,9 @@ use App\Models\PipelineStage;
 use App\Models\Plan;
 use App\Models\Tenant;
 use App\Models\User;
-use App\Services\ContactTypeService;
 use App\Services\PlatformTenantSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\PermissionRegistrar;
@@ -72,23 +73,81 @@ class PlatformTenantSyncTest extends TestCase
         );
     }
 
+    public function test_an_earlier_job_that_sees_the_paid_plan_does_not_lose_the_date(): void
+    {
+        $tenant = $this->registerWorkspace();
+        $this->travelTo('2026-12-30 23:50:00');
+        Queue::fake();
+        $tenant->update(['name' => 'Renombrado']);
+        $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
+        $jobs = Queue::pushed(SyncPlatformTenantJob::class);
+        $this->assertCount(2, $jobs);
+
+        // Corren pasada la medianoche: vale el día del cambio, no el de la ejecución.
+        $this->travelTo('2026-12-31 00:10:00');
+        $service = app(PlatformTenantSyncService::class);
+        $jobs[0]->handle($service);
+        $this->assertSame('customer', $this->contactFor($tenant)->contact_type->value);
+        $this->assertNull($this->contactFor($tenant)->customer_since);
+
+        $jobs[1]->handle($service);
+        $this->assertSame('2026-12-30', $this->contactFor($tenant)->customer_since->toDateString());
+
+        $jobs[0]->handle($service);
+        $this->assertSame('2026-12-30', $this->contactFor($tenant)->customer_since->toDateString());
+    }
+
+    public function test_the_date_survives_going_back_to_free_before_the_job_runs(): void
+    {
+        $tenant = $this->registerWorkspace();
+        Queue::fake();
+        $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
+        $tenant->update(['plan_id' => Plan::where('key', 'free')->value('id')]);
+
+        Queue::pushed(SyncPlatformTenantJob::class)->each->handle(app(PlatformTenantSyncService::class));
+
+        $contact = $this->contactFor($tenant);
+        $this->assertSame('customer', $contact->contact_type->value);
+        $this->assertSame(now()->toDateString(), $contact->customer_since->toDateString());
+        $this->assertSame('Free', $contact->custom_data['plan']);
+    }
+
+    public function test_moving_between_paid_plans_is_not_a_new_customer(): void
+    {
+        $tenant = Tenant::withoutEvents(fn () => Tenant::create(['name' => 'Viejo', 'plan_id' => Plan::where('key', 'pro')->value('id')]));
+        $this->artisan('platform:sync-tenants')->assertSuccessful();
+
+        $tenant->load('plan')->update(['plan_id' => Plan::where('key', 'enterprise')->value('id')]);
+
+        $contact = $this->contactFor($tenant);
+        $this->assertSame('Enterprise', $contact->custom_data['plan']);
+        $this->assertNull($contact->customer_since);
+    }
+
     public function test_losing_a_sale_does_not_undo_a_paying_customer(): void
     {
         $tenant = $this->registerWorkspace();
         $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
         $contact = $this->contactFor($tenant);
-        $pipeline = Pipeline::withoutGlobalScopes()->where('tenant_id', $this->platform->id)->firstOrFail();
-        Opportunity::withoutGlobalScopes()->create([
-            'tenant_id' => $this->platform->id,
-            'contact_id' => $contact->id,
-            'pipeline_id' => $pipeline->id,
-            'pipeline_stage_id' => PipelineStage::withoutGlobalScopes()->where('pipeline_id', $pipeline->id)->value('id'),
-            'title' => 'Upgrade',
-        ]);
+        $this->actingAsPlatformOwner();
+        $open = $this->platformStage('Abierta');
+        $opportunity = $this->openOpportunity($contact, $open);
 
-        app(ContactTypeService::class)->syncFromOpportunities($contact->id);
+        $opportunity->moveToStage($this->platformStage('Vendida', PipelineStage::OUTCOME_WON));
+        $this->assertSame(Contact::TYPE_SET_BY_PLAN, $contact->fresh()->contact_type_set_by);
 
+        $opportunity->moveToStage($open);
         $this->assertSame('customer', $contact->fresh()->contact_type->value);
+    }
+
+    public function test_the_trial_end_is_the_day_in_the_platform_timezone(): void
+    {
+        $this->platform->update(['timezone' => 'Asia/Tokyo']);
+        $tenant = $this->registerWorkspace();
+
+        $tenant->update(['trial_ends_at' => Carbon::parse('2027-01-10 22:00:00', 'America/Argentina/Buenos_Aires')]);
+
+        $this->assertSame('2027-01-11', $this->contactFor($tenant)->custom_data['fin_de_trial']);
     }
 
     public function test_a_type_chosen_by_hand_is_respected(): void
@@ -100,6 +159,28 @@ class PlatformTenantSyncTest extends TestCase
         $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
 
         $this->assertSame('other', $contact->fresh()->contact_type->value);
+    }
+
+    public function test_undoing_a_sale_restores_the_type_chosen_by_hand_even_on_a_paid_plan(): void
+    {
+        $tenant = $this->registerWorkspace();
+        $contact = $this->contactFor($tenant);
+        $contact->forceFill(['contact_type' => 'other', 'contact_type_set_by' => Contact::TYPE_SET_BY_MANUAL])->saveQuietly();
+        $this->actingAsPlatformOwner();
+        $open = $this->platformStage('Abierta');
+        $opportunity = $this->openOpportunity($contact, $open);
+        $opportunity->moveToStage($this->platformStage('Vendida', PipelineStage::OUTCOME_WON));
+        $this->assertSame('customer', $contact->fresh()->contact_type->value);
+
+        $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
+        $tenant->update(['name' => 'Otro nombre']);
+        $this->assertSame('customer', $contact->fresh()->contact_type->value);
+
+        $opportunity->moveToStage($open);
+
+        $contact->refresh();
+        $this->assertSame('other', $contact->contact_type->value);
+        $this->assertSame(Contact::TYPE_SET_BY_MANUAL, $contact->contact_type_set_by);
     }
 
     public function test_editing_the_workspace_keeps_what_the_team_wrote(): void
@@ -254,6 +335,51 @@ class PlatformTenantSyncTest extends TestCase
         $this->assertSame('Juan', $this->contactFor($tenant)->name);
     }
 
+    public function test_the_card_stays_editable_when_the_field_lacks_the_choice(): void
+    {
+        $tenant = $this->registerWorkspace();
+        $this->platformField('situacion_de_la_cuenta')->update(['options' => [
+            'choices' => ['Al día', 'Eliminada'],
+            'choice_colors' => ['Al día' => '#00FF00'],
+        ]]);
+        $plan = Plan::create(['key' => 'starter', 'name' => 'Starter', 'is_active' => true, 'sort_order' => 4]);
+
+        $tenant->update(['plan_id' => $plan->id]);
+
+        $status = $this->platformField('situacion_de_la_cuenta')->options;
+        $this->assertSame(['Al día', 'Eliminada', 'Vigente'], $status['choices']);
+        $this->assertSame(['Al día' => '#00FF00'], $status['choice_colors']);
+        $this->assertContains('Starter', $this->platformField('plan')->options['choices']);
+
+        $contact = $this->contactFor($tenant);
+        $this->assertSame('Starter', $contact->custom_data['plan']);
+        $this->actingAsPlatformOwner();
+        $this->putJson("/api/contacts/{$contact->id}", ['name' => 'Juan P.', 'custom_data' => $contact->custom_data])
+            ->assertOk()->assertJsonPath('data.name', 'Juan P.');
+    }
+
+    public function test_a_field_deleted_by_the_team_is_not_restored(): void
+    {
+        $tenant = $this->registerWorkspace();
+        $this->platformField('plan')->delete();
+
+        $tenant->update(['plan_id' => Plan::where('key', 'pro')->value('id')]);
+
+        $this->assertNotNull($this->platformField('plan')->deleted_at);
+        $this->assertSame('Free', $this->contactFor($tenant)->custom_data['plan']);
+    }
+
+    public function test_a_field_of_another_type_is_left_alone(): void
+    {
+        $this->platformField('plan')->forceDelete();
+        ContactField::withoutGlobalScopes()->create(['tenant_id' => $this->platform->id, 'key' => 'plan', 'label' => 'Plan', 'type' => 'number']);
+
+        $contact = $this->contactFor($this->registerWorkspace());
+
+        $this->assertArrayNotHasKey('plan', $contact->custom_data);
+        $this->assertSame('Vigente', $contact->custom_data['situacion_de_la_cuenta']);
+    }
+
     public function test_only_the_platform_workspace_lists_them_and_the_card_can_be_edited(): void
     {
         $tenant = $this->registerWorkspace();
@@ -262,13 +388,9 @@ class PlatformTenantSyncTest extends TestCase
         Sanctum::actingAs(User::withoutGlobalScopes()->findOrFail($tenant->ownerUserId()));
         $this->getJson('/api/contacts')->assertOk()->assertJsonPath('meta.total', 0);
 
-        $member = User::factory()->create(['tenant_id' => $this->platform->id]);
-        app(PermissionRegistrar::class)->setPermissionsTeamId($this->platform->id);
-        $member->assignRole('Owner');
-        Sanctum::actingAs($member);
+        $this->actingAsPlatformOwner();
 
-        $this->withHeader('X-Workspace-Id', (string) $this->platform->id)
-            ->getJson('/api/contacts')->assertOk()->assertJsonPath('data.0.id', $contact->id);
+        $this->getJson('/api/contacts')->assertOk()->assertJsonPath('data.0.id', $contact->id);
         $this->putJson("/api/contacts/{$contact->id}", [
             'custom_data' => [...$contact->custom_data, 'estado_del_cliente' => 'Inactivo'],
         ])->assertOk()->assertJsonPath('data.custom_data.estado_del_cliente', 'Inactivo');
@@ -288,6 +410,43 @@ class PlatformTenantSyncTest extends TestCase
         $tenant->update(['name' => $name]);
 
         return $tenant;
+    }
+
+    private function actingAsPlatformOwner(): void
+    {
+        $member = User::factory()->create(['tenant_id' => $this->platform->id]);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($this->platform->id);
+        $member->assignRole('Owner');
+        Sanctum::actingAs($member);
+        $this->withHeader('X-Workspace-Id', (string) $this->platform->id);
+    }
+
+    private function platformStage(string $name, ?string $outcome = null): PipelineStage
+    {
+        return PipelineStage::create([
+            'tenant_id' => $this->platform->id,
+            'pipeline_id' => Pipeline::defaultFor($this->platform->id)->id,
+            'name' => $name,
+            'color' => '#64748b',
+            'sort_order' => 99,
+            'outcome' => $outcome,
+        ]);
+    }
+
+    private function openOpportunity(Contact $contact, PipelineStage $stage): Opportunity
+    {
+        return Opportunity::create([
+            'tenant_id' => $contact->tenant_id,
+            'contact_id' => $contact->id,
+            'pipeline_stage_id' => $stage->id,
+            'title' => 'Upgrade',
+            'status' => 'open',
+        ]);
+    }
+
+    private function platformField(string $key): ContactField
+    {
+        return ContactField::withoutGlobalScopes()->where('tenant_id', $this->platform->id)->where('key', $key)->sole();
     }
 
     /** @param  array<string, mixed>  $attributes */

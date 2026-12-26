@@ -66,15 +66,15 @@ class PlatformTenantSyncService
     /**
      * Lleva el estado actual del workspace a su contacto. Idempotente.
      *
-     * @param  bool  $planJustChanged  El plan cambió ahora: si es pago, "Cliente desde" es hoy.
+     * @param  string|null  $paidSince  Día en que pasó de free a pago, si este aviso es por eso.
      */
-    public function sync(int $tenantId, bool $planJustChanged = false): string
+    public function sync(int $tenantId, ?string $paidSince = null): string
     {
         if (! $this->handles($tenantId)) {
             return self::SKIPPED;
         }
 
-        return DB::transaction(function () use ($tenantId, $planJustChanged): string {
+        return DB::transaction(function () use ($tenantId, $paidSince): string {
             $tenant = Tenant::with('plan')->find($tenantId);
             $contact = $this->contacts()->where('linked_tenant_id', $tenantId)->lockForUpdate()->first();
 
@@ -92,8 +92,9 @@ class PlatformTenantSyncService
             }
 
             $this->fillCustomData($contact, $this->accountData($tenant));
-            if (! $tenant->isFreePlan()) {
-                $this->contactTypes->applyPaidPlan($contact, $planJustChanged ? now()->toDateString() : null);
+            // Con fecha, pagó aunque ya haya vuelto a free antes de que corra este aviso.
+            if ($paidSince !== null || ! $tenant->isFreePlan()) {
+                $this->contactTypes->applyPaidPlan($contact, $paidSince);
             }
 
             return $this->save($contact) ? $outcome : self::UNCHANGED;
@@ -133,8 +134,7 @@ class PlatformTenantSyncService
             }
 
             if ($choices !== []) {
-                $current = (array) ($field->options['choices'] ?? []);
-                $field->options = [...($field->options ?? []), 'choices' => array_values(array_unique([...$current, ...$choices]))];
+                $this->addMissingChoices($field, $choices);
             }
 
             $field->deleted_at = null;
@@ -168,21 +168,30 @@ class PlatformTenantSyncService
     }
 
     /**
-     * Solo escribe claves con un campo vigente: una clave sin campo haría fallar
-     * la validación al editar la ficha.
+     * Solo escribe lo que la ficha acepta, porque al editarla se revalida todo
+     * custom_data: claves con un campo vigente del tipo esperado, y opciones que
+     * existan en el campo (la que falte se agrega). Un campo borrado no vuelve.
      *
      * @param  array<string, string|null>  $values
      */
     private function fillCustomData(Contact $contact, array $values): void
     {
-        $keys = ContactField::withoutGlobalScopes()
+        $definitions = $this->fieldDefinitions();
+        $fields = ContactField::withoutGlobalScopes()
             ->where('tenant_id', $contact->tenant_id)
             ->whereNull('deleted_at')
             ->whereIn('key', array_keys($values))
-            ->pluck('key')
-            ->all();
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (ContactField $field): bool => $field->type === $definitions[$field->key][1])
+            ->keyBy('key');
 
-        $values = array_intersect_key($values, array_flip($keys));
+        $values = array_intersect_key($values, $fields->all());
+        foreach ($fields as $key => $field) {
+            if ($field->type === ContactFieldType::Select && $values[$key] !== null) {
+                $this->allowChoice($field, $values[$key]);
+            }
+        }
         $data = array_merge($contact->custom_data ?? [], $values);
 
         $contact->custom_data = array_filter(
@@ -190,6 +199,25 @@ class PlatformTenantSyncService
             fn ($value, string $key): bool => $value !== null || ! array_key_exists($key, $values),
             ARRAY_FILTER_USE_BOTH,
         );
+    }
+
+    private function allowChoice(ContactField $field, string $choice): void
+    {
+        if (in_array($choice, (array) ($field->options['choices'] ?? []), true)) {
+            return;
+        }
+
+        // Relee con bloqueo: otro job puede estar agregando otra opción al mismo campo.
+        $locked = ContactField::withoutGlobalScopes()->lockForUpdate()->findOrFail($field->id);
+        $this->addMissingChoices($locked, [$choice]);
+        $locked->save();
+    }
+
+    /** @param  list<string>  $choices */
+    private function addMissingChoices(ContactField $field, array $choices): void
+    {
+        $current = (array) ($field->options['choices'] ?? []);
+        $field->options = [...($field->options ?? []), 'choices' => array_values(array_unique([...$current, ...$choices]))];
     }
 
     private function markDeleted(Contact $contact): string
