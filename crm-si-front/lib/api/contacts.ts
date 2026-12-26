@@ -39,7 +39,7 @@ export interface ContactUpdate {
 
 export const CONTACT_TYPES = ["lead", "customer", "other"] as const;
 export type ContactType = (typeof CONTACT_TYPES)[number];
-export type ContactTypeSetBy = "system" | "manual";
+export type ContactTypeSetBy = "system" | "manual" | "plan";
 
 export function isContactType(value: unknown): value is ContactType {
   return typeof value === "string" && (CONTACT_TYPES as readonly string[]).includes(value);

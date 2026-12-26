@@ -35,6 +35,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $customer_since
  * @property ContactType|null $contact_type_before_customer
  * @property int|null $priority_id
+ * @property int|null $linked_tenant_id
  * @property-read string|null $avatar_url
  */
 class Contact extends Model
@@ -49,6 +50,9 @@ class Contact extends Model
 
     /** El tipo lo fijó una persona; ningún proceso automático lo pisa hacia atrás. */
     public const TYPE_SET_BY_MANUAL = 'manual';
+
+    /** El tipo lo fijó un plan pago del workspace que representa; perder una venta no lo deshace. */
+    public const TYPE_SET_BY_PLAN = 'plan';
 
     // contact_type, contact_type_set_by, customer_since y
     // contact_type_before_customer NO son fillable: solo los escribe
@@ -80,6 +84,7 @@ class Contact extends Model
         'avatar_path',
         'avatar_checked_at',
         'whatsapp_blocks',
+        'linked_tenant_id',
     ];
 
     /**

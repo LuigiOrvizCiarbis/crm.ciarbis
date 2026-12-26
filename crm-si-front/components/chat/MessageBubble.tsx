@@ -397,7 +397,8 @@ export const MessageBubble = memo(function MessageBubble({
     msg.sender_id != null && (isOtherAgent || (isGroupConversation && !isOwn)) ? senderHueStyle(msg.sender_id) : undefined
 
   // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color; lo de la app
-  // nativa, sin relleno y con borde del canal, para no confundirse nunca con un agente.
+  // nativa, relleno como lo enviado y con borde del canal y el nombre de la app arriba (pedido de
+  // Luigi 26/12: antes iba sin relleno y no tomaba el color de Apariencia).
   // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   // Con un color de "Apariencia" para los enviados, todo lo que manda el equipo (vos u otro
@@ -406,7 +407,7 @@ export const MessageBubble = memo(function MessageBubble({
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
     : nativeApp
-      ? `border ${nativeApp.outline}`
+      ? `border-2 ${nativeApp.outline} bg-primary text-primary-foreground`
       : isMine || paintsTeamOutgoing
         ? "bg-primary text-primary-foreground"
         : isOtherAgent
@@ -414,9 +415,9 @@ export const MessageBubble = memo(function MessageBubble({
           : isBot
             ? "border border-ai/30 bg-ai/10"
             : "bg-muted"
-  const onAccent = (isMine || paintsTeamOutgoing) && !isDeleted
-  // Colores elegidos en "Apariencia": los enviados por el equipo y el del cliente. La IA y la
-  // app nativa conservan su color para seguir distinguiéndose.
+  const onAccent = (isMine || paintsTeamOutgoing || !!nativeApp) && !isDeleted
+  // Colores elegidos en "Apariencia": los enviados (equipo y app nativa) y el del cliente. La IA
+  // conserva su color para seguir distinguiéndose.
   const isPlainIncoming = !isDeleted && !nativeApp && !isMine && !isOtherAgent && !isBot
   const appearanceStyle = onAccent ? bubbleAppearance.outgoing : isPlainIncoming ? bubbleAppearance.incoming : undefined
 
@@ -662,7 +663,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
 
           {nativeApp && (
-            <div className={`mb-0.5 flex items-center gap-1 text-[11px] font-semibold ${nativeApp.text}`}>
+            <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-primary-foreground/85">
               <PlatformIcon type={channelKey(channelType)} className="h-3 w-3" aria-hidden="true" />
               {t(nativeApp.labelKey)}
             </div>
