@@ -1186,8 +1186,9 @@
     "appearance": {
       "themeLight": "Tema claro: lo que elijas acá no cambia el oscuro.",
       "themeDark": "Tema oscuro: lo que elijas acá no cambia el claro.",
-      "wpTemplate": "Plantilla WP",
-      "wpTemplateHint": "La predeterminada: volvé a ella con un clic.",
+      "templates": "Plantillas",
+      "templateWhatsapp": "WhatsApp",
+      "templateTelegram": "Telegram",
       "button": "Apariencia",
       "title": "Apariencia del chat",
       "hint": "Los cambios se ven en vivo. Al guardar elegís dónde aplicarlos.",

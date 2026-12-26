@@ -107,6 +107,28 @@ export const WP_TEMPLATE: Record<AppearanceTheme, ChatAppearance> = {
   },
 }
 
+/** "Plantilla TG": colores tipo Telegram, una por tema (pedido de Luigi 26/12). */
+export const TG_TEMPLATE: Record<AppearanceTheme, ChatAppearance> = {
+  light: {
+    incoming_bubble: "#ffffff",
+    outgoing_bubble: "#b3e0ff",
+    background_color: "#f0f9ff",
+    background: { kind: "preset", preset: "doodles" },
+  },
+  dark: {
+    incoming_bubble: "#182633",
+    outgoing_bubble: "#2b5279",
+    background_color: "#0b141a",
+    background: { kind: "preset", preset: "doodles" },
+  },
+}
+
+/** Plantillas que se aplican con un clic desde Apariencia. La de WhatsApp es la predeterminada. */
+export const APPEARANCE_TEMPLATES = [
+  { id: "whatsapp", labelKey: "chats.appearance.templateWhatsapp", values: WP_TEMPLATE },
+  { id: "telegram", labelKey: "chats.appearance.templateTelegram", values: TG_TEMPLATE },
+] as const
+
 /** Lo que ninguna regla definió, de la Plantilla WP del tema. */
 export function withTemplate(appearance: ChatAppearance, theme: AppearanceTheme): ChatAppearance {
   const template = WP_TEMPLATE[theme]
@@ -342,6 +364,6 @@ export const BUBBLE_SWATCHES = [
   "#102f5c", "#076e47", "#2563eb", "#0d9488", "#7c3aed", "#db2777", "#1f2937",
 ]
 export const BACKGROUND_SWATCHES = [
-  "#eee7dd", "#efeae2", "#f1f5f9", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
-  "#0b141a", "#111827", "#172554", "#022c22", "#3b0764", "#1c1917",
+  "#eee7dd", "#f0f9ff", "#e0f2fe", "#ecfdf5", "#fef3c7", "#fce7f3",
+  "#0b141a", "#0e1621", "#111827", "#172554", "#022c22", "#3b0764", "#1c1917",
 ]

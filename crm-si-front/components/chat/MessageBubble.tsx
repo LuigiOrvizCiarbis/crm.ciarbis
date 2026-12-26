@@ -399,7 +399,8 @@ export const MessageBubble = memo(function MessageBubble({
   // Lo propio va en el color de acción; lo de otro agente, en el tinte de su color; lo de la app
   // nativa, relleno como lo enviado y con borde del canal y el nombre de la app arriba (pedido de
   // Luigi 26/12: antes iba sin relleno y no tomaba el color de Apariencia).
-  // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo.
+  // La IA tiene su propio color: se distingue de lo que escribió una persona del equipo. Su relleno es
+  // opaco (mezcla con el fondo) para que las texturas del chat no se vean a través (pedido de Luigi 26/12).
   // Un mensaje borrado pierde el color de su emisor: queda como hueco punteado, legible y sin peso.
   // Con un color de "Apariencia" para los enviados, todo lo que manda el equipo (vos u otro
   // agente) va en ese color; quién lo escribió lo dice el nombre arriba del globo, en su color.
@@ -407,13 +408,13 @@ export const MessageBubble = memo(function MessageBubble({
   const surface = isDeleted
     ? "border border-dashed border-border text-muted-foreground"
     : nativeApp
-      ? `border-2 ${nativeApp.outline} bg-primary text-primary-foreground`
+      ? `border ${nativeApp.outline} bg-primary text-primary-foreground`
       : isMine || paintsTeamOutgoing
         ? "bg-primary text-primary-foreground"
         : isOtherAgent
           ? senderTint
           : isBot
-            ? "border border-ai/30 bg-ai/10"
+            ? "border border-ai/30 bg-[color-mix(in_oklab,var(--ai)_10%,var(--background))]"
             : "bg-muted"
   const onAccent = (isMine || paintsTeamOutgoing || !!nativeApp) && !isDeleted
   // Colores elegidos en "Apariencia": los enviados (equipo y app nativa) y el del cliente. La IA
